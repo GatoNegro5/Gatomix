@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:difogo/src/rust/api/core_dsp.dart' as rust_dsp;
 import 'package:difogo/src/rust/api/whisper_lrc.dart' as rust_whisper;
 
-import '../core/gatomix_store.dart' show saveWhisperLang;
+import '../core/gatomix_store.dart' show readTrackDna, saveWhisperLang;
 import '../core/library_guard.dart';
 import '../core/splice_retry.dart';
 import '../core/lyric_ai_align.dart' show parseTimedWordsJson;
@@ -31,6 +31,42 @@ class KaraokeEngine {
   static const String whisperModelUrl =
       'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$whisperModelFile';
   static const int _whisperMinBytes = 55 * 1024 * 1024;
+
+  /// 3.2.43: misma politica que el lote: base para ingles; small (mucho
+  /// mejor en espanol, ~3-4x mas lento) para espanol y auto. Oficial de
+  /// ggerganov/whisper.cpp, 190.085.487 B, SHA-256
+  /// ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb.
+  /// Se exige el tamano exacto (sin dependencia de hash en Dart).
+  static const String whisperSmallModelFile = 'ggml-small-q5_1.bin';
+  static const String whisperSmallModelUrl =
+      'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$whisperSmallModelFile';
+  static const int whisperSmallBytes = 190085487;
+  static bool _smallPrefetching = false;
+
+  /// Idioma conocido de la pista (Whisper lo guarda en `dna[src].lang`).
+  static String? whisperLangHint(String src) {
+    try {
+      return readTrackDna(src)?.lang;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// true = la pista pide small (es, auto u otro idioma); false = base (en).
+  static bool whisperWantsSmall(String? lang) => lang != 'en';
+
+  /// Decision pura: 'small', 'base' (fallback, y bajar small aparte) o
+  /// 'download-small' (no hay ninguno).
+  static String whisperModelPick({
+    required String? lang,
+    required bool smallReady,
+    required bool baseReady,
+  }) {
+    if (!whisperWantsSmall(lang)) return baseReady ? 'base' : 'download-base';
+    if (smallReady) return 'small';
+    if (baseReady) return 'base';
+    return 'download-small';
+  }
 
   /// La cola se detiene al terminar la pista en curso.
   static bool stopQueue = false;
@@ -108,26 +144,88 @@ class KaraokeEngine {
   /// 3.1.93: el modelo de Whisper va a la misma carpeta `models` que el
   /// `.onnx`, una sola vez, con `.part` y rename (mismo patron).
   static Future<String> ensureWhisperModel({
+    String? lang,
     void Function(double)? onProgress,
-  }) => _ensureDownload(
-    whisperModelFile,
-    whisperModelUrl,
-    _whisperMinBytes,
-    onProgress,
-  );
+  }) async {
+    final String dir = await _modelsDir();
+    final String sep = Platform.pathSeparator;
+    final String small = '$dir$sep$whisperSmallModelFile';
+    final String base = '$dir$sep$whisperModelFile';
+    final File sf = File(small);
+    final File bf = File(base);
+    final String pick = whisperModelPick(
+      lang: lang,
+      smallReady: sf.existsSync() && sf.lengthSync() == whisperSmallBytes,
+      baseReady: bf.existsSync() && bf.lengthSync() >= _whisperMinBytes,
+    );
+    switch (pick) {
+      case 'small':
+        return small;
+      case 'base':
+        if (whisperWantsSmall(lang)) _prefetchSmall();
+        return base;
+      case 'download-small':
+        try {
+          return await _ensureDownload(
+            whisperSmallModelFile,
+            whisperSmallModelUrl,
+            whisperSmallBytes,
+            onProgress,
+            exact: true,
+          );
+        } catch (e) {
+          debugPrint('[KARAOKE] small no se pudo bajar ($e): uso base');
+        }
+    }
+    return _ensureDownload(
+      whisperModelFile,
+      whisperModelUrl,
+      _whisperMinBytes,
+      onProgress,
+    );
+  }
+
+  /// Baja small en segundo plano una sola vez; mientras, se usa base.
+  static void _prefetchSmall() {
+    if (_smallPrefetching) return;
+    _smallPrefetching = true;
+    unawaited(
+      _ensureDownload(
+            whisperSmallModelFile,
+            whisperSmallModelUrl,
+            whisperSmallBytes,
+            null,
+            exact: true,
+          )
+          .then(
+            (_) {},
+            onError: (Object e) {
+              debugPrint('[KARAOKE] prefetch small fallo: $e');
+            },
+          )
+          .whenComplete(() => _smallPrefetching = false),
+    );
+  }
+
+  static Future<String> _modelsDir() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}${Platform.pathSeparator}models');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir.path;
+  }
 
   static Future<String> _ensureDownload(
     String file,
     String url,
     int minBytes,
-    void Function(double)? onProgress,
-  ) async {
-    final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}${Platform.pathSeparator}models');
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    final path = '${dir.path}${Platform.pathSeparator}$file';
+    void Function(double)? onProgress, {
+    bool exact = false,
+  }) async {
+    final String dir = await _modelsDir();
+    final path = '$dir${Platform.pathSeparator}$file';
     final f = File(path);
-    if (f.existsSync() && f.lengthSync() >= minBytes) return path;
+    bool ok(int n) => exact ? n == minBytes : n >= minBytes;
+    if (f.existsSync() && ok(f.lengthSync())) return path;
 
     final tmp = File('$path.part');
     final client = http.Client();
@@ -145,7 +243,7 @@ class KaraokeEngine {
         if (total > 0) onProgress?.call(got / total);
       }
       await sink.close();
-      if (tmp.lengthSync() < minBytes) {
+      if (!ok(tmp.lengthSync())) {
         throw Exception('Modelo incompleto');
       }
       if (f.existsSync()) f.deleteSync();
@@ -446,6 +544,7 @@ class KaraokeEngine {
             gate: (Future<void> Function() job) =>
                 HeavyWorkGate.run<void>('whisper', job),
             fetchModel: () => ensureWhisperModel(
+              lang: whisperLangHint(src),
               onProgress: (p) => onStatus?.call(
                 'Descargando modelo de letra (solo la 1.ª vez): '
                 '${(p * 100).round()}%',

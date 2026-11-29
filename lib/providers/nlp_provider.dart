@@ -42,6 +42,10 @@ typedef LocalLyricsTranscriber =
 class LocalLyricsDeps {
   final bool desktop;
   final Future<String> Function() fetchModel;
+
+  /// 3.2.43: modelo segun el idioma ya conocido de la pista (base para
+  /// ingles, small para espanol/auto). Null = [fetchModel].
+  final Future<String> Function(String audioPath)? fetchModelFor;
   final LocalLyricsTranscriber transcribe;
 
   /// PCM s16le mono 16 kHz de los primeros [maxSecs] segundos.
@@ -56,6 +60,7 @@ class LocalLyricsDeps {
   const LocalLyricsDeps({
     required this.desktop,
     required this.fetchModel,
+    this.fetchModelFor,
     required this.transcribe,
     required this.decode,
     required this.durationMs,
@@ -66,6 +71,9 @@ class LocalLyricsDeps {
   static LocalLyricsDeps real() => LocalLyricsDeps(
     desktop: Platform.isWindows || Platform.isMacOS,
     fetchModel: () => KaraokeEngine.ensureWhisperModel(),
+    fetchModelFor: (String audio) => KaraokeEngine.ensureWhisperModel(
+      lang: KaraokeEngine.whisperLangHint(audio),
+    ),
     transcribe: (String wav, String model) async {
       final rust_whisper.WhisperTranscript t = await rust_whisper
           .transcribeVocalsWav(wavPath: wav, modelPath: model, language: null);
@@ -178,7 +186,8 @@ Future<String?> generateLocalLyricsOfflineWith(
         File(temp).writeAsBytesSync(b.takeBytes(), flush: true);
         wav = temp;
       }
-      final String model = await deps.fetchModel();
+      final String model =
+          await (deps.fetchModelFor?.call(audioPath) ?? deps.fetchModel());
       final ({String wordsJson, String lrcText}) t = await deps.transcribe(
         wav,
         model,

@@ -38,7 +38,7 @@ void main() {
     expect(rs, contains('whisper_cpu_sin_avx2'));
   });
 
-  test('modelo predeterminado sigue en base q5_1 (small medido 4.8x)', () {
+  test('base q5_1 sigue siendo el modelo de ingles y el respaldo', () {
     final String k = _read(<String>['lib', 'services', 'karaoke_engine.dart']);
     expect(k, contains("whisperModelFile = 'ggml-base-q5_1.bin'"));
   });
