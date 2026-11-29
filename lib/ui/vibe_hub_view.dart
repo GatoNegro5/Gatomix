@@ -1132,3 +1132,69 @@ class PersistentListResetButton extends StatelessWidget {
     );
   }
 }
+
+/// 3.2.46: texto de la casilla de origen de la Radio.
+const String kRadioSourceInternetLabel = 'Nuevas de internet';
+
+String radioSourceTooltip(bool on) => on
+    ? 'MARCADA: la Radio suena tu biblioteca y, primero, canciones nuevas '
+          'del género que suena (solo el mp3; la letra se genera en tu PC al '
+          'Aceptar). Nunca trae lo que ya tienes en Música ni lo que '
+          'eliminaste. Toca para oír solo tu biblioteca.'
+    : 'DESMARCADA: la Radio suena solo tu biblioteca; no se baja nada. Toca '
+          'para sumar canciones nuevas de internet del género que suena.';
+
+/// 3.2.46: casilla visible de la Radio para elegir el origen: solo mi
+/// biblioteca (desmarcada) o tambien nuevas de internet (marcada). Se
+/// guarda en el estado del Hub (`vibeHub.internet`).
+class RadioSourceToggle extends ConsumerWidget {
+  const RadioSourceToggle({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool on = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.radioInternet),
+    );
+    const Color fire = Color(0xFFFF5722);
+    return Tooltip(
+      message: radioSourceTooltip(on),
+      child: InkWell(
+        key: const Key('radio-source-internet'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () =>
+            unawaited(ref.read(vibeHubProvider.notifier).setRadioInternet(!on)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                on ? Icons.check_box : Icons.check_box_outline_blank,
+                key: Key(on ? 'radio-source-on' : 'radio-source-off'),
+                size: compact ? 18 : 20,
+                color: on ? fire : Colors.white54,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  on
+                      ? kRadioSourceInternetLabel
+                      : '$kRadioSourceInternetLabel (solo mi biblioteca)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: on ? fire : Colors.white70,
+                    fontWeight: FontWeight.bold,
+                    fontSize: compact ? 11 : 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

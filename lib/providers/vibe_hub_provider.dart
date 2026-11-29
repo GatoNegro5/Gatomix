@@ -134,9 +134,37 @@ const int kStationShortTracks = 25;
 @visibleForTesting
 Future<void> Function()? debugStationToggle;
 
+/// 3.2.46 Solo pruebas: nuevas que salen de la cola al pasar a "solo mi
+/// biblioteca" (sin Live DJ real).
+@visibleForTesting
+void Function(List<String> paths)? debugDiscoveryDrop;
+
 /// 3.1.72 Radio Descubrimiento: 1 tema nuevo cada [kDiscoveryEvery] pistas
 /// de la cola (2 locales y 1 nueva).
 const int kDiscoveryEvery = 3;
+
+/// 3.2.46: las nuevas del genero que suena entran al frente de la cola de
+/// Radio (una tras otra, despues de lo que el candado fija).
+const int kDiscoveryFirst = 1;
+
+/// 3.2.46: nuevas de DESCUBRE para la Radio de [station]: solo las
+/// pendientes de ESA estacion (las de otros generos quedan en Revisar), sin
+/// las ya usadas y que existan en disco. En el orden en que llegaron.
+List<String> stationNewArrivals(
+  Iterable<CuratorEntry> pending,
+  String station, {
+  Set<String> used = const <String>{},
+  bool Function(String path)? exists,
+}) {
+  final bool Function(String) ok = exists ?? (String p) => File(p).existsSync();
+  final List<String> out = <String>[];
+  for (final CuratorEntry e in pending) {
+    if (e.stationId != station || used.contains(e.file)) continue;
+    if (e.file.isEmpty || !ok(e.file) || out.contains(e.file)) continue;
+    out.add(e.file);
+  }
+  return out;
+}
 
 String genreSessionsPath() =>
     debugStationSessionsPath ??
@@ -186,7 +214,12 @@ class VibeHubState {
     this.listenTab = kListenTabGenres,
     this.folderMessage,
     this.folderBrowse,
+    this.radioInternet = true,
   });
+
+  /// 3.2.46: origen de la Radio: true = tambien nuevas de internet (curador,
+  /// del genero que suena); false = solo mi biblioteca. Se guarda.
+  final bool radioInternet;
 
   final List<VibeGenre> genres;
 
@@ -239,7 +272,9 @@ class VibeHubState {
     bool clearFolderMessage = false,
     String? folderBrowse,
     bool clearFolderBrowse = false,
+    bool? radioInternet,
   }) => VibeHubState(
+    radioInternet: radioInternet ?? this.radioInternet,
     genres: genres ?? this.genres,
     stations: stations ?? this.stations,
     activeStation: activeStation ?? this.activeStation,
@@ -303,9 +338,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final Set<String> checked = <String>{};
     bool fiesta = false;
     String tab = kListenTabGenres;
+    bool internet = true;
     try {
       final Object? v = readModeDoc(_path())['vibeHub'];
       if (v is Map && v['fiesta'] == true) fiesta = true;
+      if (v is Map && v['internet'] == false) internet = false;
       if (v is Map) tab = listenTabOf(v['tab']);
       if (v is Map && v['checked'] is List) {
         for (final Object? g in v['checked'] as List) {
@@ -334,6 +371,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       fiestaMode: fiesta,
       listenTab: tab,
       folderBrowse: _folder.browse,
+      radioInternet: internet,
     );
   }
 
@@ -516,6 +554,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           'checked': (state.checked.toList()..sort()),
           'fiesta': state.fiestaMode,
           'tab': state.listenTab,
+          'internet': state.radioInternet,
         },
       });
     } catch (_) {}
@@ -808,6 +847,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       }
       if (all.isEmpty) {
         await frozen;
+        // 3.2.46: origen "solo mi biblioteca": nada se baja.
+        if (!state.radioInternet) {
+          state = state.copyWith(
+            activeStation: key,
+            message:
+                '${stationTitleOf(key)}: no hay canciones en tu biblioteca. '
+                'Marca "Nuevas de internet" para que el curador traiga temas.',
+          );
+          return 0;
+        }
         // 3.1.87: 0 canciones en toda la biblioteca: Radio Descubrimiento
         // encendida para este genero, sin error de carpeta vacia.
         await _autoDiscovery(key);
@@ -1152,6 +1201,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// menos canciones, con sus terminos canonicos (llegan a la bandeja de
   /// revision; agregar sigue siendo del usuario).
   void _feedShortStation(String key, List<String> subs) {
+    // 3.2.46: Radio con origen "solo mi biblioteca": no se baja nada.
+    if (state.discoveryOn && !state.radioInternet) return;
     final Future<List<String>> Function(String, StationFeed, int)? hook =
         debugStationFeed;
     if (debugStationPlay != null && hook == null) return;
@@ -2086,6 +2137,37 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
 
   Future<int> toggleDiscovery() => setDiscovery(!state.discoveryOn);
 
+  /// 3.2.46: casilla de la Radio "Nuevas de internet" (se guarda). Apagada:
+  /// solo la biblioteca; las nuevas que esperaban en la cola salen (siguen
+  /// en Revisar). Encendida con la Radio: entran ya al frente las del genero
+  /// que suena.
+  Future<int> setRadioInternet(bool on) async {
+    if (state.radioInternet == on) return 0;
+    state = state.copyWith(
+      radioInternet: on,
+      message: on
+          ? 'Radio: tu biblioteca + nuevas de internet del género que suena'
+          : 'Radio: solo tu biblioteca (las nuevas siguen en Revisar)',
+    );
+    await _save();
+    if (!on) {
+      final List<String> drop = _discoveryUsed.toList();
+      _discoveryUsed.clear();
+      if (drop.isNotEmpty) {
+        final void Function(List<String>)? hook = debugDiscoveryDrop;
+        if (hook != null) {
+          hook(drop);
+        } else if (debugStationPlay == null) {
+          try {
+            ref.read(liveDjProvider.notifier).dropTracksLive(drop);
+          } catch (_) {}
+        }
+      }
+      return 0;
+    }
+    return state.discoveryOn ? pumpDiscovery() : 0;
+  }
+
   /// 3.2.30: al reabrir Dj en modo Radio vuelve solo la bandera (sin
   /// bombear temas ni sonar); el primer tema nuevo entra al tocar estacion.
   void restoreDiscoveryFlag(bool on) {
@@ -2107,17 +2189,22 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// mas). Los archivos siguen en la bandeja del curador, fuera de la
   /// biblioteca: nada se escribe en ReGenial sin Aceptar.
   Future<int> pumpDiscovery() async {
-    if (!state.discoveryOn) return 0;
+    // 3.2.46: con origen "solo mi biblioteca" no entra nada de internet.
+    if (!state.discoveryOn || !state.radioInternet) return 0;
     final String? key = state.activeStation ?? _stationsDoc.active;
     if (key == null) return 0;
     final List<String> subs =
         _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[];
     final List<String> ready = <String>[];
     if (debugStationFeed == null && debugStationPlay == null) {
-      for (final CuratorEntry e in ref.read(curatorProvider).pending) {
-        if (e.stationId != key || _discoveryUsed.contains(e.file)) continue;
-        if (File(e.file).existsSync()) ready.add(e.file);
-      }
+      // 3.2.46: solo las del genero que suena (las otras quedan en Revisar).
+      ready.addAll(
+        stationNewArrivals(
+          ref.read(curatorProvider).pending,
+          key,
+          used: _discoveryUsed,
+        ),
+      );
     }
     if (ready.length < 2) {
       for (final String p in await _fetchFeed(key, subs, 2)) {
@@ -2131,9 +2218,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       ..addAll(fresh);
     if (ready.isEmpty || !state.discoveryOn) return 0;
     _discoveryUsed.addAll(ready);
+    // 3.2.46: las nuevas suenan PRIMERO: al frente de la cola (despues de lo
+    // que fija el candado), con la API publica de Live DJ.
     return ref.read(liveDjProvider.notifier).interleaveDiscovery(<File>[
       for (final String p in ready) File(p),
-    ], every: kDiscoveryEvery);
+    ], every: kDiscoveryFirst);
   }
 }
 

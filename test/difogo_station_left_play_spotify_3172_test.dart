@@ -314,10 +314,12 @@ void main() {
     final List<String> q = <String>[
       for (final File f in c.read(liveDjProvider).queue) f.path,
     ];
-    // 2 locales y 1 nueva, en la cola de la estacion activa.
+    // 3.2.46: las nuevas del genero activo suenan PRIMERO (tras el
+    // candado), en orden de llegada, en la cola de la estacion activa.
     expect(q, hasLength(6));
-    expect(q[2], news[0]);
-    expect(q[5], news[1]);
+    final int i0 = q.indexOf(news[0]);
+    expect(i0, inInclusiveRange(0, 1));
+    expect(q[i0 + 1], news[1]);
     expect(q.where((String p) => p.startsWith(root)), hasLength(4));
     expect(c.read(liveDjProvider).radioOn, isFalse);
     // Nada se escribio en la biblioteca: los temas siguen en la bandeja.

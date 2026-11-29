@@ -31,6 +31,7 @@ import 'livedj_layout.dart';
 import '../../core/folder_cards.dart';
 import '../../providers/vibe_hub_provider.dart';
 import '../widgets/radio_track_actions.dart';
+import '../../providers/curator_provider.dart' show curatorProvider;
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
 final liveDjQueueSearchProvider = StateProvider<String>((ref) => '');
@@ -1389,6 +1390,10 @@ class LiveDjCartridgePanel extends ConsumerWidget {
       radioUpcoming: radioUpcoming,
     );
     final query = ref.watch(liveDjQueueSearchProvider).trim().toLowerCase();
+    // 3.2.46: nuevas de DESCUBRE en la cola (marca "Nueva" y acciones).
+    final String newKeys = ref.watch(
+      curatorProvider.select(descubrePendingKeys),
+    );
     final visible = <int>[
       for (int i = 0; i < shown.length; i++)
         if (query.isEmpty ||
@@ -1449,6 +1454,13 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                 const MobileListenTabs(),
                 const SizedBox(height: 4),
               ],
+              // 3.2.46: Radio: casilla de origen (biblioteca / internet).
+              if (ref.watch(djUiProvider.select((DjUiState s) => s.mode)) ==
+                  DjMode.radio)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: RadioSourceToggle(compact: liveDjIsMobile()),
+                ),
               Row(
                 children: [
                   if (!liveDjIsMobile()) ...<Widget>[
@@ -1607,6 +1619,11 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                             fontSize: 12,
                           ),
                         ),
+                        // 3.2.46: nueva de DESCUBRE: "Nueva" + Aceptar /
+                        // Eliminar en la misma fila (si no, no ocupa).
+                        subtitle: isDescubrePending(newKeys, path)
+                            ? DescubreQueueActions(path: path)
+                            : null,
                         onTap: radioOn
                             ? null
                             : () => ref
