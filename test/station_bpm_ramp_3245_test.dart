@@ -66,23 +66,94 @@ void main() {
     expect(out, <String>[near, unknown]);
   });
 
-  test('sin cercana: medio/doble tiempo antes que un salto grande', () {
-    final String half = _p('Half', 'Tema');
-    final String far = _p('Lejos', 'Tema');
+  test(
+    '3.2.49: sin cercana, la directa mas cercana antes que medio tiempo',
+    () {
+      final String half = _p('Half', 'Tema');
+      final String far = _p('Lejos', 'Tema');
+      final Map<String, double> b = <String, double>{
+        billy: 168,
+        half: 86,
+        far: 120,
+      };
+      for (int seed = 0; seed < 10; seed++) {
+        final List<String> out = stationSmartShuffle(
+          <String>[half, far],
+          Random(seed),
+          after: billy,
+          bpmOf: (String p) => b[p] ?? 0,
+        );
+        expect(out, <String>[far, half], reason: 'seed $seed');
+      }
+    },
+  );
+
+  test('3.2.49: caso 172 -> 81.6 -> 156 ya no sale mientras haya otra', () {
+    final String antarctica = _p('Men Without Hats', 'Antarctica');
+    final String detroit = _p('Devo', 'Doctor Detroit');
+    final String sparks = _p('Sparks', 'I Wish I Looked A Little Better');
+    final String bonnie = _p('Bonnie Tyler', 'Holding Out For A Hero');
+    final String cars = _p('The Cars', 'Moving In Stereo');
     final Map<String, double> b = <String, double>{
-      billy: 168,
-      half: 86,
-      far: 120,
+      antarctica: 172,
+      detroit: 81.6,
+      sparks: 156,
+      bonnie: 150,
+      cars: 165, // fuera de la lista: solo como referencia
     };
-    final List<String> out = stationSmartShuffle(
-      <String>[far, half],
-      Random(2),
-      after: billy,
-      bpmOf: (String p) => b[p] ?? 0,
-    );
-    expect(out.first, half);
+    // Sin cars (165) nada queda a <= 8 % de 172: antes ganaba el 81.6.
+    final List<String> rest = <String>[detroit, sparks, bonnie];
+    for (int seed = 0; seed < 40; seed++) {
+      final List<String> out = stationSmartShuffle(
+        rest,
+        Random(seed),
+        after: antarctica,
+        bpmOf: (String p) => b[p] ?? 0,
+      );
+      expect(out.toSet().length, rest.length);
+      // El 81.6 queda al final: ningun par ~2:1 antes de agotar las demas.
+      expect(out.last, detroit, reason: 'seed $seed');
+      double prev = 172;
+      for (final String p in out.take(out.length - 1)) {
+        expect(
+          stationBpmOctaveNear(prev, b[p]!),
+          isFalse,
+          reason: 'seed $seed $p',
+        );
+        prev = b[p]!;
+      }
+    }
   });
 
+  test(
+    '3.2.49: sin directa conocida, una sin BPM antes que el medio tiempo',
+    () {
+      final String half = _p('Half', 'Tema');
+      final String half2 = _p('Half Dos', 'Tema');
+      final String unknown = _p('Sin Dato', 'Tema');
+      double bo(String p) =>
+          p == billy ? 168 : (p == half ? 86 : (p == half2 ? 84 : 0));
+      for (int seed = 0; seed < 10; seed++) {
+        final List<String> out = stationSmartShuffle(
+          <String>[half, half2, unknown],
+          Random(seed),
+          after: billy,
+          bpmOf: bo,
+        );
+        expect(out.first, unknown, reason: 'seed $seed');
+      }
+      // Si solo queda medio tiempo, igual entra (la cola no para).
+      expect(
+        stationSmartShuffle(
+          <String>[half, half2],
+          Random(3),
+          after: billy,
+          bpmOf: bo,
+        ).toSet(),
+        <String>{half, half2},
+      );
+    },
+  );
   test('sin cercana ni medio tiempo: la mas cercana (rampa gradual)', () {
     final String a = _p('Uno', 'Tema');
     final String c = _p('Dos', 'Tema');

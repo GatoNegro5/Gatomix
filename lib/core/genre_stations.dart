@@ -759,8 +759,8 @@ const int kStationBlockMax = 4;
 const double kStationBpmStep = 0.08;
 
 /// 3.2.45: true si [b] solo queda cerca de [a] a medio o doble tiempo
-/// (86 frente a 168). La mezcla cuadra, pero se siente como bajada o subida
-/// de energia: es la ultima opcion antes de una desconocida o un salto.
+/// (86 frente a 168). 3.2.49: ya NO cuenta como compatible; el orden evita
+/// estos pares (~2:1 o ~1:2) mientras haya otra opcion.
 bool stationBpmOctaveNear(double a, double b) {
   if (a <= 0 || b <= 0) return false;
   return stationBpmNear(a, b * 2) || stationBpmNear(a, b / 2);
@@ -976,27 +976,32 @@ List<String> stationSmartShuffle(
       pick = scan((int at) => artistOk(keys[at]) && near(at));
     }
     if (pick < 0 && harmonic && lastBpm > 0) {
-      // 3.2.45: sin cercana tal cual: medio/doble tiempo, luego una sin BPM
-      // y por ultimo la conocida mas cercana (rampa, nunca el salto mayor).
-      pick = scan(
-        (int at) =>
-            artistOk(keys[at]) && stationBpmOctaveNear(lastBpm, bpms[at]),
-      );
+      // 3.2.49: sin cercana a <= 8 %: la conocida mas cercana tal cual que
+      // NO sea par ~2:1 / ~1:2 (172 -> 81.6 -> 156 sonaba mal); luego una
+      // sin BPM; y solo si no queda otra, la mas cercana aunque sea 2:1.
+      int closest({required bool allowOctave}) {
+        int best = -1;
+        double bestGap = double.infinity;
+        for (int q = 0; q < idx.length; q++) {
+          final int at = idx[q];
+          if (!artistOk(keys[at]) || bpms[at] <= 0) continue;
+          if (!allowOctave && stationBpmOctaveNear(lastBpm, bpms[at])) {
+            continue;
+          }
+          final double g = stationBpmGap(lastBpm, bpms[at]);
+          if (g < bestGap) {
+            bestGap = g;
+            best = q;
+          }
+        }
+        return best;
+      }
+
+      pick = closest(allowOctave: false);
       if (pick < 0) {
         pick = scan((int at) => artistOk(keys[at]) && bpms[at] <= 0);
       }
-      if (pick < 0) {
-        double best = double.infinity;
-        for (int q = 0; q < idx.length; q++) {
-          final int at = idx[q];
-          if (!artistOk(keys[at])) continue;
-          final double g = stationBpmGap(lastBpm, bpms[at]);
-          if (g < best) {
-            best = g;
-            pick = q;
-          }
-        }
-      }
+      if (pick < 0) pick = closest(allowOctave: true);
     }
     if (pick < 0) pick = scan((int at) => artistOk(keys[at]));
     if (pick < 0) pick = 0;
