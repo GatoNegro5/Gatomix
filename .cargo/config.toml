@@ -1,0 +1,7 @@
+# 3.2.42: whisper-rs-sys compila whisper.cpp con CMake y, con MSVC, el
+# build quedaba sin /O2 (transcripcion 4-8 veces mas lenta). Su build.rs
+# pasa como -D toda variable CMAKE_*/GGML_* del entorno: este include solo
+# actua con MSVC en Windows x64 (en macOS, Android e iOS no hace nada).
+# Va en la raiz del repo porque cargokit corre cargo desde build/...
+[env]
+CMAKE_PROJECT_INCLUDE = { value = "rust/cmake/gmx_whisper_opt.cmake", relative = true }

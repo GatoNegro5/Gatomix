@@ -49,6 +49,16 @@ fn transcribe_impl(
     if lang_in.contains('\0') || lang_in.len() > 16 {
         return Err("whisper_bad_language".to_string());
     }
+    // 3.2.42: en Windows x64 whisper.cpp va compilado con AVX2+FMA+F16C
+    // (rust/cmake/gmx_whisper_opt.cmake). En una CPU sin eso se devuelve un
+    // error en vez de caer con instruccion ilegal.
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    if !(std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma")
+        && std::arch::is_x86_feature_detected!("f16c"))
+    {
+        return Err("whisper_cpu_sin_avx2".to_string());
+    }
     let bytes = std::fs::read(wav_path).map_err(|e| format!("wav_read: {e}"))?;
     let samples = parse_wav_pcm16_mono16k(&bytes)?;
     drop(bytes);
@@ -62,7 +72,7 @@ fn transcribe_impl(
         .map_err(|e| format!("whisper_state: {e:?}"))?;
 
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_n_threads(2); // mismo presupuesto termico que ort
+    params.set_n_threads(whisper_threads());
     params.set_token_timestamps(true);
     params.set_language(Some(lang_in));
     params.set_translate(false);
@@ -106,6 +116,22 @@ fn transcribe_impl(
         lrc_text: lrc_text(&lines),
         detected_lang: detected,
     })
+}
+
+/// 3.2.42: hilos de whisper = min(4, logicos / 2), al menos 1 (antes 2
+/// fijos). Logicos / 2 aproxima los nucleos fisicos con SMT. Corre en el
+/// hilo de FRB, no en el isolate de la UI.
+fn whisper_threads_for(logical: usize) -> i32 {
+    (logical / 2).clamp(1, 4) as i32
+}
+
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+fn whisper_threads() -> i32 {
+    whisper_threads_for(
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2),
+    )
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -340,6 +366,49 @@ fn lrc_text(lines: &[(i64, String)]) -> String {
 #[cfg(test)]
 mod whisper_lrc_tests {
     use super::*;
+
+    #[test]
+    fn whisper_lrc_hilos_min4_mitad_logicos() {
+        assert_eq!(whisper_threads_for(0), 1);
+        assert_eq!(whisper_threads_for(1), 1);
+        assert_eq!(whisper_threads_for(2), 1);
+        assert_eq!(whisper_threads_for(4), 2);
+        assert_eq!(whisper_threads_for(8), 4);
+        assert_eq!(whisper_threads_for(16), 4);
+        assert_eq!(whisper_threads_for(64), 4);
+        assert!((1..=4).contains(&whisper_threads()));
+    }
+
+    /// 3.2.42: medicion manual (filtrada, nunca en CI):
+    /// GMX_BENCH_WAV=clip16k.wav GMX_BENCH_MODEL=ggml-small-q5_1.bin
+    /// cargo test --release --lib whisper_lrc_bench -- --ignored --nocapture
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    #[ignore]
+    fn whisper_lrc_bench_env() {
+        let (Ok(wav), Ok(model)) = (
+            std::env::var("GMX_BENCH_WAV"),
+            std::env::var("GMX_BENCH_MODEL"),
+        ) else {
+            eprintln!("BENCH sin GMX_BENCH_WAV/GMX_BENCH_MODEL");
+            return;
+        };
+        let lang = std::env::var("GMX_BENCH_LANG").ok();
+        let t0 = std::time::Instant::now();
+        let r = transcribe_impl(&wav, &model, lang.as_deref()).expect("transcribe");
+        let words = r.words_json.matches("],[").count() + 1;
+        eprintln!(
+            "BENCH model={} threads={} wall_s={:.1} lang={} words~{}",
+            model_label(&model),
+            whisper_threads(),
+            t0.elapsed().as_secs_f64(),
+            r.detected_lang,
+            words
+        );
+        if let Ok(out) = std::env::var("GMX_BENCH_OUT") {
+            let _ = std::fs::write(out, &r.words_json);
+        }
+    }
 
     fn wav(rate: u32, ch: u16, bits: u16, samples: &[i16]) -> Vec<u8> {
         let data_len = (samples.len() * 2) as u32;
