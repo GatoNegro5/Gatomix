@@ -1141,13 +1141,10 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     }
   }
 
-  /// 3.2.48: tope de espera de [_whenNoCrossfade] (pasos de 100 ms).
-  static const int kCrossfadeWaitSteps = 600;
-
   /// 3.2.29: espera a que termine el cruce en curso (tope 30 s); la cola no
   /// se cambia a mitad de un cruce. True si quedo libre.
   Future<bool> _whenNoCrossfade() async {
-    for (var i = 0; i < kCrossfadeWaitSteps && _isCrossfading; i++) {
+    for (var i = 0; i < 300 && _isCrossfading; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     return !_isCrossfading;
@@ -1975,14 +1972,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
         if (!isKaraokeAudioPath(f.path)) f.path,
     ];
     final bool busy = _drift.preRollActive;
-    // 3.2.48: la siguiente ya preparada en el deck tambien se respeta: el
-    // cambio de modo/estacion entra recien despues de ella.
-    final String? pin = liveStationPin(
-      preRoll: busy,
-      standbyArmed: _isStandbyArmed,
-      armedPath: _standbyArmedPath,
-      driftNext: _driftNextPath,
-    );
+    final String? pin = busy ? (_standbyArmedPath ?? _driftNextPath) : null;
     final List<String> q = folderSetQueue(
       set: dedupeAudioPaths(incoming),
       current: cur,
@@ -4147,40 +4137,6 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     return AfCaps.sanitize(base);
   }
 
-  /// 3.2.48 (DIF-45): seguro anti-silencio tras el cruce. Si el deck que
-  /// entro sigue mudo (volumen 0, corte pegado o parado con la sesion en
-  /// Play), [AdaptiveEq.ensureAudible] repone volumen y filtros base y la
-  /// causa queda en el trace. No toca cola, candado ni fase.
-  Future<void> _guardIncomingAudible(Player deck) async {
-    final int epoch = _mix.epoch;
-    await Future<void>.delayed(kIncomingAudibleGuardDelay);
-    if (_mix.epoch != epoch || _isCrossfading) return;
-    if (!identical(deck, _activePlayer) || !state.isPlaying) return;
-    try {
-      final dynamic platform = deck.platform;
-      final String? cause = await AdaptiveEq.ensureAudible(
-        deck,
-        playing: deck.state.playing,
-        volume: deck.state.volume,
-        baseAf: ref.read(liveDjEqualizerProvider.notifier).filterFor(deck),
-        setVolume: deck.setVolume,
-        setAf: (String af) {
-          try {
-            platform?.setProperty('af', af);
-          } catch (_) {}
-        },
-        play: deck.play,
-      );
-      if (cause != null) {
-        final String name = (state.currentTrackPath ?? '?')
-            .replaceAll('\\', '/')
-            .split('/')
-            .last;
-        _djTrace('ANTI-SILENCIO $name: $cause -> volumen y filtros repuestos');
-      }
-    } catch (_) {}
-  }
-
   Future<void> _executeMixEngine({
     required Player fadingPlayer,
     required Player incomingPlayer,
@@ -4401,8 +4357,6 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
 
       _releaseMix();
       _startPostMixRecovery(incomingPlayer, bpm: _incomingNatBpm);
-      // 3.2.48 (DIF-45): la entrante debe sonar de verdad tras el cruce.
-      unawaited(_guardIncomingAudible(incomingPlayer));
       if (_radioOffAfterFade) {
         _radioOffAfterFade = false;
         if (state.radioOn || _radioFreeze != null) _turnRadioOff();
@@ -4695,22 +4649,3 @@ List<String> _existingPaths(List<String> paths) => <String>[
   for (final String p in paths)
     if (File(p).existsSync()) p,
 ];
-
-/// 3.2.48 (DIF-45): espera antes de revisar que la entrante suena.
-const Duration kIncomingAudibleGuardDelay = Duration(milliseconds: 600);
-
-/// 3.2.48 (DIF-45, Gabriel: "si en la mitad pongo lo que quiera, debe
-/// terminar la siguiente cancion y ahi se cambia"): pista que queda fija
-/// primera al cambiar de modo/estacion con musica sonando. Con el preRoll
-/// del cruce o con la siguiente ya armada en el deck standby, esa suena
-/// completa; la cola nueva entra despues. Sin nada armado, null.
-String? liveStationPin({
-  required bool preRoll,
-  required bool standbyArmed,
-  String? armedPath,
-  String? driftNext,
-}) {
-  if (preRoll) return armedPath ?? driftNext;
-  if (standbyArmed && armedPath != null) return armedPath;
-  return null;
-}
