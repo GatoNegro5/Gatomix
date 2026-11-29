@@ -236,3 +236,136 @@ class LiveDjBpmBadge extends StatelessWidget {
     );
   }
 }
+
+/// 3.2.45: BPM de una pista (misma busqueda que las filas del Cartridge).
+Future<double> liveDjBpmFor(String path) => _liveDjBpmFor(path);
+
+/// 3.2.45: tendencia de BPM de la que suena a la siguiente, estilo consola
+/// (rekordbox / Serato / djay): flecha y porcentaje. Sin BPM: vacio.
+({String arrow, int pct}) liveDjBpmTrend(double now, double next) {
+  if (now <= 0 || next <= 0) return (arrow: '', pct: 0);
+  final int pct = ((next - now) / now * 100).round();
+  if (pct == 0) return (arrow: '=', pct: 0);
+  return (arrow: pct > 0 ? '↑' : '↓', pct: pct);
+}
+
+/// 3.2.45: texto de la siguiente: `SIG 156 ↓7%` (sin BPM: `SIG –`).
+String liveDjNextBpmLabel(double now, double next) {
+  if (next <= 0) return 'SIG –';
+  final ({String arrow, int pct}) t = liveDjBpmTrend(now, next);
+  if (t.arrow.isEmpty) return 'SIG ${next.round()}';
+  if (t.arrow == '=') return 'SIG ${next.round()} =';
+  return 'SIG ${next.round()} ${t.arrow}${t.pct.abs()}%';
+}
+
+/// 3.2.45: badge de consola en el reproductor: BPM grande de la que suena
+/// y, debajo, el de la siguiente con su flecha (↑ sube, ↓ baja).
+class LiveDjNowNextBpm extends StatefulWidget {
+  const LiveDjNowNextBpm({
+    super.key,
+    required this.now,
+    required this.next,
+    this.compact = false,
+  });
+
+  final String? now;
+  final String? next;
+  final bool compact;
+
+  @override
+  State<LiveDjNowNextBpm> createState() => _LiveDjNowNextBpmState();
+}
+
+class _LiveDjNowNextBpmState extends State<LiveDjNowNextBpm> {
+  String? _forNow;
+  String? _forNext;
+  Future<List<double>>? _bpm;
+
+  Future<List<double>> _load() {
+    if (_bpm == null || _forNow != widget.now || _forNext != widget.next) {
+      _forNow = widget.now;
+      _forNext = widget.next;
+      final String? a = widget.now;
+      final String? b = widget.next;
+      _bpm = Future.wait<double>(<Future<double>>[
+        a == null ? Future<double>.value(0) : _liveDjBpmFor(a),
+        b == null ? Future<double>.value(0) : _liveDjBpmFor(b),
+      ]);
+    }
+    return _bpm!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool c = widget.compact;
+    return FutureBuilder<List<double>>(
+      future: _load(),
+      builder: (BuildContext context, AsyncSnapshot<List<double>> snap) {
+        final double now = snap.data?[0] ?? 0;
+        final double next = snap.data?[1] ?? 0;
+        final ({String arrow, int pct}) t = liveDjBpmTrend(now, next);
+        final Color trend = t.arrow == '↑'
+            ? const Color(0xFF39FF14)
+            : t.arrow == '↓'
+            ? const Color(0xFFFF9100)
+            : Colors.white54;
+        return Container(
+          key: const Key('livedj-bpm-badge'),
+          padding: EdgeInsets.symmetric(horizontal: c ? 6 : 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFF00E5FF), width: 1.2),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: <Widget>[
+                    Text(
+                      now > 0 ? now.round().toString() : '–',
+                      key: const Key('livedj-bpm-now'),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'Consolas',
+                        fontWeight: FontWeight.bold,
+                        fontSize: c ? 20 : 26,
+                        height: 1,
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    const Text(
+                      'BPM',
+                      style: TextStyle(
+                        color: Color(0xFF00E5FF),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                liveDjNextBpmLabel(now, next),
+                key: const Key('livedj-bpm-next'),
+                maxLines: 1,
+                style: TextStyle(
+                  color: trend,
+                  fontFamily: 'Consolas',
+                  fontWeight: FontWeight.bold,
+                  fontSize: c ? 9 : 10,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

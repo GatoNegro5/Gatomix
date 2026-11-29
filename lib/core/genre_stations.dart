@@ -758,6 +758,20 @@ const int kStationBlockMax = 4;
 /// (8 % del BPM de la anterior) mientras quede alternativa.
 const double kStationBpmStep = 0.08;
 
+/// 3.2.45: true si [b] solo queda cerca de [a] a medio o doble tiempo
+/// (86 frente a 168). La mezcla cuadra, pero se siente como bajada o subida
+/// de energia: es la ultima opcion antes de una desconocida o un salto.
+bool stationBpmOctaveNear(double a, double b) {
+  if (a <= 0 || b <= 0) return false;
+  return stationBpmNear(a, b * 2) || stationBpmNear(a, b / 2);
+}
+
+/// 3.2.45: distancia relativa de BPM tal cual (sin medio/doble tiempo).
+double stationBpmGap(double a, double b) {
+  if (a <= 0 || b <= 0) return double.infinity;
+  return (b - a).abs() / a;
+}
+
 /// 3.2.28: pistas de la estacion cuyo BPM y ADN se calientan antes de
 /// armar la cola (la cola guardada primero y una muestra pareja del resto).
 const int kStationWarmWindow = 96;
@@ -937,7 +951,10 @@ List<String> stationSmartShuffle(
     final String? forced = force;
     bool artistOk(String k) =>
         forced != null ? k == forced : (k.isEmpty || k != last);
-    bool near(int at) => stationBpmNear(lastBpm, bpms[at]);
+    // 3.2.45: una pista sin BPM ya no es comodin "cercana" (asi colaba un
+    // 86 entre 168 y 157): primero las conocidas a <= 8 %.
+    bool near(int at) =>
+        stationBpmNear(lastBpm, bpms[at]) && (lastBpm <= 0 || bpms[at] > 0);
     int pick = -1;
     if (grouped && forced == null) {
       // Bloque abierto (< meta): sigue el mismo sub-genero; bloque cumplido:
@@ -954,12 +971,32 @@ List<String> stationSmartShuffle(
         // 3.2.28: el bloque que toca saltaria > 8 %: otra cercana.
         pick = scan((int at) => artistOk(keys[at]) && near(at));
       }
-      if (pick < 0 && harmonic) {
-        pick = scan((int at) => artistOk(keys[at]) && blockOk(at));
-      }
     }
     if (pick < 0 && harmonic) {
       pick = scan((int at) => artistOk(keys[at]) && near(at));
+    }
+    if (pick < 0 && harmonic && lastBpm > 0) {
+      // 3.2.45: sin cercana tal cual: medio/doble tiempo, luego una sin BPM
+      // y por ultimo la conocida mas cercana (rampa, nunca el salto mayor).
+      pick = scan(
+        (int at) =>
+            artistOk(keys[at]) && stationBpmOctaveNear(lastBpm, bpms[at]),
+      );
+      if (pick < 0) {
+        pick = scan((int at) => artistOk(keys[at]) && bpms[at] <= 0);
+      }
+      if (pick < 0) {
+        double best = double.infinity;
+        for (int q = 0; q < idx.length; q++) {
+          final int at = idx[q];
+          if (!artistOk(keys[at])) continue;
+          final double g = stationBpmGap(lastBpm, bpms[at]);
+          if (g < best) {
+            best = g;
+            pick = q;
+          }
+        }
+      }
     }
     if (pick < 0) pick = scan((int at) => artistOk(keys[at]));
     if (pick < 0) pick = 0;
@@ -989,6 +1026,38 @@ List<String> stationSmartShuffle(
     }
   }
   return out;
+}
+
+/// 3.2.45: pistas cuyo BPM guardado (nombre y `.gatomix.json`, sin abrir
+/// el MP3) se lee antes de armar la cola de una estacion.
+const int kStationStoreWarm = 1500;
+
+/// 3.2.45: candidatas por tema en el relleno de la Radio (se eligen las
+/// [count] de BPM mas parejo desde la ultima de la cola).
+const int kStationRefillPool = 4;
+
+/// 3.2.45: orden del relleno de la Radio: [stationSmartShuffle] desde
+/// [after] (la ultima de la cola) sobre las candidatas, y se quedan las
+/// primeras [count]: la cola sigue sin saltos bruscos de BPM.
+List<String> stationRefillOrder(
+  List<String> candidates,
+  Random rng, {
+  String? after,
+  required int count,
+  double Function(String path)? bpmOf,
+  String? Function(String path)? keyOf,
+  HarmonicDna? Function(String path)? dnaOf,
+}) {
+  if (count <= 0 || candidates.isEmpty) return <String>[];
+  final List<String> out = stationSmartShuffle(
+    candidates,
+    rng,
+    after: after,
+    bpmOf: bpmOf,
+    keyOf: keyOf,
+    dnaOf: dnaOf,
+  );
+  return out.length <= count ? out : out.sublist(0, count);
 }
 
 /// 3.2.1: largo del micro-bloque que abre un sub-genero con [rem] pistas:

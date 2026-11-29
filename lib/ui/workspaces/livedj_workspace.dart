@@ -118,31 +118,48 @@ class LiveDjWorkspace extends ConsumerWidget {
           ],
           Expanded(
             flex: compact ? 1 : (classic ? 19 : 18),
-            child: Column(
-              children: [
-                // 3.2.38: en escritorio el reproductor tiene alto fijo en
-                // los 3 modos (no se encoje al abrir Carpetas). En telefono
-                // sin Spotify el alto sigue al contenido, igual en los 3.
-                if (compact && !spotify)
-                  const LiveDjPlayerPanel()
-                else
-                  SizedBox(
-                    height: compact
-                        ? kLiveDjPlayerHeightSpotify
-                        : kLiveDjPlayerHeight,
-                    child: const LiveDjPlayerPanel(),
-                  ),
-                const Divider(height: 1, color: Colors.white10),
-                // 3.1.62: en modo estaciones (escritorio) no va "Cargar
-                // Carpeta" ni el Cartridge vacio; la cola aparece al sonar.
-                if (compact || classic || hasQueue)
-                  Expanded(
-                    flex: compact ? (spotify ? 5 : 6) : 5,
-                    // 3.2.38: las carpetas viven en las cards de la izquierda;
-                    // aqui solo la cola (sin columna "Carpeta vacia o sin MP3").
-                    child: const LiveDjCartridgePanel(),
-                  ),
-              ],
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) {
+                // 3.2.45: en telefono el reproductor llega a lo sumo a
+                // [kLiveDjMobilePlayerMaxShare] del alto; si su contenido
+                // (letra incluida) no cabe, se desplaza dentro: la cola
+                // siempre se ve debajo.
+                final double cap = liveDjMobilePlayerCap(box.maxHeight);
+                return Column(
+                  children: [
+                    // 3.2.38: en escritorio el reproductor tiene alto fijo en
+                    // los 3 modos (no se encoje al abrir Carpetas). En telefono
+                    // sin Spotify el alto sigue al contenido, igual en los 3.
+                    if (compact && !spotify)
+                      ConstrainedBox(
+                        key: const Key('livedj-mobile-player-cap'),
+                        constraints: BoxConstraints(maxHeight: cap),
+                        child: const SingleChildScrollView(
+                          child: LiveDjPlayerPanel(),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: compact
+                            ? (kLiveDjPlayerHeightSpotify < cap
+                                  ? kLiveDjPlayerHeightSpotify
+                                  : cap)
+                            : kLiveDjPlayerHeight,
+                        child: const LiveDjPlayerPanel(),
+                      ),
+                    const Divider(height: 1, color: Colors.white10),
+                    // 3.1.62: en modo estaciones (escritorio) no va "Cargar
+                    // Carpeta" ni el Cartridge vacio; la cola aparece al sonar.
+                    if (compact || classic || hasQueue)
+                      Expanded(
+                        flex: compact ? (spotify ? 5 : 6) : 5,
+                        // 3.2.38: las carpetas viven en las cards de la izquierda;
+                        // aqui solo la cola (sin columna "Carpeta vacia o sin MP3").
+                        child: const LiveDjCartridgePanel(),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -413,6 +430,14 @@ class _LiveDjPlayerPanelState extends ConsumerState<LiveDjPlayerPanel> {
 
     final bool radioOn = state.radioOn;
     // 3.1.84: la Radio Descubrimiento va como chip en la cabecera de la cola.
+    // 3.2.45: BPM de la que suena y de la siguiente (badge de consola).
+    final ({String? now, String? next}) bpmPair = liveDjNowNextPaths(
+      current: state.currentTrackPath,
+      queue: <String>[
+        if (radioOn) ...state.radioUpcoming,
+        for (final File f in state.queue) f.path,
+      ],
+    );
 
     // Controlador de GÉNERO: visible solo con la Radio encendida.
     // Ningún chip marcado = Todo.
@@ -524,6 +549,14 @@ class _LiveDjPlayerPanelState extends ConsumerState<LiveDjPlayerPanel> {
                     size: compact ? 18 : 22,
                   ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.only(left: compact ? 4 : 8, right: 4),
+              child: LiveDjNowNextBpm(
+                now: bpmPair.now,
+                next: bpmPair.next,
+                compact: compact,
               ),
             ),
             Flexible(
@@ -1411,6 +1444,9 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                     const CuratorInboxButton(),
                   ],
                 ),
+                // 3.2.45: en telefono (Automix, Radio y Fiesta) se escoge
+                // Por generos o Por carpetas igual que en escritorio.
+                const MobileListenTabs(),
                 const SizedBox(height: 4),
               ],
               Row(

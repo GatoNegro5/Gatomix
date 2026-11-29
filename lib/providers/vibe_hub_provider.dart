@@ -14,7 +14,8 @@ import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
 import '../core/livedj_order.dart' show camelotFromPath, harmonicDnaOf;
-import '../core/queue_bpm.dart' show memoryBpm, preloadQueueBpmAsync;
+import '../core/queue_bpm.dart'
+    show memoryBpm, preloadQueueBpmAsync, preloadQueueBpmFromStore;
 import '../core/mode_session.dart';
 import '../core/persistent_lists.dart';
 import '../core/radio_listen.dart';
@@ -831,6 +832,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // 3.2.28: BPM y ADN de una ventana de la estacion antes del orden,
       // con tope de espera; lo que no llegue ordena por la cache en memoria.
       if (debugStationCollect == null) {
+        // 3.2.45: BPM guardado de casi toda la estacion (barato, sin MP3).
+        try {
+          preloadQueueBpmFromStore(
+            stationWarmWindow(all, d.stations[key], limit: kStationStoreWarm),
+          );
+        } catch (_) {}
         await _warmStation(stationWarmWindow(all, d.stations[key]));
       }
       final StationPlan plan = planStation(
@@ -869,6 +876,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// con tope [kDnaWarmWait]. Nunca falla.
   Future<void> _warmStation(List<String> win) async {
     if (win.isEmpty) return;
+    try {
+      // 3.2.45: BPM guardado (nombre y `.gatomix.json`, sin abrir MP3) de
+      // toda la ventana: menos pistas sin BPM que se cuelen como comodin.
+      preloadQueueBpmFromStore(win);
+    } catch (_) {}
     try {
       await Future.wait<void>(<Future<void>>[
         preloadQueueBpmAsync(win),
@@ -1483,6 +1495,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           : s.subGenresChecked;
       final List<String> exclude = <String>[?l.current, ...l.queue];
       final int want = kStationRefillBatch;
+      // 3.2.45: mas candidatas que temas; se quedan las de BPM parejo.
+      final int pool = want * kStationRefillPool;
       final List<List<String>> tiers = <List<String>>[
         await _stationPool(key, subs),
       ];
@@ -1490,7 +1504,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         tiers,
         played: s.playedPaths,
         exclude: exclude,
-        count: want,
+        count: pool,
         allowReplay: false,
         rng: debugStationRng,
       );
@@ -1502,10 +1516,25 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           tiers,
           played: s.playedPaths,
           exclude: exclude,
-          count: want,
+          count: pool,
           rng: debugStationRng,
         );
       }
+      // 3.2.45: BPM de las candidatas y de la ultima de la cola, y orden
+      // por cercania de BPM desde ella (sin saltos bruscos).
+      final String? after = l.queue.isNotEmpty ? l.queue.last : l.current;
+      if (debugStationCollect == null) {
+        await _warmStation(<String>[?after, ...pick]);
+      }
+      pick = stationRefillOrder(
+        pick,
+        debugStationRng ?? Random(),
+        after: after,
+        count: want,
+        bpmOf: memoryBpm,
+        keyOf: camelotFromPath,
+        dnaOf: harmonicDnaOf,
+      );
       if (pick.isEmpty || d.active != key) return 0;
       final Future<void> Function(List<String>)? hook = debugStationAppend;
       if (hook != null) {

@@ -642,6 +642,30 @@ class StationPlayButton extends StatelessWidget {
   }
 }
 
+/// 3.2.45: telefono: las mismas pestanas Por generos / Por carpetas del
+/// panel de escritorio, a la vista sobre la cola en los 3 modos. Tocar una
+/// la elige y abre el Hub (estaciones o carpetas) en la hoja.
+class MobileListenTabs extends ConsumerWidget {
+  const MobileListenTabs({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String tab = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.listenTab),
+    );
+    return KeyedSubtree(
+      key: const Key('mobile-listen-tabs'),
+      child: ListenTabs(
+        tab: tab,
+        onTab: (String t) async {
+          await ref.read(vibeHubProvider.notifier).setListenTab(t);
+          if (context.mounted) await showVibeHubSheet(context);
+        },
+      ),
+    );
+  }
+}
+
 /// Movil: el Hub en una hoja inferior.
 Future<void> showVibeHubSheet(BuildContext context) {
   return showModalBottomSheet<void>(

@@ -11,6 +11,7 @@ import '../../core/track_name_clean.dart' show cleanTrackTitle;
 import '../../providers/livedj_provider.dart';
 import '../../providers/mix_formula.dart';
 import '../../providers/theme_provider.dart';
+import 'livedj_bpm_badge.dart';
 import 'livedj_mix_marker.dart';
 import 'livedj_layout.dart';
 import '../../providers/vibe_hub_provider.dart';
@@ -203,6 +204,14 @@ class _LiveDjSpotifyPanelState extends ConsumerState<LiveDjSpotifyPanel> {
     final double value =
         _drag ?? pos.inMilliseconds.toDouble().clamp(0.0, maxMs);
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
+    // 3.2.45: BPM de la que suena y de la siguiente.
+    final ({String? now, String? next}) bpmPair = liveDjNowNextPaths(
+      current: s.currentTrackPath,
+      queue: <String>[
+        if (s.radioOn) ...s.radioUpcoming,
+        for (final File f in s.queue) f.path,
+      ],
+    );
 
     Widget info(double width) => SizedBox(
       width: width,
@@ -222,24 +231,49 @@ class _LiveDjSpotifyPanelState extends ConsumerState<LiveDjSpotifyPanel> {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            labels.title,
-            key: const Key('spotify-title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            labels.artist.isEmpty ? 'Artista desconocido' : labels.artist,
-            key: const Key('spotify-artist'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white60, fontSize: 15),
+          // 3.2.45: titulo y artista con el badge de BPM a la derecha (la
+          // que suena y la siguiente con flecha), sin sumar alto.
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      labels.title,
+                      key: const Key('spotify-title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      labels.artist.isEmpty
+                          ? 'Artista desconocido'
+                          : labels.artist,
+                      key: const Key('spotify-artist'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              LiveDjNowNextBpm(
+                now: bpmPair.now,
+                next: bpmPair.next,
+                compact: true,
+              ),
+            ],
           ),
           // 3.1.87: Guardar / Descartar en 1 clic (solo pista de la Radio).
           RadioTrackActions(
