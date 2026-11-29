@@ -543,6 +543,16 @@ class _LiveDjPlayerPanelState extends ConsumerState<LiveDjPlayerPanel> {
                       fontSize: titleSize,
                     ),
                   ),
+                  // 3.2.48: origen de la que suena (solo en Radio).
+                  if (ref.watch(djUiProvider.select((DjUiState s) => s.mode)) ==
+                      DjMode.radio)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: RadioOriginChipFor(
+                        path: state.currentTrackPath,
+                        size: compact ? 9 : 10,
+                      ),
+                    ),
                   // 3.1.87: Guardar / Descartar (solo pista de la Radio).
                   RadioTrackActions(
                     path: state.currentTrackPath,
@@ -1397,6 +1407,13 @@ class LiveDjCartridgePanel extends ConsumerWidget {
     final String newKeys = ref.watch(
       curatorProvider.select(descubrePendingKeys),
     );
+    // 3.2.48: en Radio cada fila dice su origen (internet o biblioteca).
+    final bool radioMode =
+        ref.watch(djUiProvider.select((DjUiState s) => s.mode)) == DjMode.radio;
+    final ({int internet, int library}) origin = radioOriginCounts(
+      shown,
+      newKeys,
+    );
     final visible = <int>[
       for (int i = 0; i < shown.length; i++)
         if (query.isEmpty ||
@@ -1458,12 +1475,23 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                 const SizedBox(height: 4),
               ],
               // 3.2.46: Radio: casilla de origen (biblioteca / internet).
-              if (ref.watch(djUiProvider.select((DjUiState s) => s.mode)) ==
-                  DjMode.radio)
+              if (radioMode) ...<Widget>[
                 Align(
                   alignment: Alignment.centerLeft,
                   child: RadioSourceToggle(compact: liveDjIsMobile()),
                 ),
+                // 3.2.48: contador corto del origen de la cola.
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 2),
+                  child: Text(
+                    radioOriginSummary(origin.internet, origin.library),
+                    key: const Key('radio-origin-count'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 10),
+                  ),
+                ),
+              ],
               Row(
                 children: [
                   if (!liveDjIsMobile()) ...<Widget>[
@@ -1624,9 +1652,16 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                         ),
                         // 3.2.46: nueva de DESCUBRE: "Nueva" + Aceptar /
                         // Eliminar en la misma fila (si no, no ocupa).
+                        // 3.2.48: en Radio las de biblioteca llevan su chip
+                        // discreto y sin Aceptar/Eliminar.
                         subtitle: isDescubrePending(newKeys, path)
                             ? DescubreQueueActions(path: path)
-                            : null,
+                            : (radioMode
+                                  ? const Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: RadioOriginChip(internet: false),
+                                    )
+                                  : null),
                         onTap: radioOn
                             ? null
                             : () => ref

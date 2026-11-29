@@ -32,6 +32,12 @@ enum FiestaMark { always, never }
 /// 0.390; con 0.41 (p20) caian temas fuertes como Rebel Yell o How Gee.
 const double kFiestaEnergyFloor = 0.39;
 
+/// 3.2.48: contraste de la claridad del pulso (exponente). La claridad se
+/// satura en 1.0 en casi todo lo de pista; sin contraste un pulso ambiguo
+/// (Billy Idol - White Wedding: 0.77, el menor de las 16 que sonaban en
+/// New Wave y Punk) casi no restaba. Con 3, 0.77 vale 0.46 y 1.0 sigue en 1.
+const double kDancePulseContrast = 3;
+
 /// Piso absoluto del puntaje bailable (0-100).
 const double kFiestaScoreFloor = 35;
 
@@ -301,7 +307,12 @@ double? danceScore(DanceInputs i, {String sub = ''}) {
     s += weight * v;
   }
 
-  add(0.30, i.pulse?.clarity);
+  add(
+    0.30,
+    i.pulse == null
+        ? null
+        : math.pow(i.pulse!.clarity, kDancePulseContrast).toDouble(),
+  );
   add(
     0.25,
     i.beatDensity == null ? null : _norm(i.beatDensity!, kDanceBeatAnchor),

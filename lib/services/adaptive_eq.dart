@@ -287,6 +287,35 @@ class AdaptiveEq {
     return player.setVolume((volume * trimFor(player)).clamp(0.0, 100.0));
   }
 
+  /// 3.2.48 (DIF-45): seguro anti-silencio. Si el [deck] que acaba de
+  /// entrar quedo mudo ([deckSilenceCause]), suelta el corte y la rampa,
+  /// repone los filtros base ([baseAf]), el volumen 100 y, si estaba
+  /// parado, [play]. Devuelve la causa (null si sonaba bien: no toca nada).
+  static Future<String?> ensureAudible(
+    Object deck, {
+    required bool playing,
+    required double volume,
+    required String baseAf,
+    required Future<void> Function(double volume) setVolume,
+    required void Function(String af) setAf,
+    Future<void> Function()? play,
+  }) async {
+    final String? cause = deckSilenceCause(
+      playing: playing,
+      volume: volume,
+      afHold: _afHold[deck],
+      trim: _trim[deck] ?? 1.0,
+    );
+    if (cause == null) return null;
+    _afHold[deck] = null;
+    _trim[deck] = null;
+    _base[deck] = 100.0;
+    setAf(baseAf);
+    await setVolume(100.0);
+    if (!playing && play != null) await play();
+    return cause;
+  }
+
   /// Aplica el nuevo nivel [toDb] con [levelGlidePlan] si el deck suena;
   /// si esta en silencio o pausado, [applyAf] directo (sin rampa).
   static Future<void> glideLevel(
@@ -816,4 +845,22 @@ class AdaptiveEq {
       }
     }
   }
+}
+
+/// 3.2.48 (DIF-45): por que un deck que deberia sonar esta mudo, o null si
+/// suena. Parado, volumen ~0 o un corte del cruce que quedo pegado. La
+/// rampa de sonoridad solo se anota si ademas el volumen quedo en ~0.
+String? deckSilenceCause({
+  required bool playing,
+  required double volume,
+  String? afHold,
+  double trim = 1.0,
+}) {
+  final List<String> c = <String>[
+    if (!playing) 'parado',
+    if (volume <= 0.5) 'volumen ${volume.toStringAsFixed(1)}',
+    if (volume <= 0.5 && trim < 0.999) 'rampa ${trim.toStringAsFixed(2)}',
+    if (afHold != null && afHold.isNotEmpty) 'corte pegado ($afHold)',
+  ];
+  return c.isEmpty ? null : c.join(', ');
 }

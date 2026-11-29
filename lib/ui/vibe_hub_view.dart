@@ -1139,13 +1139,10 @@ class PersistentListResetButton extends StatelessWidget {
 /// 3.2.46: texto de la casilla de origen de la Radio.
 const String kRadioSourceInternetLabel = 'Nuevas de internet';
 
+/// 3.2.48: tooltip de una linea (antes un parrafo).
 String radioSourceTooltip(bool on) => on
-    ? 'MARCADA: la Radio suena tu biblioteca y, primero, canciones nuevas '
-          'del género que suena (solo el mp3; la letra se genera en tu PC al '
-          'Aceptar). Nunca trae lo que ya tienes en Música ni lo que '
-          'eliminaste. Toca para oír solo tu biblioteca.'
-    : 'DESMARCADA: la Radio suena solo tu biblioteca; no se baja nada. Toca '
-          'para sumar canciones nuevas de internet del género que suena.';
+    ? 'Suma canciones nuevas de internet del género que suena'
+    : 'Solo tu biblioteca: no se baja nada';
 
 /// 3.2.46: casilla visible de la Radio para elegir el origen: solo mi
 /// biblioteca (desmarcada) o tambien nuevas de internet (marcada). Se

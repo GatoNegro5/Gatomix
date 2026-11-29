@@ -281,7 +281,15 @@ void main() {
     expect(find.text(kRadioSourceInternetLabel), findsOneWidget);
     // Solo la nueva lleva la marca.
     expect(find.byKey(const Key('descubre-new-chip')), findsOneWidget);
-    expect(find.text('Nueva'), findsOneWidget);
+    // 3.2.48: chip "NUEVA · Internet"; la de biblioteca, chip discreto y
+    // sin Aceptar/Eliminar; contador corto bajo la casilla.
+    expect(find.text(kRadioOriginInternet), findsOneWidget);
+    expect(find.byKey(const Key('radio-origin-library')), findsOneWidget);
+    expect(find.byKey(const Key('queue-descubre-accept')), findsOneWidget);
+    expect(
+      find.text('1 nueva de internet · 1 de tu biblioteca'),
+      findsOneWidget,
+    );
     await t.tap(find.byKey(const Key('queue-descubre-accept')));
     await t.pump();
     await t.pump();

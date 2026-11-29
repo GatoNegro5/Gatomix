@@ -42,6 +42,11 @@ Future<void> main(List<String> args) async {
   final Map<String, List<MapEntry<String, Map<String, dynamic>>>> bySub =
       <String, List<MapEntry<String, Map<String, dynamic>>>>{};
   final Map<String, double> docBpm = <String, double>{};
+  final Set<String> extras = <String>{
+    for (final String a in args.skip(1)) a.toLowerCase(),
+  };
+  final Map<String, Map<String, dynamic>> extraDna =
+      <String, Map<String, dynamic>>{};
   for (final FileSystemEntity f in Directory(root).listSync()) {
     if (f is! File || !f.path.endsWith('.gatomix.json')) continue;
     Object? d;
@@ -54,7 +59,8 @@ Future<void> main(List<String> args) async {
     final Object? meta = d['djMetadata'];
     if (meta is Map) {
       for (final MapEntry<dynamic, dynamic> e in meta.entries) {
-        final Object? b = e.value is Map ? (e.value as Map)['bpm'] : null;
+        final Object? v = e.value;
+        final Object? b = v is num ? v : (v is Map ? v['bpm'] : null);
         if (b is num) docBpm[(e.key as String).toLowerCase()] = b.toDouble();
       }
     }
@@ -62,6 +68,9 @@ Future<void> main(List<String> args) async {
     if (dna is! Map) continue;
     for (final MapEntry<dynamic, dynamic> e in dna.entries) {
       final String p = e.key as String;
+      if (extras.contains(p.toLowerCase()) && e.value is Map) {
+        extraDna[p.toLowerCase()] = Map<String, dynamic>.from(e.value as Map);
+      }
       final List<String> parts = p.replaceAll('\\', '/').split('/');
       if (parts.length < 3) continue;
       final String sub =
@@ -77,21 +86,39 @@ Future<void> main(List<String> args) async {
           );
     }
   }
+  // 3.2.48: rutas extra (despues del dll) con su ADN del espejo.
+  final Map<String, Map<String, dynamic>> allDna =
+      <String, Map<String, dynamic>>{
+        for (final List<MapEntry<String, Map<String, dynamic>>> v
+            in bySub.values)
+          for (final MapEntry<String, Map<String, dynamic>> e in v)
+            e.key.toLowerCase(): e.value,
+      };
+  allDna.addAll(extraDna);
   stdout.writeln('sub|cancion|eRaw|lvl|clar|ons|tempo|bpm|puntaje|piso');
-  for (final String sub in kSubs) {
-    final List<MapEntry<String, Map<String, dynamic>>> v =
-        bySub[sub] ?? <MapEntry<String, Map<String, dynamic>>>[];
+  for (final String sub in <String>[...kSubs, 'EXTRA']) {
+    final List<MapEntry<String, Map<String, dynamic>>> v = sub == 'EXTRA'
+        ? <MapEntry<String, Map<String, dynamic>>>[
+            for (final String x in args.skip(1))
+              if (allDna[x.toLowerCase()] != null)
+                MapEntry<String, Map<String, dynamic>>(
+                  x,
+                  allDna[x.toLowerCase()]!,
+                ),
+          ]
+        : bySub[sub] ?? <MapEntry<String, Map<String, dynamic>>>[];
     if (v.isEmpty) continue;
     v.sort(
       (a, b) =>
           (a.value['energyRaw'] as num).compareTo(b.value['energyRaw'] as num),
     );
-    final List<MapEntry<String, Map<String, dynamic>>> pick =
-        <MapEntry<String, Map<String, dynamic>>>[
-          v.first,
-          v[v.length ~/ 2],
-          v.last,
-        ];
+    final List<MapEntry<String, Map<String, dynamic>>> pick = sub == 'EXTRA'
+        ? v
+        : <MapEntry<String, Map<String, dynamic>>>[
+            v.first,
+            v[v.length ~/ 2],
+            v.last,
+          ];
     for (final MapEntry<String, Map<String, dynamic>> e in pick) {
       final String path = e.key;
       if (!File(path).existsSync()) continue;
@@ -120,7 +147,10 @@ Future<void> main(List<String> args) async {
         energyRaw: (e.value['energyRaw'] as num?)?.toDouble(),
         bpm: bpm,
       );
-      final String s2 = sub.split('/').last;
+      final List<String> pp = path.split('\\');
+      final String s2 = sub == 'EXTRA'
+          ? pp[pp.length - 2]
+          : sub.split('/').last;
       final double? sc = danceScore(inp, sub: s2);
       stdout.writeln(
         '$s2|${name.length > 42 ? name.substring(0, 42) : name}|'

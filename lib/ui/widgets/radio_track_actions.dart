@@ -170,22 +170,9 @@ class DescubreQueueActions extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Container(
-          key: const Key('descubre-new-chip'),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFF5722).withValues(alpha: 0.18),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFFF5722)),
-          ),
-          child: const Text(
-            'Nueva',
-            style: TextStyle(
-              color: Color(0xFFFF5722),
-              fontWeight: FontWeight.bold,
-              fontSize: 10,
-            ),
-          ),
+        // 3.2.48: chip de origen "NUEVA · Internet" (antes solo "Nueva").
+        const Flexible(
+          child: RadioOriginChip(key: Key('descubre-new-chip'), internet: true),
         ),
         const SizedBox(width: 4),
         Flexible(
@@ -289,3 +276,102 @@ bool isDescubrePending(String keys, String path) {
   final String k = path.replaceAll('\\', '/').toLowerCase();
   return keys.split('\n').contains(k);
 }
+
+/// 3.2.48: textos del origen de cada cancion de la Radio.
+const String kRadioOriginInternet = 'NUEVA · Internet';
+const String kRadioOriginLibrary = 'Biblioteca';
+
+/// 3.2.48: chip de origen de una cancion de la Radio: "NUEVA · Internet"
+/// (nube, color de acento) para las bajadas por DESCUBRE pendientes de
+/// revisar, o "Biblioteca" (carpeta, gris discreto) para las tuyas.
+class RadioOriginChip extends StatelessWidget {
+  const RadioOriginChip({super.key, required this.internet, this.size = 10});
+
+  final bool internet;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    const Color fire = Color(0xFFFF5722);
+    final Color fg = internet ? fire : Colors.white38;
+    return Container(
+      key: Key(internet ? 'radio-origin-internet' : 'radio-origin-library'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: internet
+            ? fire.withValues(alpha: 0.18)
+            : Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: internet ? fire : Colors.white12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            internet ? Icons.cloud_download_rounded : Icons.folder_rounded,
+            size: size + 2,
+            color: fg,
+          ),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              internet ? kRadioOriginInternet : kRadioOriginLibrary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontWeight: internet ? FontWeight.bold : FontWeight.normal,
+                fontSize: size,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 3.2.48: chip de origen para [path] segun la bandeja de DESCUBRE.
+class RadioOriginChipFor extends ConsumerWidget {
+  const RadioOriginChipFor({super.key, required this.path, this.size = 10});
+
+  final String? path;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String? p = path;
+    if (p == null || p.isEmpty) return const SizedBox.shrink();
+    final bool internet = ref.watch(
+      curatorProvider.select((CuratorState s) => _pendingFor(s, p) != null),
+    );
+    return RadioOriginChip(
+      key: const Key('radio-now-origin'),
+      internet: internet,
+      size: size,
+    );
+  }
+}
+
+/// 3.2.48: cuantas canciones de la cola son nuevas de internet y cuantas de
+/// la biblioteca ([keys] de [descubrePendingKeys]).
+({int internet, int library}) radioOriginCounts(
+  Iterable<String> paths,
+  String keys,
+) {
+  int net = 0;
+  int lib = 0;
+  for (final String p in paths) {
+    if (isDescubrePending(keys, p)) {
+      net++;
+    } else {
+      lib++;
+    }
+  }
+  return (internet: net, library: lib);
+}
+
+/// 3.2.48: "3 nuevas de internet · 20 de tu biblioteca".
+String radioOriginSummary(int internet, int library) =>
+    '$internet ${internet == 1 ? 'nueva' : 'nuevas'} de internet · '
+    '$library de tu biblioteca';
