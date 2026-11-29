@@ -8,6 +8,7 @@ import 'package:difogo/src/rust/api/core_dsp.dart' show decodeMonoPcm;
 import 'audio_path.dart';
 import 'bpm_backfill_worker.dart' show fillTrackDnaIfStale;
 import 'discovery_dedup_controller.dart' show listLibraryAudioAsync;
+import 'fiesta_dance_store.dart' show noteDancePcm;
 import 'gatomix_store.dart';
 import 'library_guard.dart';
 import 'queue_bpm.dart';
@@ -313,6 +314,8 @@ Future<String?> detectCamelotFromAudio(
       lengthSecs: kCamelotSecs,
       targetRate: kCamelotPcmRate,
     );
+    // 3.2.47: el mismo PCM da el pulso de Fiesta (sin otra decodificacion).
+    noteDancePcm(path, pcm, kCamelotPcmRate);
     return camelotFromPcm(pcm, kCamelotPcmRate);
   } catch (_) {
     return null;

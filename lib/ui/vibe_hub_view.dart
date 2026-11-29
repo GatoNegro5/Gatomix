@@ -12,6 +12,7 @@ import '../providers/livedj_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/vibe_hub_provider.dart';
 import 'curator_inbox_dialog.dart';
+import 'fiesta_review_dialog.dart';
 import 'folder_listen_view.dart';
 
 const Color _hubNeon = GatoMixTheme.syncActive;
@@ -189,6 +190,8 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
             tab: s.listenTab,
             onTab: (String t) => unawaited(n.setListenTab(t)),
           ),
+          // 3.2.47: Revisar Fiesta en el Hub (solo con Fiesta encendida).
+          if (s.fiestaMode) const FiestaReviewHubButton(),
           if (folders)
             Expanded(child: FolderListenPanel(onPlayed: widget.onPlayed))
           else ...<Widget>[

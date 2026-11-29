@@ -1174,6 +1174,9 @@ class _LiveDjPlayerPanelState extends ConsumerState<LiveDjPlayerPanel> {
               ),
             ),
           ),
+        // 3.2.47: filtro bailable de Fiesta bajo el segmentado (solo en
+        // Fiesta).
+        FiestaDanceBar(compact: compact),
         if (tightList)
           compactListCard
         else

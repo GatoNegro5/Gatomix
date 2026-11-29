@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/dj_lyrics.dart';
+import '../../core/fiesta_dance.dart';
 import '../../providers/dj_ui_provider.dart';
 import '../../providers/livedj_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/vibe_hub_provider.dart';
+import '../fiesta_review_dialog.dart';
 import '../widgets/theater_lyrics_view.dart';
 
 /// 3.2.30: etiquetas del segmentado de Dj.
@@ -84,6 +87,138 @@ class DjModeBar extends ConsumerWidget {
               color: selected ? Colors.black : Colors.white70,
               fontWeight: selected ? FontWeight.bold : FontWeight.w600,
               fontSize: compact ? 11 : 12,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 3.2.47: ayuda del filtro bailable de Fiesta.
+const Map<FiestaDanceMode, String> kFiestaDanceHelp = <FiestaDanceMode, String>{
+  FiestaDanceMode.auto:
+      'AUTO: solo lo que en el baile es perfecto; fuera las lentas y las '
+      'flojas de energía. Tus marcas ✓/✗ ganan siempre.',
+  FiestaDanceMode.manual: 'MANUAL: solo las que marcaste con ✓ en Revisar.',
+  FiestaDanceMode.todas: 'TODAS: suenan todas las canciones de la estación.',
+};
+
+/// 3.2.47: fila bajo el segmentado de Dj, solo en Fiesta: [Auto | Manual |
+/// Todas] y Revisar. No toca la cola ni el candado.
+class FiestaDanceBar extends ConsumerWidget {
+  const FiestaDanceBar({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final DjMode mode = ref.watch(djUiProvider.select((DjUiState s) => s.mode));
+    if (mode != DjMode.fiesta) return const SizedBox.shrink();
+    final FiestaDanceMode dance = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.fiestaDance),
+    );
+    final double h = compact ? 26 : 28;
+    return ColoredBox(
+      color: GatoMixTheme.bgDark,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  key: const Key('fiesta-dance-bar'),
+                  height: h,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: GatoMixTheme.bgPanel,
+                    border: Border.all(color: Colors.white24),
+                    borderRadius: BorderRadius.circular(h / 2),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final FiestaDanceMode m in FiestaDanceMode.values)
+                        Tooltip(
+                          message: kFiestaDanceHelp[m]!,
+                          child: GestureDetector(
+                            key: Key('fiesta-dance-${m.name}'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => ref
+                                .read(vibeHubProvider.notifier)
+                                .setFiestaDance(m),
+                            child: Container(
+                              height: h - 6,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: m == dance
+                                    ? GatoMixTheme.fire
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  (h - 6) / 2,
+                                ),
+                              ),
+                              child: Text(
+                                kFiestaDanceLabels[m]!,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: m == dance
+                                      ? Colors.black
+                                      : Colors.white70,
+                                  fontWeight: m == dance
+                                      ? FontWeight.bold
+                                      : FontWeight.w600,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Revisar Fiesta: puntaje por género y marcas ✓/✗',
+                  child: GestureDetector(
+                    key: const Key('fiesta-review-open'),
+                    onTap: () => showFiestaReviewDialog(context),
+                    child: Container(
+                      height: h,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.white24),
+                        borderRadius: BorderRadius.circular(h / 2),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.fact_check_outlined,
+                            size: 14,
+                            color: GatoMixTheme.fire,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Revisar',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

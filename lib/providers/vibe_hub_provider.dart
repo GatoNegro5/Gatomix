@@ -10,6 +10,8 @@ import '../core/discovery_dedup_controller.dart';
 import '../core/brand_paths.dart'
     show migrateBrandFile, kGenreSessionsName, kOldGenreSessionsName;
 import '../core/dj_trace.dart' show djTrace;
+import '../core/fiesta_dance.dart';
+import '../core/fiesta_dance_store.dart';
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
@@ -75,6 +77,36 @@ String? debugFolderListenPath;
 /// 3.2.44 Solo pruebas: subcarpetas separadas (padre -> hijo -> canciones).
 @visibleForTesting
 Map<String, Map<String, int>>? debugStationSplit;
+
+/// 3.2.47 Solo pruebas: lo medido de cada pista y las marcas manuales de
+/// Fiesta (sin ADN real ni espejo), y los grupos de Fiesta que sonarian
+/// (sin Live DJ real).
+@visibleForTesting
+DanceInputs? Function(String path)? debugFiestaInputs;
+@visibleForTesting
+FiestaMark? Function(String path)? debugFiestaMarks;
+@visibleForTesting
+void Function(Map<String, List<String>> groups)? debugFiestaGroups;
+
+/// 3.2.47 Revisar Fiesta: una pista de la estacion activa con su puntaje
+/// bailable (null = sin medir), si suena en Fiesta y su marca manual.
+class FiestaReviewRow {
+  const FiestaReviewRow({
+    required this.sub,
+    required this.path,
+    required this.plays,
+    this.score,
+    this.why,
+    this.mark,
+  });
+
+  final String sub;
+  final String path;
+  final bool plays;
+  final double? score;
+  final FiestaWhy? why;
+  final FiestaMark? mark;
+}
 
 /// 3.2.44: `gatomix_folder_listen.json` junto a las sesiones de estacion
 /// (null bajo `flutter test` sin ruta de pruebas: nunca la real).
@@ -215,7 +247,12 @@ class VibeHubState {
     this.folderMessage,
     this.folderBrowse,
     this.radioInternet = true,
+    this.fiestaDance = FiestaDanceMode.auto,
   });
+
+  /// 3.2.47: filtro bailable del Modo Fiesta (Auto | Manual | Todas). Se
+  /// guarda en `vibeHub.fiestaDance`. Automix y Radio no lo usan.
+  final FiestaDanceMode fiestaDance;
 
   /// 3.2.46: origen de la Radio: true = tambien nuevas de internet (curador,
   /// del genero que suena); false = solo mi biblioteca. Se guarda.
@@ -273,8 +310,10 @@ class VibeHubState {
     String? folderBrowse,
     bool clearFolderBrowse = false,
     bool? radioInternet,
+    FiestaDanceMode? fiestaDance,
   }) => VibeHubState(
     radioInternet: radioInternet ?? this.radioInternet,
+    fiestaDance: fiestaDance ?? this.fiestaDance,
     genres: genres ?? this.genres,
     stations: stations ?? this.stations,
     activeStation: activeStation ?? this.activeStation,
@@ -339,10 +378,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     bool fiesta = false;
     String tab = kListenTabGenres;
     bool internet = true;
+    FiestaDanceMode dance = FiestaDanceMode.auto;
     try {
       final Object? v = readModeDoc(_path())['vibeHub'];
       if (v is Map && v['fiesta'] == true) fiesta = true;
       if (v is Map && v['internet'] == false) internet = false;
+      if (v is Map) dance = fiestaDanceModeFrom(v['fiestaDance']);
       if (v is Map) tab = listenTabOf(v['tab']);
       if (v is Map && v['checked'] is List) {
         for (final Object? g in v['checked'] as List) {
@@ -372,6 +413,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       listenTab: tab,
       folderBrowse: _folder.browse,
       radioInternet: internet,
+      fiestaDance: dance,
     );
   }
 
@@ -555,6 +597,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           'fiesta': state.fiestaMode,
           'tab': state.listenTab,
           'internet': state.radioInternet,
+          'fiestaDance': state.fiestaDance.name,
         },
       });
     } catch (_) {}
@@ -864,17 +907,56 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         return 0;
       }
       // 3.2.29 Modo Fiesta: 2 o mas generos -> sets de 8 por genero.
-      if (state.fiestaMode && debugStationPlay == null) {
-        final Map<String, List<String>> groups = fiestaGroups(all);
+      // 3.2.47: solo lo bailable (puntaje, piso de energia y marcas); la
+      // cola, el candado y Automix no cambian.
+      if (state.fiestaMode &&
+          (debugStationPlay == null || debugFiestaGroups != null)) {
+        final Map<String, List<String>> groups = await _fiestaDance(
+          fiestaGroups(all),
+        );
+        int dance = 0;
+        for (final List<String> g in groups.values) {
+          dance += g.length;
+        }
+        final String how = kFiestaDanceLabels[state.fiestaDance]!;
+        if (dance == 0) {
+          await frozen;
+          state = state.copyWith(
+            activeStation: key,
+            message:
+                'Modo Fiesta ($how): ninguna canción de '
+                '${stationTitleOf(key)} pasa el piso de energía. Márcalas '
+                'con el visto en Revisar Fiesta o elige Todas.',
+          );
+          return 0;
+        }
+        final String note = dance < all.length
+            ? ' ($how: $dance bailables de ${all.length})'
+            : '';
+        final void Function(Map<String, List<String>>)? hook =
+            debugFiestaGroups;
+        if (hook != null) {
+          hook(groups);
+          await frozen;
+          state = state.copyWith(
+            activeStation: key,
+            message: 'Modo Fiesta: ${stationTitleOf(key)}$note',
+          );
+          return dance;
+        }
         if (groups.length >= 2 && await _playFiesta(key, groups)) {
           await frozen;
           state = state.copyWith(
             activeStation: key,
             message:
                 'Modo Fiesta: ${stationTitleOf(key)} en sets de '
-                '$kFolderSetSize por genero',
+                '$kFolderSetSize por genero$note',
           );
           return all.length;
+        }
+        // Un solo genero bailable: la estacion suena solo con esas.
+        if (state.fiestaDance != FiestaDanceMode.todas) {
+          all = <String>[for (final List<String> g in groups.values) ...g];
         }
       }
       final GenreSessionDoc d = _stationsDoc;
@@ -990,6 +1072,133 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   }
 
   Future<void> toggleFiestaMode() => setFiestaMode(!state.fiestaMode);
+
+  /// 3.2.47: filtro bailable de Fiesta. Se guarda y, con Fiesta sonando,
+  /// se aplica sin cortar la pista actual.
+  Future<void> setFiestaDance(FiestaDanceMode mode) async {
+    if (state.fiestaDance == mode) return;
+    state = state.copyWith(
+      fiestaDance: mode,
+      message: switch (mode) {
+        FiestaDanceMode.auto =>
+          'Fiesta Auto: solo lo bailable; fuera las lentas y las flojas de '
+              'energía',
+        FiestaDanceMode.manual =>
+          'Fiesta Manual: solo las que marcaste con el visto',
+        FiestaDanceMode.todas =>
+          'Fiesta Todas: suenan todas las canciones de la estación',
+      },
+    );
+    await _save();
+    _replayFiesta();
+  }
+
+  /// 3.2.47: aplica las marcas de Revisar Fiesta (al cerrar el dialogo).
+  void refreshFiesta() => _replayFiesta();
+
+  void _replayFiesta() {
+    final String? st = state.activeStation;
+    if (!state.fiestaMode || st == null || debugStationPlay != null) return;
+    final List<String> subs =
+        _stationsDoc.stations[st]?.subGenresChecked ?? const <String>[];
+    if (subs.isEmpty || !ref.read(liveDjProvider).isPlaying) return;
+    unawaited(playStation(st, subs).catchError((Object _) => 0));
+  }
+
+  /// 3.2.47: grupos de Fiesta que suenan segun el filtro bailable. Sin
+  /// medir aun: en segundo plano se mide (solo el espejo) para la proxima.
+  Future<Map<String, List<String>>> _fiestaDance(
+    Map<String, List<String>> groups,
+  ) async {
+    final FiestaDanceMode mode = state.fiestaDance;
+    if (mode == FiestaDanceMode.todas) return groups;
+    final List<String> paths = <String>[
+      for (final List<String> g in groups.values) ...g,
+    ];
+    final DanceInputs? Function(String)? fake = debugFiestaInputs;
+    if (fake == null) {
+      try {
+        await warmFiestaDance(paths).timeout(kDnaWarmWait);
+      } catch (_) {}
+    }
+    final FiestaSelection sel = fiestaDanceSelect(
+      groups,
+      mode: mode,
+      inputsOf: fake ?? fiestaDanceInputsOf,
+      markOf: debugFiestaMarks ?? FiestaMarks.of,
+    );
+    if (fake == null && debugStationPlay == null) {
+      final List<String> todo = <String>[
+        for (final String p in paths)
+          if (sel.why[p] == FiestaWhy.unmeasured) p,
+        for (final String p in paths)
+          if (sel.why[p] != FiestaWhy.unmeasured &&
+              FiestaPulseCache.peek(p) == null)
+            p,
+      ];
+      if (todo.isNotEmpty) {
+        unawaited(measureFiestaDance(todo).catchError((Object _) => 0));
+      }
+    }
+    return sel.groups;
+  }
+
+  /// 3.2.47 Revisar Fiesta: pistas de la estacion activa por genero con su
+  /// puntaje, si suenan y la marca manual. Solo lectura de la biblioteca.
+  Future<List<FiestaReviewRow>> fiestaReview() async {
+    final String? key = state.activeStation;
+    if (key == null) return const <FiestaReviewRow>[];
+    List<String> subs =
+        _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[];
+    if (subs.isEmpty) subs = stationAllSubs(key);
+    final List<String> all = await _stationPool(key, subs);
+    final Map<String, List<String>> groups = fiestaGroups(all);
+    final DanceInputs? Function(String) inputsOf =
+        debugFiestaInputs ?? fiestaDanceInputsOf;
+    final FiestaMark? Function(String) markOf =
+        debugFiestaMarks ?? FiestaMarks.of;
+    if (debugFiestaInputs == null) {
+      try {
+        await warmFiestaDance(all).timeout(kDnaWarmWait);
+      } catch (_) {}
+    }
+    final bool todas = state.fiestaDance == FiestaDanceMode.todas;
+    final FiestaSelection sel = fiestaDanceSelect(
+      groups,
+      mode: todas ? FiestaDanceMode.auto : state.fiestaDance,
+      inputsOf: inputsOf,
+      markOf: markOf,
+    );
+    final Set<String> plays = <String>{
+      for (final List<String> g in sel.groups.values) ...g,
+    };
+    final List<FiestaReviewRow> rows = <FiestaReviewRow>[
+      for (final MapEntry<String, List<String>> e in groups.entries)
+        for (final String p in e.value)
+          FiestaReviewRow(
+            sub: e.key,
+            path: p,
+            plays: todas || plays.contains(p),
+            score: () {
+              final DanceInputs? i = inputsOf(p);
+              return i == null ? null : danceScore(i, sub: e.key);
+            }(),
+            why: sel.why[p],
+            mark: markOf(p),
+          ),
+    ];
+    rows.sort((FiestaReviewRow a, FiestaReviewRow b) {
+      final int c = a.sub.compareTo(b.sub);
+      if (c != 0) return c;
+      return (b.score ?? -1).compareTo(a.score ?? -1);
+    });
+    return rows;
+  }
+
+  /// 3.2.47: marca manual de Fiesta (siempre / nunca / null = quitar). Solo
+  /// en el espejo (folder_cache); nunca en la biblioteca.
+  Future<void> setFiestaMark(String path, FiestaMark? mark) =>
+      FiestaMarks.set(path, mark);
 
   /// Arma la sesion de [key] con [plan] y la hace sonar en Live DJ ya.
   Future<void> _startPlan(
