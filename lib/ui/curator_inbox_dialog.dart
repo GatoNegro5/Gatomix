@@ -485,10 +485,12 @@ class _CuratorInboxDialogState extends ConsumerState<CuratorInboxDialog> {
                 ),
                 _CuratorTextButton(
                   key: ValueKey<String>('curator-reject-${e.id}'),
-                  label: '✕ Descartar',
-                  tooltip: 'Descartar',
+                  label: '✕ Eliminar',
+                  tooltip: kDescubreDeleteTooltip,
                   color: Colors.white70,
                   onPressed: () async {
+                    // 3.2.44: borrado definitivo, con aviso antes.
+                    if (!await confirmDescubreDelete(context, e.title)) return;
                     await _stopIf(e.id);
                     ref.read(curatorProvider.notifier).reject(e.id);
                   },
@@ -502,7 +504,50 @@ class _CuratorInboxDialogState extends ConsumerState<CuratorInboxDialog> {
   }
 }
 
-/// 3.1.55: boton de texto compacto de la tarjeta (Aceptar / Descartar).
+/// 3.2.44: ayuda de Aceptar y Eliminar de DESCUBRE (bandeja y pista que
+/// suena).
+const String kDescubreAcceptTooltip =
+    'Aceptar: la canción pasa de DESCUBRE a su carpeta de género '
+    '(copia verificada; el original sale de DESCUBRE solo si todo salió bien)';
+const String kDescubreDeleteTooltip =
+    'Eliminar: borra la canción de DESCUBRE para siempre y el curador no '
+    'la vuelve a traer';
+
+/// 3.2.44: aviso antes de borrar para siempre una cancion de DESCUBRE.
+Future<bool> confirmDescubreDelete(BuildContext context, String title) async {
+  final bool? ok = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext c) => AlertDialog(
+      key: const Key('descubre-delete-dialog'),
+      backgroundColor: GatoMixTheme.bgPanel,
+      title: const Text(
+        '¿Eliminar esta canción?',
+        style: TextStyle(color: Colors.white, fontSize: 16),
+      ),
+      content: Text(
+        '"$title" se borra de DESCUBRE de forma definitiva (no va a '
+        'Cuarentena) y el curador no la vuelve a traer.',
+        style: const TextStyle(color: Colors.white70),
+      ),
+      actions: <Widget>[
+        TextButton(
+          key: const Key('descubre-delete-cancel'),
+          onPressed: () => Navigator.of(c).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('descubre-delete-confirm'),
+          style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+          onPressed: () => Navigator.of(c).pop(true),
+          child: const Text('Eliminar'),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// 3.1.55: boton de texto compacto de la tarjeta (Aceptar / Eliminar).
 class _CuratorTextButton extends StatelessWidget {
   const _CuratorTextButton({
     super.key,

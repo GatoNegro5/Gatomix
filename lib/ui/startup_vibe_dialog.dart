@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/genre_stations.dart';
+import '../core/radio_listen.dart';
+import '../providers/dj_ui_provider.dart';
 import '../providers/session_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/vibe_hub_provider.dart';
@@ -30,7 +33,17 @@ Future<void> showStartupVibeFlow(
   if (debugSkipStartupVibe || _vibeShown) return;
   _vibeShown = true;
   final VibeHubNotifier hub = ref.read(vibeHubProvider.notifier);
-  final StationResumeInfo? info = hub.resumeInfo();
+  // 3.2.44: el aviso vuelve al MISMO modo guardado (Automix, Fiesta o
+  // Radio y su pestana); solo cae a Radio si ya no hay nada que seguir.
+  // Antes siempre reanudaba la estacion y, sin canciones locales, la Radio
+  // Descubrimiento cambiaba el modo a Radio.
+  final DjUiState ui = readDjUi(djUiPath());
+  final StartupResumePlan plan = startupResumePlan(
+    hub,
+    ui,
+    tab: ref.read(vibeHubProvider).listenTab,
+  );
+  final StationResumeInfo? info = plan.info;
   if (info != null) {
     final bool? keep = await showDialog<bool>(
       context: context,
@@ -39,7 +52,7 @@ Future<void> showStartupVibeFlow(
     if (keep == null) return;
     if (keep) {
       onStation?.call();
-      await hub.resumeActive();
+      await runStartupResume(ref, plan.route, ui);
       return;
     }
     await hub.freezeActive();
@@ -75,6 +88,93 @@ Future<void> showStartupVibeFlow(
   if (pick == null || pick.subGenres.isEmpty) return;
   onStation?.call();
   await hub.playStation(pick.key, pick.subGenres);
+}
+
+/// 3.2.44: ruta del reingreso y datos del aviso.
+class StartupResumePlan {
+  const StartupResumePlan(this.route, this.info);
+  final StartupResumeRoute route;
+  final StationResumeInfo? info;
+}
+
+bool _exists(String? p) => p != null && p.isNotEmpty && File(p).existsSync();
+
+/// 3.2.44: decide a donde vuelve el aviso con el modo de Dj guardado [ui].
+StartupResumePlan startupResumePlan(
+  VibeHubNotifier hub,
+  DjUiState ui, {
+  required String tab,
+}) {
+  final StationResumeInfo? st = hub.resumeInfo();
+  final StationLive? live = hub.savedLiveSnapshot();
+  final StationResumeInfo? fo = hub.folderResumeInfo();
+  final bool liveHas = _exists(live?.current);
+  final StartupResumeRoute route = startupResumeRoute(
+    mode: ui.mode.name,
+    source: ui.source,
+    tab: tab,
+    stationHasTrack: st != null && _exists(st.trackPath),
+    liveHasTrack: liveHas,
+    folderHasTrack: fo != null,
+  );
+  StationResumeInfo? liveInfo(String title) => liveHas
+      ? StationResumeInfo('live', title, live!.current!, live.positionMs)
+      : null;
+  final StationResumeInfo? info = switch (route) {
+    StartupResumeRoute.automixStation =>
+      st == null
+          ? null
+          : StationResumeInfo(
+              st.key,
+              'Automix · ${st.title}',
+              st.trackPath,
+              st.positionMs,
+            ),
+    StartupResumeRoute.automixLive => liveInfo('Automix'),
+    StartupResumeRoute.fiesta =>
+      liveInfo('Fiesta${st == null ? '' : ' · ${st.title}'}') ??
+          (st == null
+              ? null
+              : StationResumeInfo(
+                  st.key,
+                  'Fiesta · ${st.title}',
+                  st.trackPath,
+                  st.positionMs,
+                )),
+    StartupResumeRoute.radioGenres => st,
+    StartupResumeRoute.folders => fo,
+    StartupResumeRoute.radioFallback => st,
+  };
+  return StartupResumePlan(route, info);
+}
+
+/// 3.2.44: [Seguir escuchando] segun la ruta; Automix y Fiesta siguen con
+/// la API publica (sin tocar Automix ni el motor de Live DJ).
+Future<void> runStartupResume(
+  WidgetRef ref,
+  StartupResumeRoute route,
+  DjUiState ui,
+) async {
+  final VibeHubNotifier hub = ref.read(vibeHubProvider.notifier);
+  switch (route) {
+    case StartupResumeRoute.automixStation:
+    case StartupResumeRoute.radioGenres:
+      await hub.resumeActive();
+    case StartupResumeRoute.automixLive:
+      await hub.resumeAutomixLive(
+        folder: ui.source == 'carpeta' ? ui.lastFolder : null,
+      );
+    case StartupResumeRoute.fiesta:
+      await hub.resumeFiesta();
+    case StartupResumeRoute.folders:
+      if (await hub.resumeFolderListen() == 0) await hub.resumeActive();
+    case StartupResumeRoute.radioFallback:
+      if (ui.mode != DjMode.radio) {
+        await ref.read(djUiProvider.notifier).setMode(DjMode.radio);
+      }
+      await hub.setListenTab(kListenTabGenres);
+      await hub.resumeActive();
+  }
 }
 
 /// Reingreso: "Estabas escuchando [Genero] — [Cancion] (mm:ss)".

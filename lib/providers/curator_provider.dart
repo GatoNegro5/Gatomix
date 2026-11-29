@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/brand_paths.dart' show migrateBrandFile, kDiscoveryDiscardsName, kOldDiscoveryDiscardsName;
+import '../core/brand_paths.dart'
+    show migrateBrandFile, kDiscoveryDiscardsName, kOldDiscoveryDiscardsName;
 import '../core/discovery_dedup_controller.dart';
 import '../core/folder_router.dart' show routeIntoRegenial;
 import '../core/genre_stations.dart'
@@ -48,13 +49,33 @@ bool _inTemp(String path) => path
     .toLowerCase()
     .startsWith(Directory.systemTemp.path.replaceAll('\\', '/').toLowerCase());
 
+/// 3.2.44 Solo pruebas: carpeta de Musica falsa para el anti-duplicados.
+@visibleForTesting
+String? debugDiscoveryMusicRoot;
+
+/// 3.2.44: carpeta de Musica completa que indexa el anti-duplicados (null
+/// con la biblioteca en %TEMP% y sin ruta de pruebas: nunca la real).
+String? discoveryMusicRoot() {
+  final String? o = debugDiscoveryMusicRoot;
+  if (o != null) return o;
+  final String lib = vibeMusicRoot();
+  if (_inTemp(lib)) return null;
+  // vibeMusicRoot es `Musica/ReGenial` o, sin ReGenial, `Musica`.
+  final String name = lib.replaceAll('\\', '/').split('/').last.toLowerCase();
+  return name == 'regenial' ? Directory(lib).parent.path : lib;
+}
+
 /// 3.1.87: huellas descartadas (null con la biblioteca en %TEMP% y sin
 /// ruta propia: solo en memoria, nunca la carpeta real de sesiones).
 String? discoveryDiscardPath() {
   final String? o = debugDiscoveryDiscardPath;
   if (o != null) return o;
   if (_inTemp(vibeMusicRoot())) return null;
-  return migrateBrandFile(sessionDir(), kOldDiscoveryDiscardsName, kDiscoveryDiscardsName);
+  return migrateBrandFile(
+    sessionDir(),
+    kOldDiscoveryDiscardsName,
+    kDiscoveryDiscardsName,
+  );
 }
 
 /// 3.1.87: anti-duplicados de la Radio Descubrimiento (biblioteca local +
@@ -74,6 +95,9 @@ Future<void> ensureDiscoveryLibrary(
 }) => d.ensureLibrary(
   () => listLibraryAudioAsync(<String>[
     vibeMusicRoot(),
+    // 3.2.44: toda la carpeta de Musica (ReGenial incluido): el curador
+    // nunca baja lo que ya existe en ella.
+    ?discoveryMusicRoot(),
     if (!_inTemp(vibeMusicRoot()) || _inTemp(radioFallbackRoot()))
       radioFallbackRoot(),
     if (descubre != null && (!_inTemp(vibeMusicRoot()) || _inTemp(descubre)))
@@ -284,7 +308,11 @@ class CuratorNotifier extends Notifier<CuratorState> {
             waiting.contains(normalizeTrackFingerprint(filename: title)),
         genre: g,
         count: count < room ? count : room,
-        knownIds: <String>{for (final CuratorEntry e in state.entries) e.id},
+        // 3.2.44: tampoco los ids de la lista negra (eliminados).
+        knownIds: <String>{
+          for (final CuratorEntry e in state.entries) e.id,
+          ...dedup.discardedIds,
+        },
         genreDir: _dirOf(g),
         query: query,
         stationId: stationId,
@@ -471,8 +499,10 @@ class CuratorNotifier extends Notifier<CuratorState> {
     return out;
   }
 
-  /// [Descartar]: borra el temporal; el id queda para no volver a bajarlo.
-  /// 3.1.87: su huella queda en el anti-duplicados de la Radio.
+  /// [Eliminar]: borra el archivo de DESCUBRE (definitivo, sin cuarentena:
+  /// 3.2.44 por pedido del usuario); el id queda para no volver a bajarlo.
+  /// 3.1.87: su huella queda en el anti-duplicados de la Radio. 3.2.44: y su
+  /// id de video en la lista negra persistente.
   void reject(String id) {
     final CuratorEntry? e = _find(id);
     if (e == null) return;
@@ -485,7 +515,7 @@ class CuratorNotifier extends Notifier<CuratorState> {
     unawaited(
       ref
           .read(discoveryDedupProvider)
-          .discard(title: e.title, filename: e.file)
+          .discard(title: e.title, filename: e.file, id: e.id)
           .catchError((Object _) => false),
     );
   }
@@ -599,6 +629,7 @@ class CuratorNotifier extends Notifier<CuratorState> {
     return radioDiscardTrack(
       tempPath: e.file,
       title: e.title,
+      id: e.id,
       dedup: ref.read(discoveryDedupProvider),
       skip: skip,
     );

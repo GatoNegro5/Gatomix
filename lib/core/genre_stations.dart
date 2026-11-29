@@ -304,6 +304,82 @@ List<GenreStation> groupStations(
   return out;
 }
 
+/// 3.2.44: subcarpetas de 2do nivel con sub-genero propio. [children] es
+/// carpeta de 1er nivel -> (subcarpeta -> canciones). Una subcarpeta se
+/// separa de su padre si su ruta `Padre<sep>Hijo` cae en la MISMA estacion
+/// con OTRO sub-genero (p. ej. `80s Ingles<sep>New Wave y Punk` -> Punk).
+/// Devuelve padre -> (ruta relativa del hijo -> canciones).
+Map<String, Map<String, int>> stationSplitChildren(
+  Map<String, Map<String, int>> children,
+) {
+  final String sep = Platform.pathSeparator;
+  final Map<String, Map<String, int>> out = <String, Map<String, int>>{};
+  children.forEach((String top, Map<String, int> kids) {
+    final MapEntry<String, String>? p = stationSubOf(top);
+    if (p == null) return;
+    kids.forEach((String child, int n) {
+      if (n <= 0) return;
+      final String rel = top + sep + child;
+      final MapEntry<String, String>? c = stationSubOf(rel);
+      if (c == null || c.key != p.key || c.value == p.value) return;
+      (out[top] ??= <String, int>{})[rel] = n;
+    });
+  });
+  return out;
+}
+
+/// 3.2.44: carpetas (nombre, canciones) para [groupStations] y
+/// [stationFolders]: cada padre con sus canciones menos las de sus hijos
+/// separados, y cada hijo separado como entrada propia.
+List<MapEntry<String, int>> stationLibraryEntries(
+  List<MapEntry<String, int>> tops,
+  Map<String, Map<String, int>> split,
+) {
+  final List<MapEntry<String, int>> out = <MapEntry<String, int>>[];
+  for (final MapEntry<String, int> t in tops) {
+    final Map<String, int> kids = split[t.key] ?? const <String, int>{};
+    final int inKids = kids.values.fold<int>(0, (int a, int b) => a + b);
+    final int rest = t.value - inKids;
+    out.add(MapEntry<String, int>(t.key, rest < 0 ? 0 : rest));
+    kids.forEach((String rel, int n) => out.add(MapEntry<String, int>(rel, n)));
+  }
+  return out;
+}
+
+/// 3.2.44: quita de [tracks] (pistas de [folders], listadas en recursivo
+/// bajo [root]) las de subcarpetas separadas que no estan en [folders]:
+/// el padre `80s Ingles` (Pop) no arrastra a `New Wave y Punk` (Punk).
+List<String> stationDropSplit(
+  List<String> tracks,
+  List<String> folders,
+  Map<String, Map<String, int>> split,
+  String root,
+) {
+  if (split.isEmpty) return tracks;
+  // Padre e hijo elegidos a la vez: cada pista una sola vez.
+  final Set<String> seen = <String>{};
+  tracks = <String>[
+    for (final String t in tracks)
+      if (seen.add(stationPathKey(t))) t,
+  ];
+  final String sep = Platform.pathSeparator;
+  final Set<String> picked = <String>{
+    for (final String f in folders) stationPathKey(f),
+  };
+  final List<String> drop = <String>[];
+  for (final String f in folders) {
+    for (final String rel in split[f]?.keys ?? const <String>[]) {
+      if (picked.contains(stationPathKey(rel))) continue;
+      drop.add('${stationPathKey(root + sep + rel)}/');
+    }
+  }
+  if (drop.isEmpty) return tracks;
+  return <String>[
+    for (final String t in tracks)
+      if (!drop.any(stationPathKey(t).startsWith)) t,
+  ];
+}
+
 /// Carpetas locales de los sub-generos [subs] de [key]. Lo que no es un
 /// sub-genero canonico (sesiones de la 3.1.61/62) se usa tal cual.
 List<String> stationFolders(

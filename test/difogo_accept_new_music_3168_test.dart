@@ -455,6 +455,9 @@ void main() {
     await show(find.byKey(const ValueKey<String>('curator-reject-s2')));
     await tester.tap(find.byKey(const ValueKey<String>('curator-reject-s2')));
     await tester.pumpAndSettle();
+    // 3.2.44: aviso antes del borrado definitivo.
+    await tester.tap(find.byKey(const Key('descubre-delete-confirm')));
+    await tester.pumpAndSettle();
     expect(c.read(curatorProvider).pending, isEmpty);
     final Finder search = find.text(
       '🔍 Buscar Nueva Música para mis Géneros Activos',

@@ -201,9 +201,9 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull, reason: 'overflow en $size x$scale');
     expect(find.text('✓ Aceptar'), findsNWidgets(2));
-    expect(find.text('✕ Descartar'), findsNWidgets(2));
+    expect(find.text('✕ Eliminar'), findsNWidgets(2));
     expectNotClipped(t, '✓ Aceptar');
-    expectNotClipped(t, '✕ Descartar');
+    expectNotClipped(t, '✕ Eliminar');
     // Con letra grande estos dos usan su elipsis prevista desde la 3.1.53.
     if (scale == 1.0) {
       expectNotClipped(t, 'Buscar más');

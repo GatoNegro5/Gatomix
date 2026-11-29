@@ -192,11 +192,15 @@ void main() {
     );
     // 3.1.55: botones de texto claros, sin pulgares.
     expect(find.text('✓ Aceptar'), findsNWidgets(2));
-    expect(find.text('✕ Descartar'), findsNWidgets(2));
+    // 3.2.44: Eliminar (borrado definitivo) con aviso de confirmacion.
+    expect(find.text('✕ Eliminar'), findsNWidgets(2));
     expect(find.byIcon(Icons.thumb_up), findsNothing);
     expect(find.byIcon(Icons.thumb_down), findsNothing);
     expect(t.takeException(), isNull);
     await t.tap(find.byKey(const ValueKey<String>('curator-reject-v1')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('descubre-delete-dialog')), findsOneWidget);
+    await t.tap(find.byKey(const Key('descubre-delete-confirm')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('curator-card-v1')), findsNothing);
     expect(find.text('Buscar más'), findsOneWidget);

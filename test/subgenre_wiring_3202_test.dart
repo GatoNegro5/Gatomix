@@ -172,7 +172,8 @@ void main() {
       expect(
         s,
         contains(
-          'final List<String> all = await _stationPool(key, subGenres);',
+          // 3.2.44: `all` puede caer a la estacion completa o la biblioteca.
+          'List<String> all = await _stationPool(key, subGenres);',
         ),
       );
       expect(s, contains('      _stationPool(key, subs);'));

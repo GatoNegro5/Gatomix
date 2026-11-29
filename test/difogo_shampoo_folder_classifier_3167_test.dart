@@ -282,7 +282,8 @@ void main() {
   });
 
   test(
-    '3167 estacion sin canciones locales: el curador la arranca sola',
+    '3167 (3.2.44) estacion sin canciones locales: suena la estacion '
+    'completa o la biblioteca; el curador solo suma aparte',
     () async {
       final String inbox = '${tmp.path}${sep}inbox${sep}Nuevo Hit Bailable.mp3';
       File(inbox)
@@ -298,13 +299,18 @@ void main() {
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
       await hub.refresh();
-      expect(await hub.playStation('fiesta', <String>['Hits Bailables']), 0);
+      expect(
+        await hub.playStation('fiesta', <String>['Hits Bailables']),
+        greaterThan(0),
+      );
       for (int i = 0; i < 100 && !c.read(liveDjProvider).isPlaying; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       expect(c.read(liveDjProvider).isPlaying, isTrue);
-      expect(c.read(liveDjProvider).currentTrackPath, inbox);
-      expect(feeds.first, 'fiesta|Fiesta_MIX/Hits_Bailables|1');
+      // Suena algo local, no el tema del curador.
+      expect(c.read(liveDjProvider).currentTrackPath, isNot(inbox));
+      expect(c.read(vibeHubProvider).message, contains('sin canciones locales'));
+      expect(c.read(vibeHubProvider).discoveryOn, isFalse);
       await hub.stationsSettled;
     },
   );

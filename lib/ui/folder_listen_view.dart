@@ -1,0 +1,349 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/audio_path.dart' show isKaraokeAudioPath;
+import '../core/discovery_dedup_controller.dart' show listLibraryAudioAsync;
+import '../core/folder_cards.dart';
+import '../core/radio_listen.dart';
+import '../providers/theme_provider.dart';
+import '../providers/vibe_hub_provider.dart';
+import 'mobile/music_picker_screen.dart' show gatomixMusicRoot;
+
+/// 3.2.44 Por carpetas: navegar ReGenial por carpetas y subcarpetas (migas
+/// y conteos) y reproducir la carpeta abierta en Shuffle, con sus
+/// subcarpetas. Sin relleno: al acabarse la cola no suena nada mas y sale
+/// el aviso. Vive en el mismo panel de Dj (pestana), sin otra pantalla.
+
+const Color _neon = GatoMixTheme.syncActive;
+
+/// Raiz de Por carpetas: `Musica/ReGenial`.
+String folderListenRoot() => regenialRoot(musicRoot: gatomixMusicRoot());
+
+/// Subcarpetas de [dir] con audio (conteo recursivo, sin _K). Solo lectura.
+Future<List<FolderCardInfo>> loadFolderChildren(String dir) async {
+  final Directory d = Directory(dir);
+  if (!await d.exists()) return const <FolderCardInfo>[];
+  final List<Directory> subs = <Directory>[];
+  try {
+    await for (final FileSystemEntity e in d.list(followLinks: false)) {
+      if (e is! Directory) continue;
+      final String name = e.path.split(Platform.pathSeparator).last;
+      if (name.startsWith('.')) continue;
+      subs.add(e);
+    }
+  } catch (_) {
+    return const <FolderCardInfo>[];
+  }
+  subs.sort(
+    (Directory a, Directory b) =>
+        a.path.toLowerCase().compareTo(b.path.toLowerCase()),
+  );
+  final List<FolderCardInfo> out = <FolderCardInfo>[];
+  for (final Directory s in subs) {
+    final int n = <String>[
+      for (final String p in await listLibraryAudioAsync(<String>[s.path]))
+        if (!isKaraokeAudioPath(p)) p,
+    ].length;
+    if (n == 0) continue;
+    out.add(
+      FolderCardInfo(
+        path: s.path,
+        name: s.path.split(Platform.pathSeparator).last,
+        count: n,
+      ),
+    );
+  }
+  return out;
+}
+
+/// Hijos de una carpeta (la raiz reusa las cards de DIF-37).
+final folderChildrenProvider = FutureProvider.autoDispose
+    .family<List<FolderCardInfo>, String>((ref, String dir) {
+      final String root = folderListenRoot();
+      if (dir == root) {
+        return loadRegenialFolderCards(musicRoot: gatomixMusicRoot());
+      }
+      return loadFolderChildren(dir);
+    });
+
+/// Canciones de una carpeta con sus subcarpetas (para el boton).
+final folderTrackCountProvider = FutureProvider.autoDispose.family<int, String>(
+  (ref, String dir) async {
+    return <String>[
+      for (final String p in await listLibraryAudioAsync(<String>[dir]))
+        if (!isKaraokeAudioPath(p)) p,
+    ].length;
+  },
+);
+
+/// Migas de [dir] bajo [root]: (rotulo, ruta).
+List<MapEntry<String, String>> folderCrumbs(String root, String dir) {
+  final String sep = Platform.pathSeparator;
+  final List<MapEntry<String, String>> out = <MapEntry<String, String>>[
+    MapEntry<String, String>('ReGenial', root),
+  ];
+  if (dir.length <= root.length ||
+      !dir.toLowerCase().startsWith(root.toLowerCase())) {
+    return out;
+  }
+  String acc = root;
+  for (final String part in dir.substring(root.length).split(sep)) {
+    if (part.isEmpty) continue;
+    acc = '$acc$sep$part';
+    out.add(MapEntry<String, String>(part, acc));
+  }
+  return out;
+}
+
+/// Pestanas "Por generos" / "Por carpetas" del panel izquierdo.
+class ListenTabs extends StatelessWidget {
+  const ListenTabs({super.key, required this.tab, required this.onTab});
+
+  final String tab;
+  final ValueChanged<String> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget one(String t, String label, IconData icon) {
+      final bool on = tab == t;
+      return Expanded(
+        child: InkWell(
+          key: Key('vibe-tab-$t'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => onTab(t),
+          child: Container(
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? _neon.withValues(alpha: 0.16) : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: on ? _neon : Colors.white24),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, size: 14, color: on ? _neon : Colors.white54),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: on ? _neon : Colors.white70,
+                      fontSize: 11,
+                      fontWeight: on ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+      child: Row(
+        children: <Widget>[
+          one(kListenTabGenres, 'Por géneros', Icons.library_music),
+          const SizedBox(width: 6),
+          one(kListenTabFolders, 'Por carpetas', Icons.folder_open),
+        ],
+      ),
+    );
+  }
+}
+
+/// Navegador de carpetas de ReGenial con "Reproducir carpeta en Shuffle".
+class FolderListenPanel extends ConsumerWidget {
+  const FolderListenPanel({super.key, this.onPlayed});
+
+  /// Movil: cierra la hoja despues de sonar.
+  final VoidCallback? onPlayed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final VibeHubState s = ref.watch(vibeHubProvider);
+    final VibeHubNotifier n = ref.read(vibeHubProvider.notifier);
+    final String root = folderListenRoot();
+    String dir = s.folderBrowse ?? root;
+    if (!dir.toLowerCase().startsWith(root.toLowerCase()) ||
+        !Directory(dir).existsSync()) {
+      dir = root;
+    }
+    final AsyncValue<List<FolderCardInfo>> kids = ref.watch(
+      folderChildrenProvider(dir),
+    );
+    final int? total = ref.watch(folderTrackCountProvider(dir)).value;
+    final List<MapEntry<String, String>> crumbs = folderCrumbs(root, dir);
+    final String name = crumbs.last.key;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              for (int i = 0; i < crumbs.length; i++) ...<Widget>[
+                if (i > 0)
+                  const Text(
+                    ' › ',
+                    style: TextStyle(color: Colors.white38, fontSize: 11),
+                  ),
+                InkWell(
+                  key: Key('folder-crumb-$i'),
+                  onTap: () => unawaited(
+                    n.setFolderBrowse(i == 0 ? null : crumbs[i].value),
+                  ),
+                  child: Text(
+                    crumbs[i].key,
+                    style: TextStyle(
+                      color: i == crumbs.length - 1 ? _neon : Colors.white70,
+                      fontSize: 11,
+                      fontWeight: i == crumbs.length - 1
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Colors.white10),
+        Expanded(
+          child: kids.when(
+            loading: () => const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            error: (Object e, StackTrace _) => const Center(
+              child: Text(
+                'No se pudo leer la carpeta',
+                style: TextStyle(color: Colors.white38, fontSize: 11),
+              ),
+            ),
+            data: (List<FolderCardInfo> list) => list.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'Sin subcarpetas: reproduce esta carpeta',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white38, fontSize: 11),
+                      ),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: <Widget>[
+                      for (final FolderCardInfo c in list)
+                        ListTile(
+                          key: Key('folder-row-${c.name}'),
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          leading: const Icon(
+                            Icons.folder,
+                            color: Colors.white54,
+                            size: 20,
+                          ),
+                          title: Text(
+                            c.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
+                          ),
+                          subtitle: Text(
+                            c.count == 1 ? '1 canción' : '${c.count} canciones',
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 10,
+                            ),
+                          ),
+                          trailing: const Icon(
+                            Icons.chevron_right,
+                            color: Colors.white38,
+                          ),
+                          onTap: () => unawaited(n.setFolderBrowse(c.path)),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+        if (s.folderMessage != null)
+          Container(
+            key: const Key('folder-queue-end-msg'),
+            margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: GatoMixTheme.fire.withValues(alpha: 0.12),
+              border: Border.all(color: GatoMixTheme.fire),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              s.folderMessage!,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          )
+        else if (s.message != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            child: Text(
+              s.message!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white54, fontSize: 10),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              key: const Key('folder-play-shuffle'),
+              onPressed: s.busy || total == 0
+                  ? null
+                  : () async {
+                      final int got = await n.playFolderShuffle(dir);
+                      if (got > 0) onPlayed?.call();
+                    },
+              icon: s.busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.shuffle, size: 20),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  total == null
+                      ? 'Reproducir carpeta en Shuffle'
+                      : 'Reproducir carpeta en Shuffle · $name ($total)',
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _neon,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

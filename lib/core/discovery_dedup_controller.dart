@@ -165,6 +165,19 @@ Future<List<String>> listLibraryAudioAsync(Iterable<String> roots) async {
   return out;
 }
 
+final RegExp _ytIdInUrl = RegExp(
+  r'(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{6,})',
+);
+
+/// 3.2.44: clave de lista negra de un id de video o una URL: el id si la
+/// URL lo trae; si no, el texto sin espacios.
+String discoveryIdKey(String raw) {
+  final String t = raw.trim();
+  if (t.isEmpty) return '';
+  final RegExpMatch? m = _ytIdInUrl.firstMatch(t);
+  return m != null ? m.group(1)! : t;
+}
+
 class DiscoveryDedupController {
   DiscoveryDedupController({this.discardPath});
 
@@ -173,6 +186,10 @@ class DiscoveryDedupController {
 
   final Set<String> _library = <String>{};
   final Set<String> _discarded = <String>{};
+
+  /// 3.2.44: ids de video (o URL) de las canciones eliminadas de DESCUBRE:
+  /// el curador nunca las vuelve a bajar.
+  final Set<String> _discardedIds = <String>{};
   Future<void>? _libraryLoad;
   Future<void>? _discardLoad;
   Future<void> _write = Future<void>.value();
@@ -188,6 +205,14 @@ class DiscoveryDedupController {
       (_library.contains(fingerprint) || _discarded.contains(fingerprint));
 
   bool isDiscarded(String fingerprint) => _discarded.contains(fingerprint);
+
+  /// 3.2.44: ids o URL eliminados (lista negra persistente).
+  Set<String> get discardedIds => Set<String>.unmodifiable(_discardedIds);
+
+  bool isDiscardedId(String id) {
+    final String k = discoveryIdKey(id);
+    return k.isNotEmpty && _discardedIds.contains(k);
+  }
 
   bool blocksCandidate({
     String artist = '',
@@ -232,23 +257,35 @@ class DiscoveryDedupController {
             if (e is String && e.isNotEmpty) _discarded.add(e);
           }
         }
+        final Object? ids = raw is Map ? raw['ids'] : null;
+        if (ids is List) {
+          for (final Object? e in ids) {
+            if (e is String && e.isNotEmpty) _discardedIds.add(e);
+          }
+        }
       } catch (_) {}
     }();
   }
 
   /// Descarta la cancion: su huella queda bloqueada y se guarda en disco.
+  /// 3.2.44: tambien [id] (id de video) y [url] quedan en la lista negra.
   Future<bool> discard({
     String artist = '',
     String title = '',
     String filename = '',
+    String id = '',
+    String url = '',
   }) async {
     final Set<String> fps = <String>{
       normalizeTrackFingerprint(artist: artist, title: title),
       normalizeTrackFingerprint(filename: filename),
     }..remove('');
-    if (fps.isEmpty) return false;
+    final Set<String> ids = <String>{discoveryIdKey(id), discoveryIdKey(url)}
+      ..remove('');
+    if (fps.isEmpty && ids.isEmpty) return false;
     await loadDiscards();
     _discarded.addAll(fps);
+    _discardedIds.addAll(ids);
     await _saveDiscards();
     return true;
   }
@@ -257,12 +294,17 @@ class DiscoveryDedupController {
     final String? p = discardPath;
     if (p == null) return Future<void>.value();
     final List<String> data = _discarded.toList()..sort();
+    final List<String> ids = _discardedIds.toList()..sort();
     _write = _write.catchError((Object _) {}).then((_) async {
       final File f = File(p);
       await f.parent.create(recursive: true);
       final File tmp = File('$p.tmp');
       await tmp.writeAsString(
-        jsonEncode(<String, Object?>{'version': 1, 'discarded': data}),
+        jsonEncode(<String, Object?>{
+          'version': 2,
+          'discarded': data,
+          'ids': ids,
+        }),
         flush: true,
       );
       if (await f.exists()) await f.delete();

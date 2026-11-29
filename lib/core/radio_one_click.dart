@@ -31,11 +31,17 @@ String radioFallbackRoot() {
 
 /// [libraryDir] si se puede escribir; si cae en la biblioteca protegida,
 /// [fallbackDir]. Nunca devuelve una carpeta de ReGenial.
-String radioSaveDir({required String libraryDir, required String fallbackDir}) =>
-    isLibraryPath(libraryDir) ? fallbackDir : libraryDir;
+String radioSaveDir({
+  required String libraryDir,
+  required String fallbackDir,
+}) => isLibraryPath(libraryDir) ? fallbackDir : libraryDir;
 
 /// Ruta libre `stem.mp3`, `stem (2).mp3`... (consulta async).
-Future<String> radioFreePath(String dir, String stem, {String ext = '.mp3'}) async {
+Future<String> radioFreePath(
+  String dir,
+  String stem, {
+  String ext = '.mp3',
+}) async {
   final String sep = Platform.pathSeparator;
   String p = '$dir$sep$stem$ext';
   int n = 2;
@@ -113,9 +119,11 @@ Future<bool> radioDiscardTrack({
   required String title,
   required DiscoveryDedupController dedup,
   required Future<void> Function() skip,
+  String id = '',
   Duration retryEvery = const Duration(seconds: 4),
 }) async {
-  await dedup.discard(title: title, filename: tempPath);
+  // 3.2.44: huella e id de video a la lista negra persistente.
+  await dedup.discard(title: title, filename: tempPath, id: id);
   await skip();
   return radioDeleteTemp(tempPath, every: retryEvery);
 }

@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/discovery_dedup_controller.dart' show listLibraryAudioAsync;
 import '../core/genre_stations.dart';
+import '../core/radio_listen.dart';
 import '../providers/curator_provider.dart';
 import '../providers/livedj_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/vibe_hub_provider.dart';
 import 'curator_inbox_dialog.dart';
+import 'folder_listen_view.dart';
 
 const Color _hubNeon = GatoMixTheme.syncActive;
 
@@ -139,6 +141,8 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
     final StationChecks checks = _checksFor(s, n);
     final MapEntry<String, List<String>>? pick = checks.pick();
     final bool livePlaying = ref.watch(stationLivePlayingProvider);
+    // 3.2.44: dos formas de escuchar en el mismo panel.
+    final bool folders = s.listenTab == kListenTabFolders;
     _hub = n;
     return Material(
       color: GatoMixTheme.bgPanel,
@@ -181,155 +185,160 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
           const Divider(height: 1, color: Colors.white10),
           // 3.2.10: tarjeta fija /DESCUBRE al tope de las estaciones.
           DescubreStationCard(onPlayed: widget.onPlayed),
-          Expanded(
-            child: s.loading && s.stations.isEmpty
-                ? const Center(
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : s.stations.isEmpty
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        'Sin estaciones en la carpeta de musica',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white38, fontSize: 11),
-                      ),
-                    ),
-                  )
-                : ListView(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    children: <Widget>[
-                      for (final GenreStation st in s.stations) ...<Widget>[
-                        _StationCard(
-                          station: st,
-                          open: st.key == _open,
-                          active: st.key == s.activeStation,
-                          playing: st.key == s.activeStation && livePlaying,
-                          onPlay: () => _tapPlay(st, n, checks),
-                          master: checks.master(st.key),
-                          onTap: () => _select(st),
-                          onMaster: () =>
-                              _change(() => checks.toggleMaster(st.key)),
-                        ),
-                        if (st.key == _open)
-                          for (final String g in st.subGenres)
-                            StationSubTile(
-                              key: Key('vibe-hub-cat-$g'),
-                              label: g,
-                              on: checks.isOn(st.key, g),
-                              onTap: () {
-                                _change(() => checks.toggleSub(st.key, g));
-                                _liveFilter(st, n, checks, s);
-                              },
-                            ),
-                      ],
-                    ],
-                  ),
+          ListenTabs(
+            tab: s.listenTab,
+            onTab: (String t) => unawaited(n.setListenTab(t)),
           ),
-          if (s.message != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              child: Text(
-                s.message!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white54, fontSize: 10),
+          if (folders)
+            Expanded(child: FolderListenPanel(onPlayed: widget.onPlayed))
+          else ...<Widget>[
+            Expanded(
+              child: s.loading && s.stations.isEmpty
+                  ? const Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : s.stations.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          'Sin estaciones en la carpeta de musica',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white38, fontSize: 11),
+                        ),
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      children: <Widget>[
+                        for (final GenreStation st in s.stations) ...<Widget>[
+                          _StationCard(
+                            station: st,
+                            open: st.key == _open,
+                            active: st.key == s.activeStation,
+                            playing: st.key == s.activeStation && livePlaying,
+                            onPlay: () => _tapPlay(st, n, checks),
+                            master: checks.master(st.key),
+                            onTap: () => _select(st),
+                            onMaster: () =>
+                                _change(() => checks.toggleMaster(st.key)),
+                          ),
+                          if (st.key == _open)
+                            for (final String g in st.subGenres)
+                              StationSubTile(
+                                key: Key('vibe-hub-cat-$g'),
+                                label: g,
+                                on: checks.isOn(st.key, g),
+                                onTap: () {
+                                  _change(() => checks.toggleSub(st.key, g));
+                                  _liveFilter(st, n, checks, s);
+                                },
+                              ),
+                        ],
+                      ],
+                    ),
+            ),
+            if (s.message != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 2,
+                ),
+                child: Text(
+                  s.message!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white54, fontSize: 10),
+                ),
               ),
-            ),
-          if (_empty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
-              child: GenreEmptyNotice(key: Key('vibe-hub-empty-msg')),
-            ),
-          // 3.2.7: acceso discreto a "Reiniciar lista" de la estacion elegida
-          // cuando tiene progreso guardado.
-          if (pick != null && n.hasStationProgress(pick.key))
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-                child: TextButton.icon(
-                  key: const Key('vibe-hub-reset-list'),
+            if (_empty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
+                child: GenreEmptyNotice(key: Key('vibe-hub-empty-msg')),
+              ),
+            // 3.2.7: acceso discreto a "Reiniciar lista" de la estacion elegida
+            // cuando tiene progreso guardado.
+            if (pick != null && n.hasStationProgress(pick.key))
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+                  child: TextButton.icon(
+                    key: const Key('vibe-hub-reset-list'),
+                    onPressed: s.busy
+                        ? null
+                        : () => runPersistentListReset(
+                            context,
+                            () => n.resetStationList(pick.key),
+                          ),
+                    icon: const Icon(Icons.restart_alt, size: 14),
+                    label: const Text(
+                      kPersistentListResetLabel,
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white54,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              ),
+            // 3.2.44: sin la pastilla "Modo Fiesta" (Fiesta vive en el
+            // selector Automix / Radio / Fiesta de la cabecera).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: SizedBox(
+                height: 48,
+                child: ElevatedButton.icon(
+                  key: const Key('vibe-hub-play'),
                   onPressed: s.busy
                       ? null
-                      : () => runPersistentListReset(
-                          context,
-                          () => n.resetStationList(pick.key),
-                        ),
-                  icon: const Icon(Icons.restart_alt, size: 14),
-                  label: const Text(
-                    kPersistentListResetLabel,
-                    maxLines: 1,
-                    style: TextStyle(fontSize: 11),
+                      : () async {
+                          // 3.1.69: sin nada en visto no suena y avisa.
+                          if (pick == null) {
+                            setState(() => _empty = true);
+                            return;
+                          }
+                          _played = true;
+                          final int got = await n.playStation(
+                            pick.key,
+                            pick.value,
+                          );
+                          if (got > 0) widget.onPlayed?.call();
+                        },
+                  icon: s.busy
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow, size: 20),
+                  // Ventana angosta: se achica en vez de recortarse.
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: const Text(
+                      'Reproducir Estación en Shuffle',
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white54,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: pick == null ? Colors.white10 : _hubNeon,
+                    foregroundColor: pick == null ? _hubNeon : Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                 ),
               ),
             ),
-          // 3.2.29: interruptor Modo Fiesta de la estacion.
-          const Padding(
-            padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FiestaModeButton(compact: false),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: SizedBox(
-              height: 48,
-              child: ElevatedButton.icon(
-                key: const Key('vibe-hub-play'),
-                onPressed: s.busy
-                    ? null
-                    : () async {
-                        // 3.1.69: sin nada en visto no suena y avisa.
-                        if (pick == null) {
-                          setState(() => _empty = true);
-                          return;
-                        }
-                        _played = true;
-                        final int got = await n.playStation(
-                          pick.key,
-                          pick.value,
-                        );
-                        if (got > 0) widget.onPlayed?.call();
-                      },
-                icon: s.busy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.play_arrow, size: 20),
-                // Ventana angosta: se achica en vez de recortarse.
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: const Text(
-                    'Reproducir Estación en Shuffle',
-                    maxLines: 1,
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: pick == null ? Colors.white10 : _hubNeon,
-                  foregroundColor: pick == null ? _hubNeon : Colors.black,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -441,6 +450,9 @@ class _StationCard extends StatelessWidget {
   }
 }
 
+/// 3.2.44: rotulo del boton de revision de /DESCUBRE.
+String descubreReviewLabel(int n) => n > 0 ? 'Revisar ($n)' : 'Revisar';
+
 /// 3.2.10: rotulo del contador de la tarjeta /DESCUBRE.
 String descubreCountLabel(int n) =>
     n == 1 ? '1 canción por revisar' : '$n canciones por revisar';
@@ -526,21 +538,31 @@ class DescubreStationCard extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    key: const Key('vibe-hub-descubre-inbox'),
-                    icon: const Icon(
-                      Icons.download_done_rounded,
-                      color: GatoMixTheme.fire,
-                      size: 18,
+                  // 3.2.44: boton con texto: la revision (Aceptar a su
+                  // carpeta de genero / Eliminar) se ve a simple vista.
+                  Tooltip(
+                    message:
+                        'Revisar las canciones nuevas: Aceptar (a su carpeta '
+                        'de género) o Eliminar (borrado definitivo)',
+                    child: OutlinedButton.icon(
+                      key: const Key('vibe-hub-descubre-inbox'),
+                      onPressed: () => showCuratorInbox(context),
+                      icon: const Icon(Icons.fact_check_outlined, size: 14),
+                      label: Text(
+                        descubreReviewLabel(n),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: GatoMixTheme.fire,
+                        side: BorderSide(
+                          color: n > 0 ? GatoMixTheme.fire : Colors.white24,
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
                     ),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Descargar definitivo o eliminar',
-                    onPressed: () => showCuratorInbox(context),
                   ),
                 ],
               ),

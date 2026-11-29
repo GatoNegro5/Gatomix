@@ -5,8 +5,10 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/audio_path.dart' show isKaraokeAudioPath;
 import '../core/discovery_dedup_controller.dart';
-import '../core/brand_paths.dart' show migrateBrandFile, kGenreSessionsName, kOldGenreSessionsName;
+import '../core/brand_paths.dart'
+    show migrateBrandFile, kGenreSessionsName, kOldGenreSessionsName;
 import '../core/dj_trace.dart' show djTrace;
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
@@ -15,11 +17,13 @@ import '../core/livedj_order.dart' show camelotFromPath, harmonicDnaOf;
 import '../core/queue_bpm.dart' show memoryBpm, preloadQueueBpmAsync;
 import '../core/mode_session.dart';
 import '../core/persistent_lists.dart';
+import '../core/radio_listen.dart';
 import '../ui/mobile/music_picker_screen.dart'
     show musicPickerShowsFile, musicPickerTechFolder;
 import '../services/smart_discovery_service.dart' show CuratorEntry;
 import '../services/track_tags.dart' show TrackTags;
 import 'curator_provider.dart';
+import 'dj_ui_provider.dart' show DjMode, djUiPath, readDjUi;
 import 'livedj_provider.dart';
 import 'session_provider.dart';
 
@@ -53,6 +57,73 @@ Random? debugStationRng;
 @visibleForTesting
 Future<List<String>> Function(String key, StationFeed feed, int count)?
 debugStationFeed;
+
+/// 3.2.44 Solo pruebas: relleno de la Radio sin Live DJ real (rutas que
+/// entrarian a la cola).
+@visibleForTesting
+Future<void> Function(List<String> paths)? debugStationAppend;
+
+/// 3.2.44 Solo pruebas: Por carpetas sin Live DJ real.
+@visibleForTesting
+Future<void> Function(StationPlan plan)? debugFolderPlay;
+
+/// 3.2.44 Solo pruebas: archivo de la sesion Por carpetas.
+@visibleForTesting
+String? debugFolderListenPath;
+
+/// 3.2.44 Solo pruebas: subcarpetas separadas (padre -> hijo -> canciones).
+@visibleForTesting
+Map<String, Map<String, int>>? debugStationSplit;
+
+/// 3.2.44: `gatomix_folder_listen.json` junto a las sesiones de estacion
+/// (null bajo `flutter test` sin ruta de pruebas: nunca la real).
+String? folderListenPath() {
+  final String sep = Platform.pathSeparator;
+  final String? o = debugFolderListenPath;
+  if (o != null) return o;
+  final String? st = debugStationSessionsPath;
+  if (st != null) {
+    return '${File(st).parent.path}${sep}gatomix_folder_listen.json';
+  }
+  if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
+  return '${File(genreSessionsPath()).parent.path}${sep}gatomix_folder_listen.json';
+}
+
+/// 3.2.44: subcarpetas de 2do nivel de cada carpeta de estacion con sus
+/// canciones (mismo filtro que [VibeHubNotifier.collect]) y las que se
+/// separan con sub-genero propio (ver [stationSplitChildren]). Solo lectura.
+Future<Map<String, Map<String, int>>> scanStationSplit(
+  String root,
+  List<VibeGenre> genres,
+) async {
+  final String sep = Platform.pathSeparator;
+  final Map<String, Map<String, int>> kids = <String, Map<String, int>>{};
+  for (final VibeGenre g in genres) {
+    if (stationSubOf(g.name) == null) continue;
+    final Directory top = Directory('$root$sep${g.name}');
+    if (!await top.exists()) continue;
+    try {
+      await for (final FileSystemEntity e in top.list(followLinks: false)) {
+        if (e is! Directory || musicPickerTechFolder(e.path)) continue;
+        final String name = e.path.split(sep).last;
+        if (name.startsWith('.')) continue;
+        int n = 0;
+        try {
+          await for (final FileSystemEntity f in e.list(
+            recursive: true,
+            followLinks: false,
+          )) {
+            if (f is! File || !musicPickerShowsFile(f.path)) continue;
+            if (musicPickerTechFolder(f.parent.path)) continue;
+            n++;
+          }
+        } catch (_) {}
+        if (n > 0) (kids[g.name] ??= <String, int>{})[name] = n;
+      }
+    } catch (_) {}
+  }
+  return stationSplitChildren(kids);
+}
 
 /// Estacion con menos pistas que esto: el curador busca temas nuevos.
 const int kStationShortTracks = 25;
@@ -111,9 +182,21 @@ class VibeHubState {
     this.message,
     this.discoveryOn = false,
     this.fiestaMode = false,
+    this.listenTab = kListenTabGenres,
+    this.folderMessage,
+    this.folderBrowse,
   });
 
   final List<VibeGenre> genres;
+
+  /// 3.2.44: pestana del panel izquierdo: Por generos o Por carpetas.
+  final String listenTab;
+
+  /// 3.2.44 Por carpetas: aviso cuando la cola se acabo.
+  final String? folderMessage;
+
+  /// 3.2.44 Por carpetas: carpeta abierta en el navegador (null = ReGenial).
+  final String? folderBrowse;
 
   /// 3.2.29 Modo Fiesta: una estacion con 2 o mas generos (Bailables,
   /// Tropical...) suena por sets de [kFolderSetSize] de un genero y rota
@@ -150,6 +233,11 @@ class VibeHubState {
     bool clearMessage = false,
     bool? discoveryOn,
     bool? fiestaMode,
+    String? listenTab,
+    String? folderMessage,
+    bool clearFolderMessage = false,
+    String? folderBrowse,
+    bool clearFolderBrowse = false,
   }) => VibeHubState(
     genres: genres ?? this.genres,
     stations: stations ?? this.stations,
@@ -160,6 +248,13 @@ class VibeHubState {
     message: clearMessage ? null : (message ?? this.message),
     discoveryOn: discoveryOn ?? this.discoveryOn,
     fiestaMode: fiestaMode ?? this.fiestaMode,
+    listenTab: listenTab ?? this.listenTab,
+    folderMessage: clearFolderMessage
+        ? null
+        : (folderMessage ?? this.folderMessage),
+    folderBrowse: clearFolderBrowse
+        ? null
+        : (folderBrowse ?? this.folderBrowse),
   );
 }
 
@@ -206,9 +301,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   VibeHubState build() {
     final Set<String> checked = <String>{};
     bool fiesta = false;
+    String tab = kListenTabGenres;
     try {
       final Object? v = readModeDoc(_path())['vibeHub'];
       if (v is Map && v['fiesta'] == true) fiesta = true;
+      if (v is Map) tab = listenTabOf(v['tab']);
       if (v is Map && v['checked'] is List) {
         for (final Object? g in v['checked'] as List) {
           if (g is String && g.isNotEmpty) checked.add(g);
@@ -219,8 +316,67 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       final String? a = ref.read(vibeProvider).active;
       if (a != null && a.isNotEmpty) checked.add(a);
     }
-    return VibeHubState(checked: checked, fiestaMode: fiesta);
+    // 3.2.44: un Modo Fiesta guardado solo vale si el modo de Dj guardado
+    // es Fiesta (Radio y Automix lo ignoran).
+    if (fiesta) {
+      try {
+        final String? up = djUiPath();
+        if (up != null &&
+            File(up).existsSync() &&
+            readDjUi(up).mode != DjMode.fiesta) {
+          fiesta = false;
+        }
+      } catch (_) {}
+    }
+    return VibeHubState(
+      checked: checked,
+      fiestaMode: fiesta,
+      listenTab: tab,
+      folderBrowse: _folder.browse,
+    );
   }
+
+  // ---- 3.2.44 Por carpetas y subcarpetas con sub-genero propio ----
+
+  /// Padre -> (subcarpeta relativa -> canciones) separadas por sub-genero.
+  Map<String, Map<String, int>> _split = const <String, Map<String, int>>{};
+
+  FolderListenSession? _folderCache;
+
+  FolderListenSession get _folder {
+    final FolderListenSession? c = _folderCache;
+    if (c != null) return c;
+    final String? p = folderListenPath();
+    return _folderCache = p == null
+        ? const FolderListenSession()
+        : FolderListenSession.read(p);
+  }
+
+  Future<void> _folderWrite = Future<void>.value();
+
+  Future<void> _saveFolder(FolderListenSession f) {
+    _folderCache = f;
+    final String? p = folderListenPath();
+    if (p == null) return Future<void>.value();
+    _folderWrite = _folderWrite
+        .catchError((Object _) {})
+        .then((_) => f.write(p))
+        .catchError((Object _) {});
+    return _folderWrite;
+  }
+
+  /// true mientras suena una carpeta de Por carpetas.
+  bool _folderListening = false;
+  bool _folderTracking = false;
+  int _folderSaveMs = -1;
+
+  /// Carpetas (nombre, canciones) de la biblioteca con las subcarpetas
+  /// separadas como entradas propias.
+  List<MapEntry<String, int>> _libraryEntries(List<VibeGenre> genres) =>
+      stationLibraryEntries(<MapEntry<String, int>>[
+        for (final VibeGenre g in genres)
+          MapEntry<String, int>(g.name, g.count),
+      ], _split);
 
   /// 3.1.67: canciones de carpetas genericas clasificadas una a una.
   TrackGenreBuckets _virtual = TrackGenreBuckets();
@@ -263,15 +419,23 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       } catch (_) {}
     }
     _virtual = virt;
+    // 3.2.44: subcarpetas con sub-genero propio (New Wave y Punk -> Punk).
+    Map<String, Map<String, int>> split = const <String, Map<String, int>>{};
+    final Map<String, Map<String, int>>? dbgSplit = debugStationSplit;
+    if (dbgSplit != null) {
+      split = dbgSplit;
+    } else if (classify) {
+      try {
+        split = await scanStationSplit(root, genres);
+      } catch (_) {}
+    }
+    _split = split;
     final Set<String> names = <String>{
       for (final VibeGenre g in genres) g.name.toLowerCase(),
     };
     state = state.copyWith(
       genres: genres,
-      stations: groupStations(<MapEntry<String, int>>[
-        for (final VibeGenre g in genres)
-          MapEntry<String, int>(g.name, g.count),
-      ], extra: virt.counts()),
+      stations: groupStations(_libraryEntries(genres), extra: virt.counts()),
       checked: <String>{
         for (final String c in state.checked)
           if (names.contains(c.toLowerCase())) c,
@@ -350,6 +514,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         'vibeHub': <String, dynamic>{
           'checked': (state.checked.toList()..sort()),
           'fiesta': state.fiestaMode,
+          'tab': state.listenTab,
         },
       });
     } catch (_) {}
@@ -620,11 +785,30 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // 3.1.67: congelar y guardar no frenan el arranque (la cadena de
       // escritura conserva el orden); se esperan despues de sonar.
       final Future<void> frozen = freezeActive();
-      final List<String> all = await _stationPool(key, subGenres);
+      List<String> all = await _stationPool(key, subGenres);
+      // 3.2.44: filtro sin canciones locales: suena la estacion completa y,
+      // si tampoco hay, toda la biblioteca. El curador solo suma aparte.
+      String? fallback;
+      if (all.isEmpty) {
+        final List<String> whole = stationAllSubs(key);
+        if (whole.isNotEmpty) all = await _stationPool(key, whole);
+        if (all.isNotEmpty) {
+          fallback =
+              '${stationTitleOf(key)}: sin canciones locales de '
+              '${subGenres.join(', ')}; suena la estación completa';
+        } else {
+          all = await _libraryPool();
+          if (all.isNotEmpty) {
+            fallback =
+                '${stationTitleOf(key)}: sin canciones locales; suena toda '
+                'tu biblioteca';
+          }
+        }
+      }
       if (all.isEmpty) {
         await frozen;
-        // 3.1.87: 0 canciones locales: Radio Descubrimiento encendida para
-        // este genero, sin error de carpeta vacia.
+        // 3.1.87: 0 canciones en toda la biblioteca: Radio Descubrimiento
+        // encendida para este genero, sin error de carpeta vacia.
         await _autoDiscovery(key);
         _autoStartFromCurator(key, subGenres, epoch);
         return 0;
@@ -665,11 +849,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       await frozen;
       state = state.copyWith(
         activeStation: key,
-        message: '${stationTitleOf(key)}: ${all.length} canciones',
+        message: fallback ?? '${stationTitleOf(key)}: ${all.length} canciones',
       );
       if (all.length < kStationShortTracks) {
         _feedShortStation(key, subGenres);
       }
+      unawaited(refillStationIfLow().catchError((Object _) => 0));
       if (state.discoveryOn) {
         unawaited(pumpDiscovery().catchError((Object _) => 0));
       }
@@ -760,6 +945,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     }
     d.active = key;
     _lists.activeKey = persistentGenreKey(key);
+    // 3.2.44: suena una estacion: la carpeta de Por carpetas queda guardada
+    // pero ya no es la que suena.
+    _leaveFolder();
     d.stations[key] = GenreSession(
       subGenresChecked: List<String>.from(subGenres),
       currentTrackPath: current,
@@ -943,7 +1131,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       await refresh();
     }
     return stationFolders(key, subs, <String>[
-      for (final VibeGenre g in state.genres) g.name,
+      for (final MapEntry<String, int> e in _libraryEntries(state.genres))
+        e.key,
     ]);
   }
 
@@ -1056,6 +1245,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         }
       },
     );
+    // 3.2.44: la Radio nunca para: con 2 o menos en cola entran mas.
+    ref.listen<int>(liveDjProvider.select((LiveDjState s) => s.queue.length), (
+      int? prev,
+      int next,
+    ) {
+      if (next <= kStationRefillAt) {
+        unawaited(refillStationIfLow().catchError((Object _) => 0));
+      }
+    });
     // 3.1.70: pausa y segundo a disco (con limite), para volver al genero
     // o reabrir la app en la misma pista y segundo.
     void tick({required bool force}) {
@@ -1132,6 +1330,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   }
 
   /// [Seguir escuchando]: misma pista, mismo segundo, misma cola.
+  /// 3.2.44: primero la pista, el segundo y la cola guardados si los
+  /// archivos existen (aunque la pista sea de DESCUBRE o el filtro ya no
+  /// tenga canciones); si no queda nada, la estacion como siempre.
   Future<int> resumeActive() async {
     final GenreSessionDoc d = _stationsDoc;
     final String? key = d.active;
@@ -1140,8 +1341,450 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final List<String> subs = s.subGenresChecked.isEmpty
         ? <String>[if (key.startsWith('g:')) key.substring(2)]
         : s.subGenresChecked;
+    final String? cur = s.currentTrackPath;
+    if (!state.busy && cur != null && File(cur).existsSync()) {
+      final List<String> queue = <String>[
+        for (final String p in s.remainingQueuePaths)
+          if (stationPathKey(p) != stationPathKey(cur) && File(p).existsSync())
+            p,
+      ];
+      state = state.copyWith(busy: true, clearMessage: true);
+      _loading = true;
+      ++_playEpoch;
+      try {
+        await _lists.store.load();
+        await _startPlan(
+          key,
+          subs,
+          StationPlan(
+            currentTrackPath: cur,
+            positionMs: s.positionMs,
+            queue: queue,
+            played: s.playedPaths,
+            resumed: true,
+          ),
+        );
+        state = state.copyWith(
+          activeStation: key,
+          listenTab: kListenTabGenres,
+          message: '${stationTitleOf(key)}: sigue donde quedó',
+        );
+      } finally {
+        _loading = false;
+        state = state.copyWith(busy: false);
+      }
+      unawaited(refillStationIfLow().catchError((Object _) => 0));
+      return 1 + queue.length;
+    }
     return playStation(key, subs);
   }
+
+  // ---- 3.2.44 Reingreso al mismo modo (Automix, Fiesta, Radio) ----
+
+  /// Lo que Live DJ guardo al salir (pista, segundo y cola). Solo lectura.
+  StationLive? savedLiveSnapshot() {
+    if (debugStationLive != null) return debugStationLive!();
+    // Bajo pruebas sin gancho no se lee la sesion real de Live DJ.
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
+    try {
+      final Map<String, dynamic> doc = readModeDoc(liveDjStatePath());
+      final Object? cur = doc['currentTrackPath'];
+      final Object? pos = doc['positionMs'];
+      return StationLive(
+        cur is String && cur.isNotEmpty ? cur : null,
+        pos is int ? pos : 0,
+        <String>[
+          for (final Object? q in (doc['queue'] as List?) ?? const <Object?>[])
+            if (q is String) q,
+        ],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Live DJ ya restauro su sesion al abrir: la hace sonar donde quedo
+  /// (API publica: togglePlayPause). false si no hay pista.
+  Future<bool> _resumeLiveDeck() async {
+    final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
+    for (int i = 0; i < 30; i++) {
+      if (ref.read(liveDjProvider).currentTrackPath != null) break;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final LiveDjState ls = ref.read(liveDjProvider);
+    if (ls.currentTrackPath == null) return false;
+    if (!ls.isPlaying) await dj.togglePlayPause();
+    return true;
+  }
+
+  /// Automix (fuente carpeta o sin estacion): sigue lo que Live DJ guardo y,
+  /// con [folder], vuelven sus sets de carpeta (playFolderList) sin cortar.
+  Future<int> resumeAutomixLive({String? folder}) async {
+    if (debugStationPlay != null) return 0;
+    if (!await _resumeLiveDeck()) return 0;
+    if (folder != null &&
+        !folder.contains('|') &&
+        Directory(folder).existsSync()) {
+      final List<File> files = <File>[
+        for (final String p in await listLibraryAudioAsync(<String>[folder]))
+          if (!isKaraokeAudioPath(p)) File(p),
+      ];
+      if (files.isNotEmpty) {
+        await ref.read(liveDjProvider.notifier).playFolderList(folder, files);
+      }
+    }
+    return 1 + ref.read(liveDjProvider).queue.length;
+  }
+
+  /// Fiesta: sigue la pista guardada y vuelven los sets por genero de la
+  /// estacion (sin cortar la que suena).
+  Future<int> resumeFiesta() async {
+    final GenreSessionDoc d = _stationsDoc;
+    final String? key = d.active;
+    final GenreSession? s = key == null ? null : d.stations[key];
+    if (key == null || s == null) return 0;
+    final List<String> subs = s.subGenresChecked.isEmpty
+        ? stationAllSubs(key)
+        : s.subGenresChecked;
+    if (debugStationPlay == null) await _resumeLiveDeck();
+    return playStation(key, subs);
+  }
+
+  // ---- 3.2.44 Radio que nunca para (relleno desde el Hub) ----
+
+  bool _refilling = false;
+
+  /// Radio por generos: con [kStationRefillAt] o menos en cola agrega
+  /// [kStationRefillBatch] temas (filtro, estacion completa, biblioteca; sin
+  /// repetir hasta agotar) con la API publica de Live DJ (addAllTracks).
+  /// No corre en Por carpetas, Modo Fiesta, sets de carpeta ni con la radio
+  /// propia de Live DJ. Devuelve cuantos entraron.
+  Future<int> refillStationIfLow() async {
+    if (_refilling || _loading || _folderListening) return 0;
+    if (state.fiestaMode) return 0;
+    final GenreSessionDoc d = _stationsDoc;
+    final String? key = d.active;
+    final GenreSession? s = key == null ? null : d.stations[key];
+    if (key == null || s == null || !_stationTracked(key)) return 0;
+    final bool real = debugStationAppend == null;
+    if (real) {
+      if (debugStationPlay != null) return 0;
+      final LiveDjState ls = ref.read(liveDjProvider);
+      if (ls.radioOn || ref.read(liveDjProvider.notifier).setModeActive) {
+        return 0;
+      }
+    }
+    final StationLive l = _live();
+    if (l.queue.length > kStationRefillAt) return 0;
+    _refilling = true;
+    try {
+      final List<String> subs = s.subGenresChecked.isEmpty
+          ? <String>[if (key.startsWith('g:')) key.substring(2)]
+          : s.subGenresChecked;
+      final List<String> exclude = <String>[?l.current, ...l.queue];
+      final int want = kStationRefillBatch;
+      final List<List<String>> tiers = <List<String>>[
+        await _stationPool(key, subs),
+      ];
+      List<String> pick = stationRefillPick(
+        tiers,
+        played: s.playedPaths,
+        exclude: exclude,
+        count: want,
+        allowReplay: false,
+        rng: debugStationRng,
+      );
+      if (pick.length < want) {
+        final List<String> whole = stationAllSubs(key);
+        if (whole.isNotEmpty) tiers.add(await _stationPool(key, whole));
+        tiers.add(await _libraryPool());
+        pick = stationRefillPick(
+          tiers,
+          played: s.playedPaths,
+          exclude: exclude,
+          count: want,
+          rng: debugStationRng,
+        );
+      }
+      if (pick.isEmpty || d.active != key) return 0;
+      final Future<void> Function(List<String>)? hook = debugStationAppend;
+      if (hook != null) {
+        await hook(pick);
+      } else {
+        final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
+        dj.addAllTracks(<File>[for (final String p in pick) File(p)]);
+        final LiveDjState now = ref.read(liveDjProvider);
+        if (!now.isPlaying && now.currentTrackPath == null) {
+          await dj.togglePlayPause();
+        }
+      }
+      final GenreSession cur = d.stations[key] ?? s;
+      d.stations[key] = cur.copyWith(
+        remainingQueuePaths: <String>[...l.queue, ...pick],
+      );
+      await _saveStations(key);
+      return pick.length;
+    } finally {
+      _refilling = false;
+    }
+  }
+
+  /// Toda la biblioteca (carpetas de genero), ultimo recurso de la Radio.
+  Future<List<String>> _libraryPool() =>
+      _stationTracks(<String>[for (final VibeGenre g in state.genres) g.name]);
+
+  // ---- 3.2.44 Por carpetas (sin relleno: al acabar la cola se detiene) ----
+
+  /// Cambia la pestana del panel (se guarda).
+  Future<void> setListenTab(String tab) async {
+    final String t = listenTabOf(tab);
+    if (state.listenTab == t) return;
+    state = state.copyWith(listenTab: t);
+    await _save();
+  }
+
+  /// Carpeta abierta en el navegador de Por carpetas (se guarda).
+  Future<void> setFolderBrowse(String? dir) async {
+    state = dir == null
+        ? state.copyWith(clearFolderBrowse: true)
+        : state.copyWith(folderBrowse: dir);
+    await _saveFolder(
+      dir == null
+          ? _folder.copyWith(clearBrowse: true)
+          : _folder.copyWith(browse: dir),
+    );
+  }
+
+  /// true si suena una carpeta de Por carpetas.
+  bool get folderListening => _folderListening;
+
+  /// Sesion guardada de Por carpetas (solo lectura).
+  FolderListenSession get folderSession => _folder;
+
+  void _leaveFolder() {
+    if (state.folderMessage != null) {
+      state = state.copyWith(clearFolderMessage: true);
+    }
+    if (!_folderListening && !_folder.active) return;
+    _folderListening = false;
+    unawaited(_saveFolder(_folder.copyWith(active: false)));
+  }
+
+  /// [Reproducir carpeta en Shuffle]: todas las canciones de [dir] (con sus
+  /// subcarpetas) barajadas a la cola de Live DJ. Sin relleno: al acabarse
+  /// la cola no suena nada mas y sale [kFolderQueueEndMessage].
+  Future<int> playFolderShuffle(String dir) async {
+    if (state.busy) return 0;
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      final List<String> all = <String>[
+        for (final String p in await listLibraryAudioAsync(<String>[dir]))
+          if (!isKaraokeAudioPath(p) && musicPickerShowsFile(p)) p,
+      ]..shuffle(debugStationRng ?? Random());
+      final List<String> q = folderSetQueue(set: all);
+      if (q.isEmpty) {
+        state = state.copyWith(message: 'Sin canciones en esta carpeta');
+        return 0;
+      }
+      await _lists.store.load();
+      await freezeActive();
+      ++_playEpoch;
+      // La carpeta pasa a activa: la estacion no anota ni se rellena.
+      _lists.activeKey = persistentFolderKey(dir);
+      _folderListening = true;
+      final String name = dir.split(Platform.pathSeparator).last;
+      state = state.copyWith(
+        listenTab: kListenTabFolders,
+        clearFolderMessage: true,
+        message: '$name: ${q.length} canciones en Shuffle',
+      );
+      await _save();
+      await _saveFolder(
+        _folder.copyWith(
+          folder: dir,
+          current: q.first,
+          positionMs: 0,
+          queue: q.sublist(1),
+          active: true,
+        ),
+      );
+      await _startFolder(q.first, 0, q.sublist(1));
+      return q.length;
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  /// Por carpetas al reabrir: misma carpeta, pista, segundo y cola si los
+  /// archivos existen. Devuelve las pistas que quedaron (0 = nada).
+  Future<int> resumeFolderListen() async {
+    final FolderListenSession f = _folder;
+    final String? dir = f.folder;
+    final String? cur = f.current != null && File(f.current!).existsSync()
+        ? f.current
+        : null;
+    final List<String> queue = <String>[
+      for (final String p in f.queue)
+        if (File(p).existsSync()) p,
+    ];
+    if (dir == null || (cur == null && queue.isEmpty)) return 0;
+    await _lists.store.load();
+    _lists.activeKey = persistentFolderKey(dir);
+    _folderListening = true;
+    state = state.copyWith(
+      listenTab: kListenTabFolders,
+      clearFolderMessage: true,
+      message: '${dir.split(Platform.pathSeparator).last}: sigue donde quedó',
+    );
+    await _saveFolder(f.copyWith(active: true));
+    await _startFolder(cur, cur == null ? 0 : f.positionMs, queue);
+    return (cur == null ? 0 : 1) + queue.length;
+  }
+
+  /// Datos del aviso de reingreso de Por carpetas (null si no hay nada).
+  StationResumeInfo? folderResumeInfo() {
+    final FolderListenSession f = _folder;
+    final String? dir = f.folder;
+    if (dir == null || !f.hasSomething) return null;
+    final String? cur = f.current != null && File(f.current!).existsSync()
+        ? f.current
+        : f.queue.firstWhere(
+            (String p) => File(p).existsSync(),
+            orElse: () => '',
+          );
+    if (cur == null || cur.isEmpty) return null;
+    return StationResumeInfo(
+      kListenTabFolders,
+      'Por carpetas · ${dir.split(Platform.pathSeparator).last}',
+      cur,
+      cur == f.current ? f.positionMs : 0,
+    );
+  }
+
+  Future<void> _startFolder(String? cur, int pos, List<String> queue) async {
+    final Future<void> Function(StationPlan)? hook = debugFolderPlay;
+    final StationPlan plan = StationPlan(
+      currentTrackPath: cur,
+      positionMs: pos,
+      queue: queue,
+      played: const <String>[],
+      resumed: pos > 0,
+    );
+    if (hook != null) {
+      await hook(plan);
+      return;
+    }
+    // loadStation limpia los sets de Live DJ: la cola no se rellena sola.
+    await ref
+        .read(liveDjProvider.notifier)
+        .loadStation(
+          currentPath: cur,
+          positionMs: pos,
+          queue: <File>[for (final String p in queue) File(p)],
+        );
+    _ensureFolderTracker();
+  }
+
+  /// Por carpetas: guarda pista, segundo y cola mientras suena y avisa
+  /// cuando la cola se acabo (no rellena nada).
+  void _ensureFolderTracker() {
+    if (_folderTracking) return;
+    _folderTracking = true;
+    void check({required bool force}) {
+      final LiveDjState s = ref.read(liveDjProvider);
+      noteFolderPlayback(
+        playing: s.isPlaying,
+        current: s.currentTrackPath,
+        positionMs: s.position.inMilliseconds,
+        durationMs: s.duration.inMilliseconds,
+        queue: <String>[for (final File f in s.queue) f.path],
+        force: force,
+      );
+    }
+
+    ref.listen<String?>(
+      liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+      (String? a, String? b) => check(force: true),
+    );
+    ref.listen<bool>(
+      liveDjProvider.select((LiveDjState s) => s.isPlaying),
+      (bool? a, bool b) => check(force: true),
+    );
+    ref.listen<int>(
+      liveDjProvider.select((LiveDjState s) => s.position.inSeconds),
+      (int? a, int b) => check(force: false),
+    );
+  }
+
+  /// 3.2.44 Por carpetas: anota lo que suena (cada [kStationSaveEverySec] s
+  /// o con [force]) y, si la cola se acabo, deja el aviso. Publico para las
+  /// pruebas (sin decks).
+  void noteFolderPlayback({
+    required bool playing,
+    required String? current,
+    required int positionMs,
+    required int durationMs,
+    required List<String> queue,
+    bool force = false,
+  }) {
+    if (!_folderListening) return;
+    final String? dir = _folder.folder;
+    final String? a = _lists.activeKey;
+    if (dir == null || (a != null && a != persistentFolderKey(dir))) {
+      // Otra lista tomo Live DJ (estacion o set): la carpeta queda guardada.
+      _leaveFolder();
+      return;
+    }
+    if (folderQueueEnded(
+      listening: true,
+      playing: playing,
+      queueLength: queue.length,
+      current: current,
+      positionMs: positionMs,
+      durationMs: durationMs,
+    )) {
+      if (state.folderMessage != kFolderQueueEndMessage) {
+        state = state.copyWith(
+          folderMessage: kFolderQueueEndMessage,
+          message: kFolderQueueEndMessage,
+        );
+      }
+      unawaited(
+        _saveFolder(
+          _folder.copyWith(
+            clearCurrent: true,
+            positionMs: 0,
+            queue: const <String>[],
+          ),
+        ),
+      );
+      return;
+    }
+    if (current == null) return;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (!force &&
+        _folderSaveMs >= 0 &&
+        now - _folderSaveMs < kStationSaveEverySec * 1000) {
+      return;
+    }
+    _folderSaveMs = now;
+    if (state.folderMessage != null) {
+      state = state.copyWith(clearFolderMessage: true);
+    }
+    unawaited(
+      _saveFolder(
+        _folder.copyWith(
+          current: current,
+          positionMs: positionMs < 0 ? 0 : positionMs,
+          queue: queue,
+        ),
+      ),
+    );
+  }
+
+  /// Escritura pendiente de la sesion Por carpetas (pruebas).
+  @visibleForTesting
+  Future<void> get folderSettled => _folderWrite;
 
   /// 3.1.68: un tema aceptado en la bandeja entra ya a su estacion: queda
   /// entre las canciones clasificadas y, si esa estacion es la que suena
@@ -1149,10 +1792,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   void injectAccepted(String stationId, String subGenreId, String path) {
     _virtual.add(path, TrackGenre(stationId, subGenreId, 0));
     state = state.copyWith(
-      stations: groupStations(<MapEntry<String, int>>[
-        for (final VibeGenre g in state.genres)
-          MapEntry<String, int>(g.name, g.count),
-      ], extra: _virtual.counts()),
+      stations: groupStations(
+        _libraryEntries(state.genres),
+        extra: _virtual.counts(),
+      ),
     );
     final String? active = state.activeStation ?? _stationsDoc.active;
     if (active != stationId) return;
@@ -1205,8 +1848,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// `Rock/Todas`) cuyo sub-genero real por artista/diccionario esta en
   /// visto. Sin repetir. Con "Todas" en visto o sin filtro, como siempre.
   Future<List<String>> _stationPool(String key, List<String> subs) async {
+    final List<String> own = await _stationFolders(key, subs);
     final List<String> base = _withVirtual(
-      await _stationTracks(await _stationFolders(key, subs)),
+      stationDropSplit(await _stationTracks(own), own, _split, vibeMusicRoot()),
       key,
       subs,
     );
@@ -1371,7 +2015,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final bool loaded =
         debugStationToggle != null ||
         ref.read(liveDjProvider).currentTrackPath != null;
-    if (key == state.activeStation && loaded) {
+    if (key == state.activeStation && loaded && !_folderListening) {
       await toggleStationPause();
       return -1;
     }
@@ -1477,6 +2121,13 @@ final stationLivePlayingProvider = Provider<bool>((ref) {
 final vibeHubProvider = NotifierProvider<VibeHubNotifier, VibeHubState>(
   VibeHubNotifier.new,
 );
+
+/// 3.2.44: todos los sub-generos de la estacion [key] (estacion completa).
+List<String> stationAllSubs(String key) => <String>[
+  for (final StationSub s
+      in universalStation(key)?.subs ?? const <StationSub>[])
+    s.label,
+];
 
 /// 3.2.2: true si [subs] filtra sub-generos especificos de [key] sin su
 /// bucket general ("Todas"): hay que buscar en las carpetas generales.
