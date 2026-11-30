@@ -38,6 +38,13 @@ Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra 
 - Commit con rutas explícitas. Tag y release solo con autorización explícita.
 - Actualizar `CONTEXTO.md` (CONGELADO / EN CURSO / PENDIENTE).
 
+## 7. Todo independiente (estructura final)
+- Cada módulo (Radio, Fiesta, DESCUBRE, Automix/carpetas, Dj, Mix con Letra, Letras, Biblioteca, Explorador, etc.) vive en su propia carpeta y no importa a otro módulo.
+- Lo que dos módulos usan se separa en `core` como función o servicio con interfaz clara; los módulos lo llaman, no lo copian ni lo modifican por dentro.
+- Cada plataforma (Android, Windows, macOS, iPhone) tiene su propia implementación de lo que dependa del sistema (Explorador, audio, rutas, permisos, UI móvil/escritorio) detrás de una interfaz común. Arreglar una plataforma no toca el archivo de otra.
+- Ninguna feature usa `Platform.isX` directo: eso solo vive en el adaptador de plataforma.
+- Un solo dueño por estado (p. ej. la cola tiene un único servicio que la escribe).
+- Prohibido parche sobre parche: si un arreglo no cabe en la estructura, primero se corrige la estructura con OK de Gabriel.
 ## Reglas vigentes (no negociables)
 - JAMÁS tocar el sonido de las mezclas (cruce, tempo entrante, EQ, efectos) sin pedido explícito.
 - Letras solo con Whisper local; nunca buscarlas en la red. Karaoke solo cuando las letras estén terminadas y aprobadas.
