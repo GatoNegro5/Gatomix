@@ -3046,6 +3046,8 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
           !_radioBanned(next)) {
         _radioPending = next;
         _driftNextPath = next;
+        // DIF-51: perfil de voz de la siguiente listo mucho antes de la mezcla.
+        _schedulePhraseGrid(next);
         state = state.copyWith(radioNextPath: next);
         _publishRadioUpcoming();
         if (resolve.needsAssemble) {
@@ -3321,6 +3323,8 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     }
     _radioPending = next;
     _driftNextPath = next;
+    // DIF-51: perfil de voz de la siguiente listo mucho antes de la mezcla.
+    _schedulePhraseGrid(next);
     state = state.copyWith(radioNextPath: next);
     _publishRadioUpcoming();
     return true;

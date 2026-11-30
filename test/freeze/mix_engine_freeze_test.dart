@@ -57,7 +57,9 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/queue_bpm.dart': 'cf0d26dc49302413',
     'lib/core/stored_grid.dart': '1d2f2528c5642d7b',
     'lib/providers/automix_provider.dart': '83a067146852ce95',
-    'lib/providers/livedj_provider.dart': 'c8f88479d232be3f',
+    // DIF-51 A (OK de Gabriel 2026-11-30): _schedulePhraseGrid(next) al
+    // elegir la siguiente de la Radio. Antes: c8f88479d232be3f (v3.2.44).
+    'lib/providers/livedj_provider.dart': '43fe7289949a9b6f',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

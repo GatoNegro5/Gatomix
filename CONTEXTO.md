@@ -1140,3 +1140,9 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se mueve/compacta: igual que Automix (fila Agregar/Nuevas/Generos/Carpetas y barra con Estaciones).
   Se elimina: NADA.
   Riesgo: bajo (solo UI de telefono).
+- DIF-51 A (sin version ni release; rama v3029): Pedido: Gabriel (aprobo A y B del diagnostico del punto de mezcla, 2026-11-30). Causa: en la Radio el perfil de frases/voz de la siguiente solo se programaba al armar la mezcla (~10 s antes); en Android el analisis no alcanzaba y la mezcla salia sin perfil. Cambio: `lib/providers/livedj_provider.dart` llama `_schedulePhraseGrid(next)` apenas fija `_driftNextPath` en `_radioNextPath` y en el armado del plan de la Radio (2 lineas; `_schedulePhraseGrid` conserva sus guardas: formula con perfil, sesion hidratada, sin trabajo doble).
+  Prueba: `test/features/dj/modes/radio/radio_phrase_early_test.dart` (cableado sobre la fuente: rojo +2 -1, verde +3). Congelado `mix_engine`: SOLO cambia la huella de `livedj_provider.dart` (c8f88479d232be3f -> 43fe7289949a9b6f), autorizado por Gabriel al aprobar A; las otras 19 huellas y las demas congeladas iguales y en verde. Radio y pruebas que leen el provider en verde.
+  Plataformas (Win | Mac | Android | iPhone): las 4 (Dart comun); el efecto se nota en Android (analisis lento). Sin Rust ni codegen.
+  Se conserva: sonido de la mezcla (mismo analisis y misma decision, solo antes), cola, candado.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: bajo (un analisis mas temprano en segundo plano, el mismo que ya corria al armar).
