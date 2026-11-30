@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/dna_mix.dart' show dnaCueFloorMs;
+import '../core/phrase_grid.dart' show PhraseTrack;
 
 /// DNA 60–80 % · Phrase 8 · Stealth (entra 5–10 %, cruza ~60 % sin voz).
 /// Prohibido: fade suelto, corte seco, cambio al final de la pista.
@@ -176,6 +177,33 @@ int stealthCueInMs(int durationMs, List<int> lyricMs) {
     if (best == null || (c - target).abs() < (best - target).abs()) best = c;
   }
   return best ?? target;
+}
+
+/// DIF-51 B2: inicios de voz para [stealthCueInMs] desde el perfil de
+/// frases (Phrase 8 / PhraseGridMemory) de la entrante. Cada frase con voz
+/// se cubre entera con marcas cada [kStealthVoiceHoldMs] (la ultima justo
+/// antes del final de la frase). Sin perfil: lista vacia.
+List<int> stealthVoiceStartsMs(PhraseTrack? track) {
+  if (track == null) return const <int>[];
+  final List<int> out = <int>[];
+  for (int i = 0; i < track.phrases.length; i++) {
+    if (!track.phrases[i].vocalOn) continue;
+    final int start = track.phrases[i].startMs;
+    int end = i + 1 < track.phrases.length
+        ? track.phrases[i + 1].startMs
+        : track.durationMs;
+    if (end <= start) end = start + kStealthVoiceHoldMs;
+    for (
+      int t = start;
+      t + kStealthVoiceHoldMs < end;
+      t += kStealthVoiceHoldMs
+    ) {
+      out.add(t);
+    }
+    final int last = end - kStealthVoiceHoldMs;
+    out.add(last > start ? last : start);
+  }
+  return out;
 }
 
 /// Desde el 60 % busca hacia adelante el hueco instrumental; no corta tajante al 60.

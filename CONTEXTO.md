@@ -1153,3 +1153,9 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se conserva: ventana de salida de Stealth (60-80 %), Equal-Power 10-12 s, DNA y Phrase 8 sin cambios.
   Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo-medio (cambia el punto de entrada de Stealth en pistas de menos de 5 min: entra mas tarde, al menos a los 15 s).
+- DIF-51 B2 (sin version ni release; rama v3029): Pedido: Gabriel (t419s2009: conectar la mezcla suave con el analisis de voz). Cambio: `lib/providers/livedj_provider.dart` (`_calculateSmartCueIn`, rama Stealth) pasa a `stealthCueInMs` la voz del perfil de frases de la entrante: `stealthVoiceStartsMs(PhraseGridMemory.peek(path))` (nuevo en `mix_formula.dart`: cada frase con `vocalOn` se cubre entera con marcas cada 4 s). Sin perfil en memoria sigue la lista vacia y el piso de 15 s. Nada mas del sonido cambia.
+  Prueba: `test/stealth_voice_profile_dif51_test.dart` (rojo: no compila sin la funcion nueva; verde +4: sin perfil igual que [], con perfil entra en una frase sin voz y sobre el piso, cobertura de las frases con voz, y cableado sobre la fuente del provider; sin gancho de prueba en el provider vetado). Congelado `mix_engine`: SOLO cambia la huella de `livedj_provider.dart` (43fe7289949a9b6f -> a3c590d3f9c0d800), autorizado por Gabriel; las otras 19 y las demas congeladas en verde. Guardia, Stealth/DNA/Phrase, Radio y pruebas que leen el provider en verde.
+  Nota: con la formula Stealth el provider no programa el analisis de frases (`_wantsPhraseProfile` solo DNA/Phrase 8); el perfil se usa si ya esta en memoria (analizado antes con DNA/Phrase 8 o leido de `.gatomix.json` de la carpeta).
+  Plataformas (Win | Mac | Android | iPhone): las 4 (Dart comun). Sin Rust ni codegen.
+  Se conserva: ventana de salida de Stealth, Equal-Power, DNA y Phrase 8. Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: bajo (solo el punto de entrada de Stealth cuando hay perfil).

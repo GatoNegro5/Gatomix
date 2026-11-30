@@ -464,7 +464,11 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       return _fiestaWindow(eff, path).cueInMs;
     }
     if (ref.read(mixFormulaProvider) == MixFormula.stealthGap) {
-      return stealthCueInMs(durMs, const []);
+      // DIF-51 B2: la voz de la entrante (perfil de frases) si ya esta.
+      return stealthCueInMs(
+        durMs,
+        stealthVoiceStartsMs(PhraseGridMemory.peek(path)),
+      );
     }
     // El silencio inicial medido por el masterizado nunca queda dentro del cue.
     final int fallback = dnaFallbackCueMs(

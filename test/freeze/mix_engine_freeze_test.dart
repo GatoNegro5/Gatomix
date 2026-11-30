@@ -59,7 +59,9 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/providers/automix_provider.dart': '83a067146852ce95',
     // DIF-51 A (OK de Gabriel 2026-11-30): _schedulePhraseGrid(next) al
     // elegir la siguiente de la Radio. Antes: c8f88479d232be3f (v3.2.44).
-    'lib/providers/livedj_provider.dart': '43fe7289949a9b6f',
+    // DIF-51 B2 (OK de Gabriel t419s2009): Stealth recibe la voz del perfil
+    // de frases de la entrante. Antes: 43fe7289949a9b6f (DIF-51 A).
+    'lib/providers/livedj_provider.dart': 'a3c590d3f9c0d800',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 
