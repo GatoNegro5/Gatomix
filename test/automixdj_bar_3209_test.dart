@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/theme_provider.dart';
@@ -94,6 +95,20 @@ void main() {
 
   Future<void> pumpAt(WidgetTester t, Size size, bool mobile) async {
     debugLiveDjForceMobile = mobile;
+    if (mobile) {
+      // DIF-52: modo Dj desde un archivo temporal (Automix), no el del equipo.
+      final Directory djUi = Directory.systemTemp.createTempSync(
+        'gmx_dif52_ui_',
+      );
+      debugDjUiPath = '${djUi.path}${Platform.pathSeparator}$kDjUiFileName';
+      DjUiNotifier.debugResetColdStart();
+      addTearDown(() {
+        debugDjUiPath = null;
+        try {
+          djUi.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+    }
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -138,7 +153,11 @@ void main() {
       expect(t.takeException(), isNull, reason: 'overflow ${v.$1}');
       // Vista unica Spotify Pro: sin conmutador.
       expect(find.byKey(const Key('livedj-spotify-toggle')), findsNothing);
-      expect(find.byKey(const Key('livedj-spotify-panel')), findsOneWidget);
+      // DIF-52: en el telefono Automix tiene su pantalla propia.
+      expect(
+        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        findsOneWidget,
+      );
       // Disco / pantalla completa intacto.
       // El disco de la barra movil sigue intacto.
       if (v.$3) expect(find.byIcon(Icons.album), findsWidgets);
@@ -157,14 +176,21 @@ void main() {
       expect((r.center.dy - d.center.dy).abs(), lessThan(16));
       expect((r.center.dx - d.center.dx).abs(), lessThan(140));
       if (v.$3) {
-        // Telefono: segmentado en su propia fila bajo Modo DJ.
-        expect(b.top, greaterThanOrEqualTo(d.bottom - 1));
+        if (v.$2.width > v.$2.height) {
+          // DIF-52 telefono acostado: segmentado centrado en la cabecera,
+          // a la izquierda de Letras y Modo DJ.
+          expect((b.center.dy - d.center.dy).abs(), lessThan(16));
+          expect(b.right, lessThanOrEqualTo(r.left));
+        } else {
+          // Telefono: segmentado en su propia fila bajo Modo DJ.
+          expect(b.top, greaterThanOrEqualTo(d.bottom - 1));
+        }
       } else {
         expect((b.center.dy - d.center.dy).abs(), lessThan(16));
         expect(b.right, lessThanOrEqualTo(r.left));
       }
       final Finder cola = find.textContaining(
-        v.$3 ? 'COLA (2)' : 'COLA DE REPRODUCCIÓN (2)',
+        v.$3 ? 'Cola (2)' : 'COLA DE REPRODUCCIÓN (2)',
       );
       expect(cola, findsOneWidget);
       expect(r.bottom, lessThanOrEqualTo(t.getRect(cola).top));

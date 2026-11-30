@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
@@ -271,6 +272,20 @@ void main() {
 
   Future<void> pumpSpotify(WidgetTester tester, Size size, bool mobile) async {
     debugLiveDjForceMobile = mobile;
+    if (mobile) {
+      // DIF-52: modo Dj desde un archivo temporal (Automix), no el del equipo.
+      final Directory djUi = Directory.systemTemp.createTempSync(
+        'gmx_dif52_ui_',
+      );
+      debugDjUiPath = '${djUi.path}${Platform.pathSeparator}$kDjUiFileName';
+      DjUiNotifier.debugResetColdStart();
+      addTearDown(() {
+        debugDjUiPath = null;
+        try {
+          djUi.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+    }
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -306,8 +321,13 @@ void main() {
     testWidgets('3170 Modo Spotify por defecto y COLA DE REPRODUCCIÓN: '
         '${v.$1}', (WidgetTester tester) async {
       await pumpSpotify(tester, v.$2, v.$3);
-      expect(find.byKey(const Key('livedj-spotify-panel')), findsOneWidget);
-      expect(find.byKey(const Key('spotify-cover')), findsWidgets);
+      // DIF-52: en el telefono Automix tiene su pantalla propia.
+      final String pre = v.$3 ? 'automix' : 'spotify';
+      expect(
+        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        findsOneWidget,
+      );
+      expect(find.byKey(Key('$pre-cover')), findsWidgets);
       expect(find.text('Besame'), findsOneWidget);
       expect(find.text('Manuel Turizo'), findsOneWidget);
       // 3.1.84 Clean Mode: el chip de la formula salio de la pantalla
@@ -316,14 +336,14 @@ void main() {
       expect(find.text('ACTIVE BEATMATCHING'), findsNothing);
       final Icon shuffle = tester.widget<Icon>(
         find.descendant(
-          of: find.byKey(const Key('spotify-shuffle')),
+          of: find.byKey(Key('$pre-shuffle')),
           matching: find.byType(Icon),
         ),
       );
       expect(shuffle.icon, Icons.shuffle_rounded);
       // 3.1.84: en telefono la cabecera dice COLA (n) (Clean Mode).
       expect(
-        find.textContaining(v.$3 ? 'COLA (2)' : 'COLA DE REPRODUCCIÓN (2)'),
+        find.textContaining(v.$3 ? 'Cola (2)' : 'COLA DE REPRODUCCIÓN (2)'),
         findsOneWidget,
       );
       expect(find.textContaining('CARTRIDGE'), findsNothing);
@@ -331,7 +351,10 @@ void main() {
       // 3.2.9: Spotify Pro es la vista unica: sin conmutador en la barra y
       // la Radio vive junto a Modo DJ.
       expect(find.byKey(const Key('livedj-spotify-toggle')), findsNothing);
-      expect(find.byKey(const Key('livedj-spotify-panel')), findsOneWidget);
+      expect(
+        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('livedj-mode-dj-button')), findsOneWidget);
       // 3.2.30: Radio vive en el segmentado de modos de Dj.
       expect(find.byKey(const Key('dj-mode-radio')), findsOneWidget);

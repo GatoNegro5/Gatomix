@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/providers/automix_provider.dart';
 import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/theme_provider.dart';
@@ -280,8 +281,21 @@ void main() {
 
   for (final MapEntry<String, Size> e in _phones.entries) {
     testWidgets('Live DJ movil ${e.key}: Hub en hoja sin overflow', (t) async {
+      // DIF-52: modo Dj desde un archivo temporal (Automix), no el del equipo.
+      final Directory djUi = Directory.systemTemp.createTempSync(
+        'gmx_dif52_ui_',
+      );
+      debugDjUiPath = '${djUi.path}${Platform.pathSeparator}$kDjUiFileName';
+      DjUiNotifier.debugResetColdStart();
+      addTearDown(() {
+        debugDjUiPath = null;
+        try {
+          djUi.deleteSync(recursive: true);
+        } catch (_) {}
+      });
       await liveDjAt(t, e.value, true);
-      await t.tap(find.byKey(const Key('livedj-view-toggle')));
+      // DIF-52: el Hub se abre desde Estaciones de la barra de la cola.
+      await t.tap(find.byKey(const Key('automix-bar-stations')));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.byType(VibeHubView), findsOneWidget);

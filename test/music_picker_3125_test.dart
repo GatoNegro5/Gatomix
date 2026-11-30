@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/providers/automix_provider.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/ui/mobile/music_picker_screen.dart';
 import 'package:gatomix/ui/workspaces/automix_workspace.dart';
 import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
@@ -261,12 +264,31 @@ void main() {
   });
 
   for (final double h in <double>[360, 410]) {
-    testWidgets('3125 Live DJ 800x${h.toInt()}: Agregar canciones de 48 px', (
+    // DIF-52: en el telefono Agregar canciones es una pastilla de 34 px en la
+    // fila de la cola (aprobado por Gabriel).
+    testWidgets('3125 Live DJ 800x${h.toInt()}: Agregar canciones de 34 px', (
       WidgetTester tester,
     ) async {
       _size(tester, Size(800, h));
       debugLiveDjForceMobile = true;
       addTearDown(() => debugLiveDjForceMobile = null);
+      // DIF-52: modo Dj desde un archivo temporal (Automix), no el del equipo.
+      final Directory djUi = Directory.systemTemp.createTempSync(
+        'gmx_dif52_ui_',
+      );
+      debugDjUiPath = '${djUi.path}${Platform.pathSeparator}$kDjUiFileName';
+      DjUiNotifier.debugResetColdStart();
+      // y el Hub (Fiesta/Radio) sin leer el estado guardado del equipo.
+      debugVibeHubStatePath = '${djUi.path}${Platform.pathSeparator}hub.json';
+      debugVibeStatePath = '${djUi.path}${Platform.pathSeparator}vibe.json';
+      addTearDown(() {
+        debugDjUiPath = null;
+        debugVibeHubStatePath = null;
+        debugVibeStatePath = null;
+        try {
+          djUi.deleteSync(recursive: true);
+        } catch (_) {}
+      });
       await tester.pumpWidget(
         ProviderScope(
           overrides: [liveDjProvider.overrideWith(_FakeLiveDj.new)],
@@ -274,9 +296,14 @@ void main() {
         ),
       );
       await tester.pump();
-      final Finder add = find.widgetWithText(TextButton, '+ Agregar canciones');
+      final Finder add = find.byKey(const Key('automix-add'));
       expect(add, findsOneWidget);
-      expect(tester.getSize(add).height, greaterThanOrEqualTo(48.0));
+      expect(
+        find.descendant(of: add, matching: find.text('Agregar canciones')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(add).height, greaterThanOrEqualTo(34.0));
+      expect(tester.getRect(add).bottom, lessThanOrEqualTo(h));
       expect(tester.takeException(), isNull);
     });
   }

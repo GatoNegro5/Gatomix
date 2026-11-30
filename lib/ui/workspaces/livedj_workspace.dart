@@ -34,6 +34,8 @@ import '../widgets/radio_track_actions.dart';
 import '../../providers/curator_provider.dart' show curatorProvider;
 import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
 import '../../features/dj/modes/radio/ui/radio_mode_view.dart';
+import '../../features/dj/modes/automix/ui/automix_mode_view.dart';
+import '../../features/dj/shared/ui/dj_phone_ports.dart';
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
 final liveDjQueueSearchProvider = StateProvider<String>((ref) => '');
@@ -92,12 +94,17 @@ class LiveDjWorkspace extends ConsumerWidget {
         ),
       );
     }
-    // DIF-49: en el telefono el modo Radio tiene su propia pantalla
-    // (lib/features/dj/modes/radio). Escritorio sigue igual.
-    if (compact &&
-        ref.watch(djUiProvider.select((DjUiState s) => s.mode)) ==
-            DjMode.radio) {
-      return const LiveDjRadioHost();
+    // DIF-49 / DIF-52: en el telefono cada modo tiene su propia pantalla
+    // (lib/features/dj/modes/<modo>). Escritorio sigue igual.
+    if (compact) {
+      switch (ref.watch(djUiProvider.select((DjUiState s) => s.mode))) {
+        case DjMode.radio:
+          return const LiveDjRadioHost();
+        case DjMode.automix:
+          return const LiveDjAutomixHost();
+        case DjMode.fiesta:
+          break;
+      }
     }
     final bool classic = ref.watch(liveDjClassicFolderViewProvider);
     // 3.1.70: en Modo Spotify el reproductor gana alto en el telefono.
@@ -1813,6 +1820,60 @@ class LiveDjRadioHost extends ConsumerWidget {
                 ref.read(liveDjPlaylistViewProvider.notifier).state = true,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// DIF-52: puertos de la pantalla de telefono de Automix y Fiesta: las
+/// acciones que ya existen fuera del modulo Dj (Hub, DESCUBRE, explorador
+/// movil, vista disco).
+DjPhoneHostPorts liveDjPhonePorts(BuildContext context, WidgetRef ref) {
+  final String? station = ref.watch(
+    vibeHubProvider.select((VibeHubState s) => s.activeStation),
+  );
+  final String tab = ref.watch(
+    vibeHubProvider.select((VibeHubState s) => s.listenTab),
+  );
+  final int pending = ref.watch(
+    curatorProvider.select((s) => s.pending.length),
+  );
+  final String newKeys = ref.watch(
+    curatorProvider.select(descubrePendingKeys),
+  );
+  return DjPhoneHostPorts(
+    stationKey: station,
+    listenTab: tab,
+    onOpenTab: (String t) async {
+      await ref.read(vibeHubProvider.notifier).setListenTab(t);
+      if (context.mounted) await showVibeHubSheet(context);
+    },
+    onOpenStations: () => showVibeHubSheet(context),
+    pendingNew: pending,
+    onOpenInbox: () => showCuratorInbox(context),
+    isNew: (String path) => isDescubrePending(newKeys, path),
+    newActions: (String path) => DescubreQueueActions(path: path),
+    runReset: (Future<bool> Function() restart) =>
+        runPersistentListReset(context, restart),
+    onAddSongs: () => showMusicPickerPanel(
+      context,
+      child: (VoidCallback close) => LiveDjMobileLibrary(onClose: close),
+    ),
+    onDiscView: () =>
+        ref.read(liveDjPlaylistViewProvider.notifier).state = true,
+  );
+}
+
+/// DIF-52: pantalla Automix del telefono (lib/features/dj/modes/automix).
+class LiveDjAutomixHost extends ConsumerWidget {
+  const LiveDjAutomixHost({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: GatoMixTheme.bgDark,
+      body: SafeArea(
+        child: AutomixModeView(ports: liveDjPhonePorts(context, ref)),
       ),
     );
   }

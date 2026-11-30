@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
@@ -157,10 +158,21 @@ void main() {
     WidgetTester tester,
   ) async {
     debugLiveDjForceMobile = true;
+    // DIF-52: modo Dj desde un archivo temporal (Automix), no el del equipo.
+    final Directory djUi = Directory.systemTemp.createTempSync('gmx_dif52_ui_');
+    debugDjUiPath = '${djUi.path}${Platform.pathSeparator}$kDjUiFileName';
+    DjUiNotifier.debugResetColdStart();
+    addTearDown(() {
+      debugDjUiPath = null;
+      try {
+        djUi.deleteSync(recursive: true);
+      } catch (_) {}
+    });
     await pumpWs(tester, const Size(360, 800));
     expect(find.byType(VibeHubView), findsNothing);
-    expect(find.text('+ Agregar canciones'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('livedj-view-toggle')));
+    // DIF-52: Agregar en la fila de la cola; el Hub abre desde Estaciones.
+    expect(find.byKey(const Key('automix-add')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('automix-bar-stations')));
     await tester.pumpAndSettle();
     expect(find.byType(VibeHubView), findsOneWidget);
     expect(find.text('ESTACIONES & GÉNEROS'), findsOneWidget);

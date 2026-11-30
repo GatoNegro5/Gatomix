@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
-import 'package:gatomix/core/radio_listen.dart';
 import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
@@ -217,10 +216,11 @@ void main() {
       ) async {
         await pumpAt(t, v.$2, spotify: v.$3, lyrics: v.$4);
         expect(t.takeException(), isNull, reason: 'overflow ${v.$1}');
-        // Por generos y Por carpetas a la vista (no solo la carpeta).
-        expect(find.byKey(const Key('mobile-listen-tabs')), findsOneWidget);
-        expect(find.text('Por géneros'), findsOneWidget);
-        expect(find.text('Por carpetas'), findsOneWidget);
+        // Generos y Carpetas a la vista (DIF-52: en la fila de la cola).
+        expect(find.byKey(const Key('automix-nav-genres')), findsOneWidget);
+        expect(find.byKey(const Key('automix-nav-folders')), findsOneWidget);
+        expect(find.text('Géneros'), findsOneWidget);
+        expect(find.text('Carpetas'), findsOneWidget);
         // Badge de BPM: la que suena y la siguiente con su flecha.
         expect(find.byKey(const Key('livedj-bpm-badge')), findsOneWidget);
         expect(find.text('168'), findsWidgets);
@@ -229,10 +229,10 @@ void main() {
         );
         expect(next.data, 'SIG 168 =');
         // La cola se ve: su panel tiene al menos 40 % del alto.
-        final Rect q = t.getRect(find.byType(LiveDjCartridgePanel));
+        final Rect q = t.getRect(find.byKey(const Key('automix-queue-panel')));
         expect(q.height, greaterThanOrEqualTo(v.$2.height * 0.40 - 1));
         expect(q.bottom, lessThanOrEqualTo(v.$2.height + 0.5));
-        expect(find.textContaining('COLA ('), findsOneWidget);
+        expect(find.textContaining('Cola ('), findsOneWidget);
         if (realFont) {
           final Rect b = t.getRect(find.byKey(const Key('livedj-bpm-badge')));
           expect(b.right, lessThanOrEqualTo(v.$2.width));
@@ -246,8 +246,8 @@ void main() {
       await pumpAt(t, const Size(393, 852), spotify: true);
       await t.tap(
         find.descendant(
-          of: find.byKey(const Key('mobile-listen-tabs')),
-          matching: find.byKey(const Key('vibe-tab-$kListenTabGenres')),
+          of: find.byKey(const Key('automix-queue-panel')),
+          matching: find.byKey(const Key('automix-nav-genres')),
         ),
       );
       await t.runAsync(
