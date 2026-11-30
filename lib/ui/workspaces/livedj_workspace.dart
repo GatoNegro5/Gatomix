@@ -35,6 +35,7 @@ import '../../providers/curator_provider.dart' show curatorProvider;
 import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
 import '../../features/dj/modes/radio/ui/radio_mode_view.dart';
 import '../../features/dj/modes/automix/ui/automix_mode_view.dart';
+import '../../features/dj/modes/fiesta/ui/fiesta_mode_view.dart';
 import '../../features/dj/shared/ui/dj_phone_ports.dart';
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
@@ -103,7 +104,7 @@ class LiveDjWorkspace extends ConsumerWidget {
         case DjMode.automix:
           return const LiveDjAutomixHost();
         case DjMode.fiesta:
-          break;
+          return const LiveDjFiestaHost();
       }
     }
     final bool classic = ref.watch(liveDjClassicFolderViewProvider);
@@ -1874,6 +1875,21 @@ class LiveDjAutomixHost extends ConsumerWidget {
       backgroundColor: GatoMixTheme.bgDark,
       body: SafeArea(
         child: AutomixModeView(ports: liveDjPhonePorts(context, ref)),
+      ),
+    );
+  }
+}
+
+/// DIF-52: pantalla de Fiesta en el telefono (lib/features/dj/modes/fiesta).
+class LiveDjFiestaHost extends ConsumerWidget {
+  const LiveDjFiestaHost({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: GatoMixTheme.bgDark,
+      body: SafeArea(
+        child: FiestaModeView(ports: liveDjPhonePorts(context, ref)),
       ),
     );
   }

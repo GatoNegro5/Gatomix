@@ -1133,3 +1133,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se mueve/compacta: el bloque de arriba de la cola (Agregar/Nuevas/Por generos/Por carpetas) pasa a una fila en la columna de la cola; el boton de vista (✨) pasa a "Estaciones" en la barra.
   Se elimina: NADA (el cartucho viejo sigue para escritorio).
   Riesgo: bajo (solo UI de telefono). Fuera: pre-escucha (solo Windows), conmutador vista clasica en telefono, bloque "Sigue".
+- DIF-52 Fiesta (sin version ni release; rama v3029): Pedido: Gabriel (t419u "Igual en Fiesta"). En el telefono Fiesta usa su pantalla propia `lib/features/dj/modes/fiesta/ui/fiesta_mode_view.dart` (misma pantalla comun de `dj/shared` que Automix, chip "Fiesta · genero" y el filtro bailable `FiestaDanceBar` Auto/Manual/Todas bajo el segmentado), armada por `LiveDjFiestaHost` en `livedj_workspace.dart` (solo el caso Fiesta del desvio de telefono). No importa Automix ni Radio.
+  Prueba: `test/features/dj/modes/fiesta/fiesta_screen_host_test.dart` (rojo +1 -4, verde +5: horizontal y vertical con >= 4 filas y los 9 botones, filtro bailable visible, Borrar cola/fila, Windows igual, sin importar otro modo). Congeladas, guardia, Radio, Automix y Dj relacionadas (incluida fiesta_dance_3247) en verde.
+  Plataformas (Win | Mac | Android | iPhone): Win no (escritorio igual, probado) | Mac no (escritorio) | Android si (pantalla nueva) | iPhone si (mismo layout de telefono).
+  Se conserva: filtro Fiesta congelado, cola, motor de mezcla, automixProvider, liveDjProvider, menu, sidebar 196 px, tema, Mix con Letra.
+  Se mueve/compacta: igual que Automix (fila Agregar/Nuevas/Generos/Carpetas y barra con Estaciones).
+  Se elimina: NADA.
+  Riesgo: bajo (solo UI de telefono).
