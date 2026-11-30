@@ -32,6 +32,8 @@ import '../../core/folder_cards.dart';
 import '../../providers/vibe_hub_provider.dart';
 import '../widgets/radio_track_actions.dart';
 import '../../providers/curator_provider.dart' show curatorProvider;
+import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
+import '../../features/dj/modes/radio/ui/radio_mode_view.dart';
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
 final liveDjQueueSearchProvider = StateProvider<String>((ref) => '');
@@ -89,6 +91,13 @@ class LiveDjWorkspace extends ConsumerWidget {
           ],
         ),
       );
+    }
+    // DIF-49: en el telefono el modo Radio tiene su propia pantalla
+    // (lib/features/dj/modes/radio). Escritorio sigue igual.
+    if (compact &&
+        ref.watch(djUiProvider.select((DjUiState s) => s.mode)) ==
+            DjMode.radio) {
+      return const LiveDjRadioHost();
     }
     final bool classic = ref.watch(liveDjClassicFolderViewProvider);
     // 3.1.70: en Modo Spotify el reproductor gana alto en el telefono.
@@ -1749,6 +1758,62 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// DIF-49: arma la pantalla Radio del telefono con las acciones que ya
+/// existen fuera del modulo Dj (Hub de estaciones, DESCUBRE, explorador
+/// movil, vista disco).
+class LiveDjRadioHost extends ConsumerWidget {
+  const LiveDjRadioHost({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String? station = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.activeStation),
+    );
+    final bool internet = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.radioInternet),
+    );
+    final String tab = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.listenTab),
+    );
+    final int pending = ref.watch(
+      curatorProvider.select((s) => s.pending.length),
+    );
+    final String newKeys = ref.watch(
+      curatorProvider.select(descubrePendingKeys),
+    );
+    return Scaffold(
+      backgroundColor: GatoMixTheme.bgDark,
+      body: SafeArea(
+        child: RadioModeView(
+          ports: RadioHostPorts(
+            stationKey: station,
+            listenTab: tab,
+            onOpenTab: (String t) async {
+              await ref.read(vibeHubProvider.notifier).setListenTab(t);
+              if (context.mounted) await showVibeHubSheet(context);
+            },
+            onOpenStations: () => showVibeHubSheet(context),
+            pendingNew: pending,
+            onOpenInbox: () => showCuratorInbox(context),
+            internetOn: internet,
+            onInternet: (bool on) =>
+                unawaited(ref.read(vibeHubProvider.notifier).setRadioInternet(on)),
+            isInternet: (String path) => isDescubrePending(newKeys, path),
+            runReset: (Future<bool> Function() restart) =>
+                runPersistentListReset(context, restart),
+            onAddSongs: () => showMusicPickerPanel(
+              context,
+              child: (VoidCallback close) => LiveDjMobileLibrary(onClose: close),
+            ),
+            onDiscView: () =>
+                ref.read(liveDjPlaylistViewProvider.notifier).state = true,
+          ),
+        ),
+      ),
     );
   }
 }
