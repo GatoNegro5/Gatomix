@@ -1,0 +1,30 @@
+---
+description: GatoMix Windows. Reglas específicas de rutas, compilación, instalador, identificadores y pruebas.
+globs: windows/**,windows_setup.iss,build_installer.iss,lib/core/platform/windows/**,test/platform/windows/**
+alwaysApply: false
+---
+# Plataforma Windows
+
+Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. Android es la plataforma de control. Un cambio de Windows no puede romper Android, y se toca solo en estos archivos o en `lib/core/platform/windows/`.
+
+## Archivos de Windows
+- Nativo: `windows/runner/*.cpp|*.h` (estándar de Flutter); icono `windows/runner/resources/app_icon.ico`.
+- Instalador: `windows_setup.iss` (Inno Setup; el mismo AppId actualiza en el sitio), `build_installer.iss`.
+- Adaptadores (cuando existan): `lib/core/platform/windows/*_windows.dart`.
+
+## Permisos
+- No pide permisos en tiempo de ejecución. No agregar pedidos de permisos.
+
+## Rutas
+- Raíz de música: `%USERPROFILE%\Music`. Datos de la app: `%LOCALAPPDATA%\GatoMix`. Las rutas comparan sin distinguir mayúsculas (`audioPathFoldsCase`).
+- `C:\Users\ASUS\Music\ReGenial` es de solo lectura. Nada corre en segundo plano en la laptop.
+
+## Compilación
+- CI: `flutter build windows --release --build-name=<v>` con MSVC en la ruta corta `W:`. Verifica que exista `build\windows\x64\runner\Release\gatomix.exe` y después ISCC con `windows_setup.iss`. Artefacto: `GatoMix-Installer.exe`.
+
+## Identificadores intocables
+- Binario `gatomix.exe`, AppId del instalador, crate `rust_lib_gatomix_player` (no regenerar FFI), claves de caché de Rust en CI.
+
+## Cómo probar
+- `flutter test --no-pub --timeout 30s`, máximo 2 archivos: `test/platform/windows/...`, el test del módulo y `test/freeze/`.
+- Nunca `cargo test --release` sin filtro. No matar procesos de VS Code ni de dart. Prohibido `flutter run` y capturas.

@@ -1,0 +1,34 @@
+---
+description: GatoMix Android (plataforma de control). Reglas específicas de permisos, rutas, compilación, identificadores y pruebas.
+globs: android/**,gatomix_tv/android/**,lib/core/platform/android/**,test/platform/android/**
+alwaysApply: false
+---
+# Plataforma Android (plataforma de control del día a día)
+
+Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. Un arreglo de Android se hace solo en estos archivos o en `lib/core/platform/android/`. Nunca se abre el adaptador de otra plataforma.
+
+## Archivos de Android
+- Nativo: `android/app/src/main/kotlin/com/gatonegro5/gatomix/MainActivity.kt`, con los canales `gatomix/thermal`, `gatomix/newpipe` y `gatomix/newpipe/progress`, y `android/app/src/main/AndroidManifest.xml`.
+- Adaptadores (cuando existan): `lib/core/platform/android/*_android.dart` (explorer, paths, permissions, audio_session, thermal, native_download).
+- Google TV: `gatomix_tv/android/**`, artefacto `gatomix-tv.apk`.
+
+## Permisos
+- Hoy se piden `MANAGE_EXTERNAL_STORAGE` y `storage`, en `lib/main.dart:99-106`, `lib/main.dart:318-330` y `lan_sync_workspace.dart:373-376`. El manifiesto declara `READ/WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` y `requestLegacyExternalStorage`.
+- `Permission.audio` (`READ_MEDIA_AUDIO`) se pide, pero no está declarado en el manifiesto. Cualquier cambio de permisos es un pedido propio, con prueba del orden de pedidos y OK de Gabriel.
+- Con la migración, los permisos se piden solo desde `permissions_android.dart`.
+
+## Rutas
+- Raíz de música: `/storage/emulated/0/Music`. Descargas: `/storage/emulated/0/Music/Descargas`. Hoy no se usa SAF ni MediaStore.
+- `C:\Users\ASUS\Music\ReGenial` (y su copia en el teléfono) es de solo lectura.
+
+## Compilación
+- CI: `flutter build apk --release --build-name=<tag>`, firmado con `ANDROID_KEYSTORE_BASE64`. Sin llave no se publica. Artefacto: `app-release.apk`.
+- Nunca subir `.jks` ni mostrar secretos. Prohibido `flutter run`, abrir la app o capturas.
+
+## Identificadores intocables
+- `namespace` y `applicationId` = `com.gatonegro5.gatomix`; paquete Kotlin `com.gatonegro5.gatomix`; artefacto TV `gatomix-tv.apk`; crate `rust_lib_gatomix_player` (no regenerar FFI).
+
+## Cómo probar
+- `flutter test --no-pub --timeout 30s`, máximo 2 archivos por corrida: primero `test/platform/android/...` y el test del módulo, después `test/freeze/`.
+- Desde el paso 2 de ARQUITECTURA, las pruebas de Android corren en la laptop con `PlatformRegistry.debugForce(TargetOs.android)`.
+- `dart analyze` solo de los archivos tocados. Anotar el problema y la solución en el `PROBLEMAS.md` del módulo.

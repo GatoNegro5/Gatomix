@@ -1,0 +1,28 @@
+---
+description: GatoMix iPhone (entrada lib/djiphone, nunca probado en equipo). Reglas específicas de rutas, compilación, identificadores y pruebas.
+globs: ios/**,lib/djiphone/**,lib/core/platform/ios/**,test/platform/ios/**
+alwaysApply: false
+---
+# Plataforma iPhone (iOS)
+
+Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. **Gabriel nunca la probó en un iPhone.** Se valida solo con pruebas y la compilación de CI. Se toca solo en estos archivos o en `lib/core/platform/ios/`.
+
+## Archivos de iPhone
+- Entrada propia: `lib/djiphone/main.dart`, con un menú de 5 entradas (sin Descargas YT ni Karaoke), congelado en `test/freeze/menu_sidebar_freeze_test.dart`. Biblioteca: `lib/djiphone/iphone_library.dart`.
+- Nativo: `ios/Runner/AppDelegate.swift` (canal `gatomix/thermal`), `SceneDelegate.swift`, `Info.plist` (`UIFileSharingEnabled`, `NSLocalNetworkUsageDescription`).
+- Adaptadores (cuando existan): `lib/core/platform/ios/*_ios.dart`.
+
+## Permisos
+- Red local (`NSLocalNetworkUsageDescription`) para Comparte Música. Archivos compartidos con `UIFileSharingEnabled`. No hay acceso a la biblioteca de Apple Music, y no se agrega sin pedido de Gabriel.
+
+## Rutas
+- Raíz de música: `Documentos/Music` de la app (Archivos → En mi iPhone → GatoMix → Music). Playlists en `Music/DjPlaylists` (`IphoneLibrary.ensure()`).
+
+## Compilación
+- CI: `flutter build ios --release --no-codesign -t lib/djiphone/main.dart`. **No cambiar la ruta de la entrada** sin cambiar CI con OK de Gabriel.
+
+## Identificadores intocables
+- `PRODUCT_BUNDLE_IDENTIFIER = com.gatonegro5.gatomix` (RunnerTests: `com.gatonegro5.gatomix.RunnerTests`), crate `rust_lib_gatomix_player` (no regenerar FFI).
+
+## Cómo probar
+- En la laptop: `flutter test --no-pub --timeout 30s` (máximo 2 archivos) de `test/platform/ios/...` con `PlatformRegistry.debugForce(TargetOs.ios)`, más `test/freeze/menu_sidebar_freeze_test.dart`. Prohibido `flutter run` y capturas.
