@@ -8,7 +8,7 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.52 SOLO Android** (app-release.apk + gatomix-tv.apk; tag `v3.2.51` en `948ae4b` SIN release (CI fallo); pantalla Radio nueva DIF-49 + Explorador separado DIF-48). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
+- Ultima release: **v3.2.53 SOLO Android** (app-release.apk + gatomix-tv.apk si el job de karaoke sigue; Automix y Fiesta con pantalla propia en telefono DIF-52 + punto de mezcla DIF-51 A/B/B2). Antes: v3.2.52 SOLO Android; tag `v3.2.51` en `948ae4b` SIN release (CI fallo). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -1159,3 +1159,9 @@ Plataformas (Win | Mac | Android | iPhone): .
   Plataformas (Win | Mac | Android | iPhone): las 4 (Dart comun). Sin Rust ni codegen.
   Se conserva: ventana de salida de Stealth, Equal-Power, DNA y Phrase 8. Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo (solo el punto de entrada de Stealth cuando hay perfil).
+- 3.2.53 (pubspec `3.2.53+30253`): Pedido: Gabriel (t419s2009: "DESPUES, publicar una version solo Android"). Contenido desde 3.2.52: DIF-52 Automix (`3adc8c6`) y Fiesta (`557e423`) con pantalla propia en telefono; DIF-51 A (`87f7f7d`, perfil de frases de la siguiente de la Radio programado al elegirla), B (`0f9703a`, Stealth respeta el piso de 15 s y evita la voz) y B2 (`2a96a62`, Stealth recibe la voz del perfil de frases).
+  Prueba: congeladas (4), guardia, Radio, Automix/Fiesta, pruebas migradas de telefono y Stealth/DNA/Phrase en verde en Windows (pares). El CI del tag corre todo `test/` en Linux.
+  Plataformas (Win | Mac | Android | iPhone): Win no (sigue v3.2.50) | Mac no (sigue v3.2.50) | Android si (app-release.apk + gatomix-tv.apk) | iPhone no (sigue v3.2.50).
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, crate y bindings FFI (no regenerados), llave .jks solo como secreto del CI, karaoke sin cambios.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: bajo-medio. Cambia el punto de entrada de Stealth (sonido aprobado por Gabriel). `install_mac.sh` (releases/latest/download/GatoMix-MacOS.zip) sigue dando 404 hasta un release completo (aceptado en 3.2.51/3.2.52).
