@@ -8,7 +8,7 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.53 SOLO Android** (app-release.apk + gatomix-tv.apk si el job de karaoke sigue; Automix y Fiesta con pantalla propia en telefono DIF-52 + punto de mezcla DIF-51 A/B/B2). Antes: v3.2.52 SOLO Android; tag `v3.2.51` en `948ae4b` SIN release (CI fallo). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
+- Ultima release: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -1170,3 +1170,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   Plataformas (Win | Mac | Android | iPhone): Win no | Mac no | Android si | iPhone si (layout de telefono). Sin Rust ni codegen; sonido intacto.
   Se conserva: todo lo demas de la pantalla. Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo (solo el tamano de la portada en vertical).
+- 3.2.54 (pubspec `3.2.54+30254`): Pedido: Gabriel (t419s2014: arreglar la portada vertical y publicar solo Android). Mismo contenido que 3.2.53 mas `9a72916` (portada vertical con el alto real del reproductor).
+  v3.2.53 quedo SIN release: el tag `v3.2.53` (`7adf7f2`, run 46512165592) fallo en el job Tests del CI (1093 pasan, 1 falla: `fiesta_screen_host_test` "Android 461x1024 >= 4 filas" daba 3 filas sin las fuentes de Windows). El tag NO se movio ni se borro.
+  Prueba: `*_portrait_nofont_test` (rojo +2 -6, verde +8), host Automix/Fiesta +10 con y sin fuentes, Radio, congeladas, guardia y las 7 pruebas de telefono en verde (pares, Windows).
+  Plataformas (Win | Mac | Android | iPhone): Win no | Mac no | Android si | iPhone no.
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, crate y bindings FFI (no regenerados), llave .jks solo como secreto del CI, karaoke sin cambios.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: bajo-medio. `install_mac.sh` (releases/latest/download/GatoMix-MacOS.zip) sigue dando 404 hasta un release completo (aceptado).
