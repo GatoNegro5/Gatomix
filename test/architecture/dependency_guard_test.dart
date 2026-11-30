@@ -2,7 +2,7 @@
 //
 // Bloquea dependencias NUEVAS. Parte de la foto de hoy (docs/AUDITORIA_ESTRUCTURA.md
 // §5.1 feature -> feature y §5.2 core -> feature) y de las lineas con condicional
-// de plataforma fuera de lib/core/platform/ (hoy 142). Las dos cosas SOLO pueden bajar:
+// de plataforma fuera de lib/core/platform/ (142 en la auditoria). Las dos cosas SOLO pueden bajar:
 // - un import nuevo entre modulos (o de core hacia una feature) falla;
 // - si un import de la lista desaparece, la prueba pide borrarlo de la lista
 //   (asi la lista nunca queda vieja ni sirve de cupo para otro import);
@@ -17,12 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// Archivos nuevos: se infiere por carpeta (`lib/features/<m>/`, `lib/core/<s>/`,
 /// `lib/app/`). Un archivo nuevo fuera de esas carpetas debe agregarse aqui.
 const Map<String, String> moduloDeArchivo = <String, String>{
-  // HUERFANO
-  'services/local_cdn_server.dart': 'HUERFANO',
-  'services/lrc_shifter.dart': 'HUERFANO',
-  'test.dart': 'HUERFANO',
-  'ui/widgets/repair_dialog.dart': 'HUERFANO',
-  'yt_workspace.dart': 'HUERFANO',
   // app
   'core/headless_args.dart': 'app',
   'djiphone/main.dart': 'app',
@@ -229,8 +223,6 @@ const Set<String> excepcionesHeredadas = <String>{
   // core/queue -> estaciones [core -> feature (§5.2)]
   'core/persistent_lists.dart -> core/automix_genre_session.dart',
   'core/persistent_lists.dart -> core/genre_stations.dart',
-  // HUERFANO -> masterizar [feature -> feature (§5.1)]
-  'yt_workspace.dart -> providers/dsp_provider.dart',
   // carpetas -> descubre [feature -> feature (§5.1)]
   'core/folder_cards.dart -> core/discovery_dedup_controller.dart',
   'ui/folder_listen_view.dart -> core/discovery_dedup_controller.dart',
@@ -375,8 +367,9 @@ const Set<String> excepcionesHeredadas = <String>{
 };
 
 /// Lineas con `Platform.isX`, `kIsWeb` o `defaultTargetPlatform` fuera de
-/// lib/core/platform/. Hoy 142 (auditoria §6.1). Solo puede bajar.
-const int maxLineasPlataformaFueraDeCore = 142;
+/// lib/core/platform/. Auditoria §6.1: 142; 139 tras borrar lib/yt_workspace.dart
+/// (paso 1). Solo puede bajar.
+const int maxLineasPlataformaFueraDeCore = 139;
 
 final RegExp _importRe =
     RegExp(r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''', multiLine: true);
@@ -498,6 +491,6 @@ void main() {
         .where((e) => _esCore(moduloDe(e.split(' -> ').first) ?? ''))
         .length;
     expect(coreAFeature, lessThanOrEqualTo(17));
-    expect(excepcionesHeredadas.length, lessThanOrEqualTo(121));
+    expect(excepcionesHeredadas.length, lessThanOrEqualTo(120));
   });
 }

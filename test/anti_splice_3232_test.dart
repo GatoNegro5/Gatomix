@@ -50,10 +50,8 @@ void main() {
     ).readAsStringSync();
     expect(src, isNot(contains("raw_vr_audio.m4a'")));
     expect(src, contains('rawToClean = tempRawPath;'));
-    expect(
-      File('lib/yt_workspace.dart').readAsStringSync(),
-      isNot(contains("raw_vr_audio.m4a'")),
-    );
+    // La copia muerta lib/yt_workspace.dart se borro (DIF-48 paso 1).
+    expect(File('lib/yt_workspace.dart').existsSync(), isFalse);
   });
 
   test('Laboratorio: "Detectar empalme" en el menu de la pista', () {
