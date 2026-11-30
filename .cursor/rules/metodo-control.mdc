@@ -45,6 +45,9 @@ Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra 
 - Ninguna feature usa `Platform.isX` directo: eso solo vive en el adaptador de plataforma.
 - Un solo dueño por estado (p. ej. la cola tiene un único servicio que la escribe).
 - Prohibido parche sobre parche: si un arreglo no cabe en la estructura, primero se corrige la estructura con OK de Gabriel.
+- Cada módulo tiene sus propios problemas y sus propias soluciones: un fallo de un módulo se diagnostica y se arregla solo dentro de ese módulo (o de su adaptador de plataforma). Nunca se corrige un módulo cambiando otro ni el core compartido; si el core debe cambiar, va como pedido aparte con OK de Gabriel y sus pruebas.
+- Cada módulo lleva su propio registro de problemas y soluciones (`lib/features/<modulo>/PROBLEMAS.md`) y sus propias pruebas (`test/features/<modulo>/`).
+
 ## Reglas vigentes (no negociables)
 - JAMÁS tocar el sonido de las mezclas (cruce, tempo entrante, EQ, efectos) sin pedido explícito.
 - Letras solo con Whisper local; nunca buscarlas en la red. Karaoke solo cuando las letras estén terminadas y aprobadas.
