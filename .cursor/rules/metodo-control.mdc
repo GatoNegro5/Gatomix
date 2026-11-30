@@ -24,7 +24,7 @@ Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra 
 
 ## 4. Congelamiento de lo aprobado
 - Cuando Gabriel aprueba algo, se escribe en ese momento una prueba de regresión que lo fija y se anota en `CONTEXTO.md` (lista CONGELADO).
-- Prioridad: mezclas de v3.2.44 (sonido intocable), cola de Radio, filtro de Fiesta, menú de 7 módulos y sidebar 160 px.
+- Prioridad: mezclas de v3.2.44 (sonido intocable), cola de Radio, filtro de Fiesta, menú de 7 módulos y sidebar 196 px (escritorio; valor congelado, aprobado por Gabriel 2026-11-30).
 - Lo congelado no se toca sin pedido explícito de Gabriel nombrando esa función.
 
 ## 5. Verdad antes que velocidad
@@ -47,12 +47,13 @@ Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra 
 - Prohibido parche sobre parche: si un arreglo no cabe en la estructura, primero se corrige la estructura con OK de Gabriel.
 - Cada módulo tiene sus propios problemas y sus propias soluciones: un fallo de un módulo se diagnostica y se arregla solo dentro de ese módulo (o de su adaptador de plataforma). Nunca se corrige un módulo cambiando otro ni el core compartido; si el core debe cambiar, va como pedido aparte con OK de Gabriel y sus pruebas.
 - Cada módulo lleva su propio registro de problemas y soluciones (`lib/features/<modulo>/PROBLEMAS.md`) y sus propias pruebas (`test/features/<modulo>/`).
+- Dj se separa por modo (Automix, Radio, Fiesta): arreglar un modo no toca los otros.
 
 ## Reglas vigentes (no negociables)
 - JAMÁS tocar el sonido de las mezclas (cruce, tempo entrante, EQ, efectos) sin pedido explícito.
 - Letras solo con Whisper local; nunca buscarlas en la red. Karaoke solo cuando las letras estén terminadas y aprobadas.
 - `C:\Users\ASUS\Music\ReGenial` es de solo lectura.
-- Veto Zero-Touch: automixProvider, liveDjProvider, cola, candado, menú ☰ de 7 módulos, sidebar 160 px, GatoMixTheme, módulo Mix con Letra.
+- Veto Zero-Touch: automixProvider, liveDjProvider, cola, candado, menú ☰ de 7 módulos, sidebar 196 px, GatoMixTheme, módulo Mix con Letra.
 - No regenerar bindings FFI ni renombrar el crate `rust_lib_gatomix_player`; no cambiar bundle id, namespace, applicationId ni `gatomix-tv.apk`.
 - `git --no-pager grep` siempre; nunca `cargo test --release` sin filtro; nunca subir `.jks` ni mostrar secretos.
 - Terminar lo previo antes de lo nuevo; nunca pedir clics manuales a Gabriel.

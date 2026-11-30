@@ -11,6 +11,8 @@ Base: `docs/AUDITORIA_ESTRUCTURA.md` (mapa real con archivos y líneas) y la reg
 5. **Prohibido el parche sobre parche.** Si un arreglo no cabe en la estructura, primero se corrige la estructura, con OK de Gabriel.
 6. **El motor de mezcla está congelado.** Sus 20 archivos tienen huella en `test/freeze/mix_engine_freeze_test.dart`. Reubicarlos exige OK de Gabriel y la misma huella del contenido (§8).
 7. **Android es la plataforma de control del día a día.** Las 4 plataformas comparten el mismo core, y cada una tiene sus adaptadores y su regla de Cursor (§10).
+8. **Valores fijos de UI (veto Zero-Touch):** sidebar de escritorio **196 px**, menú ☰ de 7 módulos (5 en iPhone), menú móvil de 228 px y GatoMixTheme. Todos están congelados en `test/freeze/menu_sidebar_freeze_test.dart`.
+9. **Dj se separa por modo (Automix, Radio, Fiesta): arreglar un modo no toca los otros.** Cada modo vive en `lib/features/dj/modes/<modo>/` con su lógica, UI, `PROBLEMAS.md` y pruebas (`test/features/dj/modes/<modo>/`). Lo común (reproductor, cola, cabecera Dj) se usa por interfaz desde `core/` o `dj/shared/`.
 
 ## 2. Árbol de carpetas final
 
@@ -39,16 +41,29 @@ lib/
                                  # equalizer + los 2 motores de decks (automix_engine, live_engine) [requiere OK]
       mix_engine.dart            # fachada publica (play/pause/seek/next/cola de decks)
     queue/                       # QueueService (unico escritor de cada cola) + ordenes puros
+    stations/                    # catalogo de 7 estaciones, clasificacion por genero, sesiones por
+                                 # estacion (hoy genre_stations.dart): puro, lo usan los 3 modos
+    discovery/                   # interfaz DiscoveryFeed (canciones nuevas de internet); la implementa
+                                 # features/descubre y la registra app/ (Radio no importa DESCUBRE)
     library/                     # LibraryService: biblioteca, .gatomix.json, tags, BPM, nombres, guard
     lyrics/                      # LyricsService: Whisper local, LRC, timing, splices (sin red)
     session/  audio_os/  jobs/  net/  theme/ (GatoMixTheme, sin cambios)  ui_kit/  diag/
   features/
-    dj/            # pantalla Dj + DjModeController (unico dueno de Automix/Radio/Fiesta)
-    radio/         # Radio (motor de radio, origen biblioteca/internet, acciones de fila)
-    estaciones/    # estaciones y generos (hoy vibe_hub: parte Estaciones)
-    fiesta/        # filtro bailable, Revisar Fiesta
-    descubre/      # curador, bandeja, dedup, ruteo de descargas aceptadas
-    carpetas/      # escuchar por carpetas, sets de carpeta, listas persistentes de carpeta
+    dj/                          # pantalla Dj, separada POR MODO (t406u)
+      dj.dart                    # API publica: DjScreen (lo unico que importa app/)
+      shared/                    # SOLO interfaces y piezas comunes de los 3 modos
+        dj_mode.dart             # enum DjMode {automix, radio, fiesta} + DjModeHost (interfaz)
+        dj_mode_controller.dart  # UNICO dueno del modo activo; enciende/apaga modos por DjModeHost
+        dj_header/  now_playing/  mode_bar/   # cabecera, Now Playing, barra de modos (UI comun)
+        station_picker/          # selector de estacion/genero (UI) sobre core/stations
+      modes/
+        automix/                 # Automix de Dj: estacion en Shuffle + escuchar por carpetas
+          ui/ logic/ data/ PROBLEMAS.md     # (incluye carpetas: folder_listen, sets de 8)
+        radio/                   # Radio: por generos (nunca para), origen biblioteca/internet,
+          ui/ logic/ data/ PROBLEMAS.md     # Nueva/Biblioteca, Aceptar/Eliminar en la fila
+        fiesta/                  # Fiesta: filtro bailable, Revisar Fiesta, rotacion de sub-genero
+          ui/ logic/ data/ PROBLEMAS.md
+    descubre/      # curador, bandeja, dedup, ruteo de descargas aceptadas (implementa core/discovery)
     explorador/    # UI del explorador (panel/pantalla/arbol) sobre core/platform/explorer_adapter
     mix_con_letra/ # pantalla Automix + teatro de letras            [requiere OK]
     masterizar/  descargas_yt/  laboratorio/  comparte/  karaoke/
@@ -57,6 +72,7 @@ lib/
       <modulo>.dart              # API publica del modulo (lo unico que importa app/)
       PROBLEMAS.md               # registro propio de problemas y soluciones
 test/
+  features/dj/modes/{automix,radio,fiesta}/   features/dj/shared/
   freeze/                        # congelamiento (ya existe, §9)
   core/<servicio>/   features/<modulo>/   platform/<android|windows|macos|ios>/
   architecture/                  # guardia de dependencias (paso 0)
@@ -67,14 +83,17 @@ test/
 ### 2.1 Destino de cada archivo actual
 La columna "Módulo" de `docs/AUDITORIA_ESTRUCTURA.md` §2 es el destino: `core/x` va a `lib/core/x/` y una feature va a `lib/features/<feature>/`. Casos especiales:
 
-- **`providers/vibe_hub_provider.dart` (2.568 líneas) se parte en 4:**
-  - `estaciones/logic/station_controller.dart`;
-  - `fiesta/logic/fiesta_controller.dart`;
-  - `descubre/logic/discovery_controller.dart`;
-  - `carpetas/logic/folder_listen_controller.dart`.
+- **`providers/vibe_hub_provider.dart` (2.568 líneas) se parte en 5:**
+  - `dj/shared/station_picker/` (seleccion de estacion) sobre `core/stations/`;
+  - `dj/modes/fiesta/logic/fiesta_controller.dart`;
+  - `dj/modes/radio/logic/radio_controller.dart` (relleno, origen);
+  - `dj/modes/automix/logic/folder_listen_controller.dart` y `station_shuffle_controller.dart`;
+  - `descubre/logic/discovery_controller.dart`.
 
   Lo que queda de Reanudar pasa a `core/session/resume_service.dart`.
-- **`providers/dj_ui_provider.dart`** va a `features/dj/logic/dj_mode_controller.dart`, que es el único dueño del modo (§5).
+- **`providers/dj_ui_provider.dart`** va a `features/dj/shared/dj_mode_controller.dart`, que es el único dueño del modo (§5).
+- **`core/genre_stations.dart`, `genre_track_pool.dart` y `automix_genre_session.dart`** van a `core/stations/`. **`core/gatomix_radio.dart`, `radio_listen.dart`, `radio_one_click.dart` y `ui/widgets/radio_track_actions.dart`** van a `dj/modes/radio/`. **`core/fiesta_dance*.dart` y `ui/fiesta_review_dialog.dart`** van a `dj/modes/fiesta/`. **`core/folder_*.dart`, `ui/folder_listen_view.dart` y `livedj_folder_picker.dart`** van a `dj/modes/automix/`. `fiesta_set_mix.dart` sigue en el motor congelado.
+- **Nombres:** el "Automix" de Dj (`dj/modes/automix`) **no** es Mix con Letra (`features/mix_con_letra`, ruta 0, que hoy usa `automixProvider`). Son módulos distintos.
 - **`ui/mobile/music_picker_screen.dart`:**
   - las funciones de disco (`musicPickerReadFolder`, `DeepScan`, `SongsUnder`) van a `core/platform/*/explorer_*.dart`;
   - `gatomixMusicRoot` va a `PathsAdapter.musicRoot`;
@@ -92,7 +111,10 @@ La columna "Módulo" de `docs/AUDITORIA_ESTRUCTURA.md` §2 es el destino: `core/
 | `core/<s>/**` | `core/<t>/<t>.dart`, `src/rust/**` (solo `mix_engine`, `library`, `lyrics`) | `features/**`, `app/**`, UI de feature |
 | `core/platform/<p>/**` | interfaces de `core/platform/`, plugins de esa plataforma | otra plataforma, `features/**` |
 | `app/**` | `features/<m>/<m>.dart`, `core/**` | internos de una feature |
+| `features/dj/modes/<modo>/**` | `features/dj/shared/**` (solo interfaces y UI comun), `core/**`, su propio `<modo>/**` | **otro modo** (`modes/<otro>/**`), `features/descubre/**` (Radio usa `core/discovery`) |
+| `features/dj/shared/**` | `core/**` | `features/dj/modes/**` (el modo se registra en `DjModeHost`; shared no conoce los modos por dentro) |
 
+- **Dj por modo.** Automix, Radio y Fiesta no se importan entre sí. El cambio de modo pasa **solo** por `DjModeController` (`dj/shared`), que llama `stop()`/`start()` de cada `DjModeHost`. Arreglar un modo no toca los otros. Lo común (reproductor = `core/mix_engine`, cola = `core/queue`, cabecera = `dj/shared`) se usa por interfaz.
 - **Cómo se coordinan dos features.** Una no llama a la otra. Por ejemplo, cuando DESCUBRE acepta una canción, no toca la cola de Mix con Letra: publica `TrackAccepted` en `core/queue` (`QueueService.offer`) y el dueño de cada cola decide.
 - **Guardia automática** (`test/architecture/dependency_guard_test.dart`, paso 0): lee los imports de `lib/` y falla si aparece un import prohibido nuevo. Arranca con la lista actual de excepciones, que son las de la auditoría §5.1-5.2. Esa lista solo puede achicarse: cada paso de migración borra las suyas. También cuenta los `Platform.isX` fuera de `core/platform/`; hoy son 142 y ese número solo puede bajar.
 
@@ -153,12 +175,12 @@ abstract class ExplorerAdapter {
 |---|---|---|
 | Cola de Dj | `livedj_provider` + `vibe_hub_provider` (16) + 6 archivos de UI | `core/queue/QueueService(QueueId.dj)` **[requiere OK]** |
 | Cola de Mix con Letra | `automix_provider` + `automix_workspace` + `curator_provider:411` | `QueueService(QueueId.mixConLetra)` **[requiere OK]** |
-| Modo Dj (Automix/Radio/Fiesta) | `djUi.mode` + `vibeHub.fiestaMode`/`discoveryOn` + `liveDj.radioOn` | `features/dj/DjModeController`; los otros solo lo leen **[requiere OK]** |
-| Radio encendida / origen | `liveDj.radioOn` + `discoveryOn` | `features/radio/RadioController` |
+| Modo Dj activo (Automix/Radio/Fiesta) | `djUi.mode` + `vibeHub.fiestaMode`/`discoveryOn` + `liveDj.radioOn` | `dj/shared/DjModeController`; los modos solo lo leen **[requiere OK]** |
+| Estado del modo Automix de Dj (estación en Shuffle, carpeta en escucha) | `vibeHub.activeStation`, `vibeHub.folder*`, `dj_ui.noteFolder` | `dj/modes/automix/AutomixModeController` |
+| Estado del modo Radio (encendida, origen biblioteca/internet, relleno) | `liveDj.radioOn` + `discoveryOn` | `dj/modes/radio/RadioController` |
+| Estado del modo Fiesta (Auto/Manual/Todas, marcas) | `vibeHub` + `fiesta_dance_store` | `dj/modes/fiesta/FiestaController` |
+| Estación elegida (compartida por los 3 modos) | `vibeHub.activeStation` | `dj/shared/station_picker/StationSelection` (los modos la leen) |
 | DESCUBRE encendido | `vibeHub.discoveryOn`, que además cambia el modo | `features/descubre/DiscoveryController` (ya no cambia el modo de Radio) **[requiere OK]** |
-| Estación activa | `vibeHub.activeStation` | `features/estaciones/StationController` |
-| Fiesta (modo y marcas) | `vibeHub` + `fiesta_dance_store` | `features/fiesta/FiestaController` |
-| Carpeta en escucha | `vibeHub.folder*` + `dj_ui.noteFolder` | `features/carpetas/FolderListenController` |
 | Raíz de música | 6 funciones + 1 derivada | `PathsAdapter.musicRoot` |
 | Reproductor que suena | `PlaybackOwner` (ya está bien) | `core/audio_os/PlaybackOwner` (sin cambios) |
 | Gobernador y CPU | `HardwareGovernor` (+ listeners en `main.dart`) | `core/jobs` (sin cambios de lógica) |
@@ -233,10 +255,11 @@ En cada paso:
 | 3 | **Explorador**: 4 adaptadores + `features/explorador` (§6.2) | listado y conteo idénticos sobre carpeta sintética; selector en Mix con Letra y Dj | medio | toca Mix con Letra (abre el panel) |
 | 4 | `permissions`: 3 sitios pasan a 1 adaptador por plataforma (mismo orden de pedidos en Android) | prueba del orden de pedidos con fake de `permission_handler` | medio | – |
 | 5 | Romper capas invertidas: `moveFile`, `mp3KbpsForSource`, `ytNewPipe*`, helpers del picker y `forgetLiveDjBpm` pasan a core | pruebas existentes de yt, descubre y master | bajo | – |
-| 6 | **Fiesta** sale de `vibe_hub` a `features/fiesta` | `fiesta_filter_freeze_test` + nueva: misma lista que suena en modo Fiesta | medio | – |
+| 6 | **Modo Fiesta** sale de `vibe_hub` a `features/dj/modes/fiesta` (+ `core/stations` con el catálogo) | `fiesta_filter_freeze_test` + nueva: misma lista que suena en modo Fiesta | medio | – |
 | 7 | **DESCUBRE** sale a `features/descubre`, más `QueueService.offer` en lugar de `automixQueueProvider` directo | aceptar, eliminar, lista negra, dedup y "Nueva" primero (de 3.2.46) | medio | sí: deja de escribir directo en la cola de Mix con Letra |
-| 8 | **Carpetas** sale a `features/carpetas` | escuchar por carpetas (se detiene con aviso), sets de 8 | medio | – |
-| 9 | **Estaciones + Radio** a sus features; `DjModeController` como dueño único del modo | `radio_queue_freeze_test` + transiciones de modo (Automix → Radio → Fiesta) iguales | alto | **sí**: modo con un solo dueño; separar Radio de DESCUBRE (decidir si Radio sigue encendiendo DESCUBRE) |
+| 8 | **Modo Automix de Dj** (estación en Shuffle + carpetas) a `features/dj/modes/automix` | escuchar por carpetas (se detiene con aviso), sets de 8, Shuffle de estación igual | medio | – |
+| 9 | **Modo Radio** a `features/dj/modes/radio` + `core/discovery` (Radio deja de importar DESCUBRE) | `radio_queue_freeze_test` + relleno y origen Nueva/Biblioteca iguales | alto | **sí**: decidir si Radio sigue encendiendo DESCUBRE |
+| 9b | **Separar los modos:** `dj/shared` (cabecera, Now Playing, barra de modos, selector de estación) + `DjModeController` como dueño único del modo; la guardia de dependencias prohíbe que un modo importe otro | transiciones Automix → Radio → Fiesta → Automix iguales a hoy, sin cortar la música; cada modo con su `test/features/dj/modes/<modo>/` | alto | **sí**: modo con un solo dueño (veto) |
 | 10 | `QueueService` como único escritor de la cola de Dj | cola idéntica tras cada acción de UI (agregar, quitar, siguiente, estación, carpeta) | alto | **sí**: veto cola y `liveDjProvider` |
 | 11 | Pantalla **Mix con Letra** a `features/mix_con_letra` (sin cambiar widgets) | prueba de widget del layout móvil y de escritorio | alto | **sí**: veto Mix con Letra |
 | 12 | Motores de decks a `core/mix_engine/` (archivos movidos tal cual, solo cambian imports) + fachada `MixEngine` | `mix_engine_freeze_test` con huella sobre el contenido sin imports | alto | **sí**: veto `automixProvider`/`liveDjProvider` y sonido |
@@ -247,11 +270,11 @@ En cada paso:
 
 ## 8. Lo que requiere OK de Gabriel
 1. **Aprobar este plano** completo o por partes. Sin eso no se migra nada.
-2. **Sidebar:** la regla dice 160 px y el código tiene 196 px (desde 3.1.62). ¿Se mantiene 196, que es lo que se ve hoy y quedó congelado, o se corrige a 160?
+2. **Sidebar: RESUELTO (Gabriel, 2026-11-30).** El sidebar de escritorio queda en **196 px**, el valor actual congelado en `test/freeze/menu_sidebar_freeze_test.dart`. `metodo-control.mdc` ya dice 196.
 3. Borrar los 5 huérfanos (paso 1).
 4. Paso 3: el Explorador cambia de archivo dentro de Mix con Letra y de Dj (mismo aspecto).
 5. Paso 7: DESCUBRE deja de escribir directo en la cola de Mix con Letra y pasa por `QueueService`. ¿Las aceptadas deben seguir entrando en Mix con Letra? Hoy sí lo hacen.
-6. Paso 9: un solo dueño del modo Dj, y la decisión de si Radio sigue encendiendo DESCUBRE (hoy `setMode(radio)` llama a `setDiscovery(true)`, `dj_ui_provider.dart:259`).
+6. Paso 9: la decisión de si Radio sigue encendiendo DESCUBRE (hoy `setMode(radio)` llama a `setDiscovery(true)`, `dj_ui_provider.dart:259`). Paso 9b: un solo dueño del modo Dj (`DjModeController`) y los 3 modos separados.
 7. Paso 10: la cola de Dj con un solo escritor (veto cola y `liveDjProvider`).
 8. Paso 11: mover la pantalla Mix con Letra (veto).
 9. Paso 12: mover los motores (`automixProvider`, `liveDjProvider` y el resto del motor) sin cambiar ni una línea de lógica, con la huella del motor recalculada solo sobre los imports.
