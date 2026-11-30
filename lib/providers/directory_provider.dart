@@ -2,13 +2,13 @@ import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 
 // 🛠️ INYECCIÓN: Uso estricto de la capa HAL
 import '../core/audio_path.dart';
 import '../core/gatomix_store.dart';
 import '../core/library_guard.dart';
+import '../core/platform/platform_registry.dart';
 import '../core/hal/platform_strategy.dart';
 
 class DirectoryState {
@@ -109,7 +109,9 @@ class DirectoryNotifier extends Notifier<DirectoryState> {
 
   Future<void> loadDirectory() async {
     if (state.isProcessing) return;
-    final String? selectedDirectory = await getDirectoryPath();
+    // DIF-48 paso 3: selector de carpeta del Explorador de la plataforma.
+    final String? selectedDirectory =
+        await PlatformRegistry.explorer.pickFolder();
     if (selectedDirectory != null) {
       await scanPath(selectedDirectory);
     }

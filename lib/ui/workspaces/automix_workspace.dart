@@ -10,6 +10,7 @@ import '../../core/automix_genre_session.dart'
 import '../../core/brand_paths.dart';
 import '../../core/display_bpm.dart';
 import '../../core/lab_quarantine.dart';
+import '../../core/platform/platform_registry.dart';
 import '../../core/track_name_clean.dart';
 import '../widgets/radio_track_actions.dart';
 import '../../djiphone/iphone_library.dart';
@@ -224,22 +225,8 @@ class _LibraryTreePanelState extends ConsumerState<LibraryTreePanel> {
   }
 
   void _initializeRoot() {
-    if (Platform.isIOS) {
-      _rootPath = IphoneLibrary.musicRoot;
-      _loadSubDirs();
-      return;
-    }
-    if (Platform.isWindows) {
-      final userProfile = Platform.environment['USERPROFILE'];
-      _rootPath = userProfile != null ? '$userProfile\\Music' : 'C:\\Music';
-    } else if (Platform.isAndroid) {
-      _rootPath = '/storage/emulated/0/Music';
-    } else if (Platform.isMacOS || Platform.isLinux) {
-      final home = Platform.environment['HOME'];
-      _rootPath = home != null ? '$home/Music' : '/';
-    } else {
-      _rootPath = '/';
-    }
+    // DIF-48 paso 3: la raiz la da el Explorador de la plataforma.
+    _rootPath = PlatformRegistry.explorer.rootPath();
     _loadSubDirs();
   }
 

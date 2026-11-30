@@ -1,14 +1,17 @@
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 
 import '../../core/audio_path.dart';
 import '../../core/lan_sync_plan.dart';
+import '../../core/platform/explorer_io.dart' show explorerShowsFile;
 import '../../core/platform/platform_registry.dart';
 import '../../core/track_name_clean.dart';
 import '../../providers/theme_provider.dart';
 import '../widgets/hover_marquee_text.dart';
+
+export '../../core/platform/explorer_adapter.dart'
+    show MusicPickerDeepScan, MusicPickerListing;
 
 const Color _bg = Color(0xFF121212);
 const Color _card = Color(0xFF1E1E1E);
@@ -29,21 +32,12 @@ const TextStyle _countStyle = TextStyle(color: _muted, fontSize: 12);
 /// plataforma (raiz Music unica); se conserva el nombre para quien la importa.
 String gatomixMusicRoot() => PlatformRegistry.paths.musicRoot();
 
-bool musicPickerShowsFile(String path) {
-  final String lower = path.toLowerCase();
-  final bool audio =
-      lower.endsWith('.mp3') ||
-      lower.endsWith('.m4a') ||
-      lower.endsWith('.wav') ||
-      lower.endsWith('.webm');
-  if (!audio) return false;
-  return !isKaraokeAudioPath(path);
-}
+/// DIF-48 paso 3: el disco lo lee el Explorador de la plataforma
+/// (`core/platform/explorer_*.dart`). Estas funciones conservan su nombre
+/// para las pantallas y providers que las usan.
+bool musicPickerShowsFile(String path) => explorerShowsFile(path);
 
-bool musicPickerHasLrc(String path) {
-  final String lrc = path.replaceFirst(RegExp(r'\.[^.]+$'), '.lrc');
-  return File(lrc).existsSync();
-}
+bool musicPickerHasLrc(String path) => PlatformRegistry.explorer.hasLrc(path);
 
 String musicPickerTitle(String path) => formatTrackTitle(path);
 
@@ -67,29 +61,8 @@ List<String> queueWithPlayNext(
   return next;
 }
 
-List<File> musicPickerSongsUnder(Directory dir, {int depth = 0}) {
-  if (depth > 8) return <File>[];
-  final List<File> out = <File>[];
-  List<FileSystemEntity> entities;
-  try {
-    entities = dir.listSync(followLinks: false);
-  } catch (_) {
-    return out;
-  }
-  for (final FileSystemEntity entity in entities) {
-    if (entity is Directory) {
-      final String name = entity.path.split(Platform.pathSeparator).last;
-      if (name.startsWith('.') || name.startsWith(r'$')) continue;
-      out.addAll(musicPickerSongsUnder(entity, depth: depth + 1));
-    } else if (entity is File && musicPickerShowsFile(entity.path)) {
-      out.add(entity);
-    }
-  }
-  out.sort(
-    (File a, File b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()),
-  );
-  return out;
-}
+List<File> musicPickerSongsUnder(Directory dir, {int depth = 0}) =>
+    PlatformRegistry.explorer.songsUnder(dir, depth: depth);
 
 /// Filtra canciones (lista recursiva) por texto en la ruta relativa a [base].
 List<File> musicPickerFilterSongs(List<File> all, String base, String query) {
@@ -103,202 +76,28 @@ List<File> musicPickerFilterSongs(List<File> all, String base, String query) {
 }
 
 /// Lista recursiva fuera del hilo de UI.
-Future<List<File>> musicPickerSongsUnderAsync(String dirPath) async {
-  final List<String> paths = await Isolate.run(
-    () => musicPickerSongsUnder(
-      Directory(dirPath),
-    ).map((File f) => f.path).toList(),
-  );
-  return paths.map((String p) => File(p)).toList();
-}
+Future<List<File>> musicPickerSongsUnderAsync(String dirPath) =>
+    PlatformRegistry.explorer.songsUnderAsync(dirPath);
 
 String _pickerName(String path) => path.split(Platform.pathSeparator).last;
-
-bool _pickerHidden(String path) {
-  final String name = _pickerName(path);
-  return name.startsWith('.') || name.startsWith(r'$');
-}
 
 int _pickerCompare(String a, String b) =>
     a.toLowerCase().compareTo(b.toLowerCase());
 
-/// 3.1.24: carpeta leida fuera del hilo de UI (subcarpetas, canciones
-/// directas, portada y .lrc de cada cancion).
-class MusicPickerListing {
-  final bool readable;
-  final List<String> folders;
-  final List<String> songs;
-  final Map<String, String?> covers;
-  final Set<String> lrc;
-
-  const MusicPickerListing({
-    required this.readable,
-    required this.folders,
-    required this.songs,
-    required this.covers,
-    required this.lrc,
-  });
-}
-
-/// 3.1.24: canciones recursivas de una carpeta y de cada subcarpeta.
-class MusicPickerDeepScan {
-  final List<String> all;
-  final Map<String, List<String>> byFolder;
-  final Map<String, String?> covers;
-  final Set<String> lrc;
-
-  const MusicPickerDeepScan({
-    required this.all,
-    required this.byFolder,
-    required this.covers,
-    required this.lrc,
-  });
-}
-
-/// Portada y .lrc a partir del listado ya leido: 0 llamadas extra a disco.
-/// Windows y macOS no distinguen mayusculas, igual que el `existsSync` de
-/// antes.
-void _pickerSidecars(
-  List<FileSystemEntity> entities,
-  Map<String, String?> covers,
-  Set<String> lrc,
-) {
-  final bool fold = Platform.isWindows || Platform.isMacOS;
-  final Map<String, String> files = <String, String>{};
-  for (final FileSystemEntity entity in entities) {
-    if (entity is File) {
-      files[fold ? entity.path.toLowerCase() : entity.path] = entity.path;
-    }
-  }
-  String? find(String path) => files[fold ? path.toLowerCase() : path];
-  for (final FileSystemEntity entity in entities) {
-    if (entity is! File || !musicPickerShowsFile(entity.path)) continue;
-    final String stem = entity.path.replaceFirst(RegExp(r'\.[^.]+$'), '');
-    String? cover;
-    for (final String ext in <String>['.jpg', '.jpeg', '.png', '.webp']) {
-      cover = find('$stem$ext');
-      if (cover != null) break;
-    }
-    covers[entity.path] = cover;
-    if (find('$stem.lrc') != null) lrc.add(entity.path);
-  }
-}
-
-MusicPickerListing musicPickerReadFolder(String dirPath) {
-  final Directory dir = Directory(dirPath);
-  if (!dir.existsSync()) {
-    return const MusicPickerListing(
-      readable: false,
-      folders: <String>[],
-      songs: <String>[],
-      covers: <String, String?>{},
-      lrc: <String>{},
-    );
-  }
-  List<FileSystemEntity> entities;
-  try {
-    entities = dir.listSync(followLinks: false);
-  } catch (_) {
-    entities = <FileSystemEntity>[];
-  }
-  entities.sort(
-    (FileSystemEntity a, FileSystemEntity b) => _pickerCompare(a.path, b.path),
-  );
-  final List<String> folders = <String>[];
-  final List<String> songs = <String>[];
-  for (final FileSystemEntity entity in entities) {
-    if (_pickerHidden(entity.path)) continue;
-    if (entity is Directory) {
-      folders.add(entity.path);
-    } else if (entity is File && musicPickerShowsFile(entity.path)) {
-      songs.add(entity.path);
-    }
-  }
-  final Map<String, String?> covers = <String, String?>{};
-  final Set<String> lrc = <String>{};
-  _pickerSidecars(entities, covers, lrc);
-  return MusicPickerListing(
-    readable: true,
-    folders: folders,
-    songs: songs,
-    covers: covers,
-    lrc: lrc,
-  );
-}
-
-void _pickerWalk(
-  Directory dir,
-  int depth,
-  List<String> out,
-  Map<String, String?> covers,
-  Set<String> lrc,
-) {
-  if (depth > 8) return;
-  List<FileSystemEntity> entities;
-  try {
-    entities = dir.listSync(followLinks: false);
-  } catch (_) {
-    return;
-  }
-  _pickerSidecars(entities, covers, lrc);
-  for (final FileSystemEntity entity in entities) {
-    if (entity is Directory) {
-      if (_pickerHidden(entity.path)) continue;
-      _pickerWalk(entity, depth + 1, out, covers, lrc);
-    } else if (entity is File && musicPickerShowsFile(entity.path)) {
-      out.add(entity.path);
-    }
-  }
-}
+MusicPickerListing musicPickerReadFolder(String dirPath) =>
+    PlatformRegistry.explorer.readFolder(dirPath);
 
 /// Mismo recorrido que [musicPickerSongsUnder] (8 niveles por subcarpeta).
-MusicPickerDeepScan musicPickerDeepScan(String dirPath) {
-  final Map<String, String?> covers = <String, String?>{};
-  final Set<String> lrc = <String>{};
-  final Map<String, List<String>> byFolder = <String, List<String>>{};
-  final List<String> all = <String>[];
-  List<FileSystemEntity> entities;
-  try {
-    entities = Directory(dirPath).listSync(followLinks: false);
-  } catch (_) {
-    entities = <FileSystemEntity>[];
-  }
-  _pickerSidecars(entities, covers, lrc);
-  for (final FileSystemEntity entity in entities) {
-    if (entity is Directory) {
-      if (_pickerHidden(entity.path)) continue;
-      final List<String> songs = <String>[];
-      _pickerWalk(entity, 0, songs, covers, lrc);
-      songs.sort(_pickerCompare);
-      byFolder[entity.path] = songs;
-      all.addAll(songs);
-    } else if (entity is File && musicPickerShowsFile(entity.path)) {
-      all.add(entity.path);
-    }
-  }
-  all.sort(_pickerCompare);
-  return MusicPickerDeepScan(
-    all: all,
-    byFolder: byFolder,
-    covers: covers,
-    lrc: lrc,
-  );
-}
+MusicPickerDeepScan musicPickerDeepScan(String dirPath) =>
+    PlatformRegistry.explorer.deepScan(dirPath);
 
 Future<MusicPickerListing> musicPickerReadFolderAsync(String dirPath) =>
-    Isolate.run(() => musicPickerReadFolder(dirPath));
+    PlatformRegistry.explorer.readFolderAsync(dirPath);
 
 Future<MusicPickerDeepScan> musicPickerDeepScanAsync(String dirPath) =>
-    Isolate.run(() => musicPickerDeepScan(dirPath));
+    PlatformRegistry.explorer.deepScanAsync(dirPath);
 
-File? musicPickerCover(File audio) {
-  final String stem = audio.path.replaceFirst(RegExp(r'\.[^.]+$'), '');
-  for (final String ext in <String>['.jpg', '.jpeg', '.png', '.webp']) {
-    final File image = File('$stem$ext');
-    if (image.existsSync()) return image;
-  }
-  return null;
-}
+File? musicPickerCover(File audio) => PlatformRegistry.explorer.coverOf(audio);
 
 /// 3.1.38: carpetas tecnicas del selector (fuera del total de "Musica").
 /// Mismo conjunto que DESTINO de LAN Sync: Descargas, DjPlaylists y LAB.

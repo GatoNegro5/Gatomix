@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 // 🛠️ INYECCIÓN: El puente de memoria FFI (Rust <> Dart)
@@ -22,6 +21,7 @@ import 'providers/pipeline_provider.dart';
 import 'core/audio/dj_audio_handler.dart';
 import 'core/brand_paths.dart' show migrateBrandCache;
 import 'core/hal/platform_strategy.dart';
+import 'core/platform/platform_registry.dart';
 
 // 🛠️ FIX: Rutas actualizadas a la nueva Clean Architecture
 import 'ui/widgets/app_version_label.dart';
@@ -96,14 +96,11 @@ Future<void> main([List<String> args = const []]) async {
     await initGlobalAudioService();
 
     // 🛠️ FASE 3: Perforación de Scoped Storage en Runtime (Android 11+)
-    if (Platform.isAndroid) {
-      if (await Permission.manageExternalStorage.isDenied) {
-        await Permission.manageExternalStorage.request();
-      }
-      if (await Permission.storage.isDenied) {
-        await Permission.storage.request();
-      }
-    }
+    // DIF-48 paso 3: los pedidos viven en el Explorador de cada plataforma
+    // (hoy solo Android pide aquí; mismos pedidos y orden).
+    await PlatformRegistry.explorer.requestAccessEarly(
+      PlatformRegistry.storagePermissions,
+    );
 
     // 🛠️ VETO TÉCNICO APLICADO: Escudo protector de Plataforma.
     // SystemChrome no existe en Desktop y destruye el Isolate si se invoca.
@@ -316,18 +313,13 @@ class _BootloaderScreenState extends State<BootloaderScreen> {
   }
 
   Future<void> _requestPermissionsAndBoot() async {
-    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
+    // DIF-48 paso 3: Android, iOS y macOS verifican permisos en su
+    // Explorador (mismos pedidos y orden que antes).
+    final ExplorerAdapter explorer = PlatformRegistry.explorer;
+    if (explorer.checksAccessAtBoot) {
       setState(() => _statusText = "Verificando llaves de I/O nativo...");
 
-      if (Platform.isAndroid) {
-        final status = await Permission.manageExternalStorage.status;
-        if (!status.isGranted) {
-          await Permission.manageExternalStorage.request();
-        }
-        await Permission.storage.request();
-      } else {
-        await Permission.storage.request();
-      }
+      await explorer.requestAccessAtBoot(PlatformRegistry.storagePermissions);
     }
 
     setState(() => _statusText = "Cargando espacio de trabajo...");

@@ -2,13 +2,22 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'android/explorer_android.dart';
 import 'android/paths_android.dart';
+import 'explorer_adapter.dart';
+import 'explorer_io.dart';
+import 'ios/explorer_ios.dart';
 import 'ios/paths_ios.dart';
+import 'macos/explorer_macos.dart';
 import 'macos/paths_macos.dart';
 import 'paths_adapter.dart';
+import 'storage_permissions.dart';
+import 'windows/explorer_windows.dart';
 import 'windows/paths_windows.dart';
 
+export 'explorer_adapter.dart';
 export 'paths_adapter.dart';
+export 'storage_permissions.dart';
 
 /// Sistema operativo para el que la app elige adaptadores.
 enum TargetOs { android, ios, windows, macos, linux, other }
@@ -24,6 +33,7 @@ class PlatformRegistry {
 
   static TargetOs? _forcedOs;
   static Map<String, String>? _forcedEnv;
+  static StoragePermissions? _forcedPermissions;
 
   /// Plataforma actual (la forzada en pruebas, si hay).
   static TargetOs get os => _forcedOs ?? _detect();
@@ -61,11 +71,40 @@ class PlatformRegistry {
     }
   }
 
-  /// Solo pruebas: fuerza la plataforma y, si se da, el entorno.
+  /// DIF-48 paso 3: Explorador de la plataforma actual.
+  static ExplorerAdapter get explorer {
+    final PathsAdapter p = paths;
+    switch (os) {
+      case TargetOs.android:
+        return ExplorerAndroid(p);
+      case TargetOs.ios:
+        return ExplorerIos(p);
+      case TargetOs.windows:
+        return ExplorerWindows(p);
+      case TargetOs.macos:
+        return ExplorerMacos(p);
+      case TargetOs.linux:
+        return IoExplorer(p);
+      case TargetOs.other:
+        return IoExplorer(p, fixedRoot: '/');
+    }
+  }
+
+  /// Permisos de almacenamiento (`permission_handler`; un falso en pruebas).
+  static StoragePermissions get storagePermissions =>
+      _forcedPermissions ?? const HandlerStoragePermissions();
+
+  /// Solo pruebas: fuerza la plataforma y, si se dan, el entorno y los
+  /// permisos.
   @visibleForTesting
-  static void debugForce(TargetOs os, {Map<String, String>? environment}) {
+  static void debugForce(
+    TargetOs os, {
+    Map<String, String>? environment,
+    StoragePermissions? storagePermissions,
+  }) {
     _forcedOs = os;
     _forcedEnv = environment;
+    _forcedPermissions = storagePermissions;
   }
 
   /// Solo pruebas: vuelve a la plataforma y el entorno reales.
@@ -73,5 +112,6 @@ class PlatformRegistry {
   static void debugReset() {
     _forcedOs = null;
     _forcedEnv = null;
+    _forcedPermissions = null;
   }
 }
