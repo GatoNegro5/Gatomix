@@ -153,6 +153,10 @@ const double _barH = 54;
 const double _navH = 44;
 const double _titleH = 34;
 
+/// Lo minimo de la cola en vertical: fila de botones, titulo, barra y 4
+/// filas.
+const double _queueMin = _navH + _titleH + _barH + 4 * _rowH + 8;
+
 /// DIF-52: pantalla Dj de Automix y Fiesta en el telefono, con el mismo
 /// diseno que la Radio nueva (DIF-49). Horizontal: reproductor a la
 /// izquierda y la cola completa con sus botones a la derecha. Vertical: la
@@ -748,14 +752,43 @@ class DjPhoneScreen extends StatelessWidget {
         Expanded(
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints c) {
-              // Titulo + controles y lo minimo de la cola (fila de botones,
-              // titulo, barra y 4 filas): la portada toma el resto.
+              // Estimacion solo para elegir la portada grande o la miniatura;
+              // con la grande, el alto real del reproductor lo mide
+              // [_DjPortraitLayout] (DIF-52: la cola conserva 4 filas).
               const double infoH = 226;
-              const double queueMin = _navH + _titleH + _barH + 4 * _rowH + 8;
-              final double side = (c.maxHeight - infoH - queueMin - 26).clamp(
+              final double side = (c.maxHeight - infoH - _queueMin - 26).clamp(
                 0.0,
                 math.min(c.maxWidth - 40, 320.0),
               );
+              if (side >= 96) {
+                return CustomMultiChildLayout(
+                  delegate: _DjPortraitLayout(
+                    maxSide: math.min(c.maxWidth - 40, 320.0),
+                  ),
+                  children: <Widget>[
+                    LayoutId(
+                      id: _PortraitSlot.cover,
+                      child: SizedBox(
+                        key: _k('cover'),
+                        child: slots.lyrics == null
+                            ? slots.cover
+                            : Align(
+                                alignment: Alignment.topCenter,
+                                child: slots.lyrics,
+                              ),
+                      ),
+                    ),
+                    LayoutId(
+                      id: _PortraitSlot.info,
+                      child: _info(compact: false),
+                    ),
+                    LayoutId(
+                      id: _PortraitSlot.queue,
+                      child: _queuePanel(wide: false),
+                    ),
+                  ],
+                );
+              }
               return Column(
                 children: <Widget>[
                   Padding(
@@ -763,26 +796,20 @@ class DjPhoneScreen extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        if (side >= 96) ...<Widget>[
-                          Center(child: _coverBox(side)),
-                          const SizedBox(height: 12),
-                          _info(compact: false),
-                        ] else ...<Widget>[
-                          // Sin lugar para la portada grande: miniatura
-                          // junto al titulo y la letra (si esta) encima.
-                          if (slots.lyrics != null) ...<Widget>[
-                            SizedBox(
-                              key: _k('lyrics'),
-                              height: 92,
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: slots.lyrics,
-                              ),
+                        // Sin lugar para la portada grande: miniatura
+                        // junto al titulo y la letra (si esta) encima.
+                        if (slots.lyrics != null) ...<Widget>[
+                          SizedBox(
+                            key: _k('lyrics'),
+                            height: 92,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: slots.lyrics,
                             ),
-                            const SizedBox(height: 6),
-                          ],
-                          _infoSmall(),
+                          ),
+                          const SizedBox(height: 6),
                         ],
+                        _infoSmall(),
                       ],
                     ),
                   ),
@@ -796,6 +823,50 @@ class DjPhoneScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+enum _PortraitSlot { cover, info, queue }
+
+/// DIF-52: telefono vertical con portada grande. Mide el bloque real del
+/// reproductor (titulo de 1 o 2 lineas, BPM, progreso, controles) y le da
+/// a la portada solo lo que sobra despues de dejar la cola con 4 filas.
+class _DjPortraitLayout extends MultiChildLayoutDelegate {
+  _DjPortraitLayout({required this.maxSide});
+
+  final double maxSide;
+
+  static const double _pad = 20;
+  static const double _top = 4;
+  static const double _coverGap = 12;
+  static const double _queueGap = 10;
+
+  @override
+  void performLayout(Size size) {
+    final double w = math.max(0.0, size.width - 2 * _pad);
+    final Size info = layoutChild(
+      _PortraitSlot.info,
+      BoxConstraints(minWidth: w, maxWidth: w, maxHeight: size.height),
+    );
+    double side =
+        size.height - _top - _coverGap - info.height - _queueGap - _queueMin;
+    side = side.clamp(0.0, math.min(w, maxSide));
+    if (side < 96) side = 0;
+    layoutChild(_PortraitSlot.cover, BoxConstraints.tight(Size(side, side)));
+    double y = _top;
+    positionChild(_PortraitSlot.cover, Offset((size.width - side) / 2, y));
+    if (side > 0) y += side + _coverGap;
+    positionChild(_PortraitSlot.info, Offset(_pad, y));
+    y += info.height + _queueGap;
+    final double qh = math.max(0.0, size.height - y);
+    layoutChild(
+      _PortraitSlot.queue,
+      BoxConstraints.tight(Size(size.width, qh)),
+    );
+    positionChild(_PortraitSlot.queue, Offset(0, y));
+  }
+
+  @override
+  bool shouldRelayout(_DjPortraitLayout old) => old.maxSide != maxSide;
 }
 
 /// "Cola (N)" con la lupa del buscador de siempre (liveDjQueueSearch).
