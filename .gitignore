@@ -78,3 +78,6 @@ node_verify.txt
 npmroot.txt
 unzip_result.txt
 winget_out.txt
+
+# Python local
+__pycache__/

@@ -27,7 +27,7 @@ void main() {
       );
       expect(out, isNotNull);
       expect(firstVerseMs(out!), 15000);
-      expect(lastVerseMs(out!), 164000);
+      expect(lastVerseMs(out), 164000);
     });
     test('letra que empieza tarde pero cabe se adelanta', () {
       final String lrc = _lrc(<int>[100, 180, 250]);

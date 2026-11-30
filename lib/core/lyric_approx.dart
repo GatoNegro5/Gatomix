@@ -125,7 +125,7 @@ String approxLrcPath(String audioPath) {
   final String owner = approxOwnerAudio(audioPath);
   final int dot = owner.lastIndexOf('.');
   final int sep = owner.lastIndexOf(RegExp(r'[\\/]'));
-  return (dot > sep ? owner.substring(0, dot) : owner) + '.lrc';
+  return '${dot > sep ? owner.substring(0, dot) : owner}.lrc';
 }
 
 /// Texto confirmado: sin la línea de marca, el resto intacto.

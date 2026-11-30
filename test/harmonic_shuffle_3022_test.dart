@@ -38,7 +38,7 @@ void main() {
       ];
       await preloadQueueBpm(queue);
       expect(File('${dir.path}${sep}_dj_metadata.json').existsSync(), isFalse);
-      final String alias = '${dir.path}${sep}otra${sep}..${sep}Tema 0.mp3';
+      final String alias = '${dir.path}${sep}otra$sep..${sep}Tema 0.mp3';
       expect(TrackTags.peek(alias)?.bpm, 90);
       expect(TrackTags.peek(queue[10])?.bpm, 100);
 
@@ -189,7 +189,7 @@ void main() {
     File('${dir.path}${s}tema.mp3').writeAsStringSync('audio');
     File('${dir.path}${s}tema.lrc').writeAsStringSync('[00:01.00]hola');
     File('${dir.path}${s}tema_K.mp3').writeAsStringSync('karaoke');
-    File('${dir.path}${s}.dj_master_checkpoint.json').writeAsStringSync(
+    File('${dir.path}$s.dj_master_checkpoint.json').writeAsStringSync(
       jsonEncode(<String, dynamic>{
         'schema': 2,
         'status': 'in_progress',
@@ -197,7 +197,7 @@ void main() {
         'failed': <String>[],
       }),
     );
-    File('${dir.path}${s}.gatomix_master_index.json').writeAsStringSync(
+    File('${dir.path}$s.gatomix_master_index.json').writeAsStringSync(
       jsonEncode(<String, dynamic>{
         'schema': 1,
         'entries': <String, dynamic>{
@@ -205,7 +205,7 @@ void main() {
         },
       }),
     );
-    File('${dir.path}${s}.gatomix_lyric_fail.json').writeAsStringSync(
+    File('${dir.path}$s.gatomix_lyric_fail.json').writeAsStringSync(
       jsonEncode(<String, dynamic>{'tema.mp3': 'FAIL:lyric'}),
     );
     File('${dir.path}${s}_dj_metadata.json').writeAsStringSync(
@@ -219,13 +219,13 @@ void main() {
     File('${dir.path}${s}shuffle_banks.json').writeAsStringSync(
       jsonEncode(<String, dynamic>{'spin': 3, 'lists': <String, dynamic>{}}),
     );
-    File('${dir.path}${s}.pass1.log')
+    File('${dir.path}$s.pass1.log')
         .writeAsStringSync('linea vieja de pass1\n');
-    File('${dir.path}${s}.gatomix_master_headless.log')
+    File('${dir.path}$s.gatomix_master_headless.log')
         .writeAsStringSync('headless\n');
 
     expect(GatomixStore.migrate(dir.path), isTrue);
-    final File store = File('${dir.path}${s}.gatomix.json');
+    final File store = File('${dir.path}$s.gatomix.json');
     expect(store.existsSync(), isTrue);
     final Map<String, dynamic> doc =
         jsonDecode(store.readAsStringSync()) as Map<String, dynamic>;
@@ -257,7 +257,7 @@ void main() {
       contains('hola'),
     );
     expect(File('${dir.path}${s}tema_K.mp3').readAsStringSync(), 'karaoke');
-    final String log = File('${dir.path}${s}.gatomix.log').readAsStringSync();
+    final String log = File('${dir.path}$s.gatomix.log').readAsStringSync();
     expect(log, contains('linea vieja de pass1'));
     expect(log, contains('headless'));
     expect(utf8.encode(log).length, lessThan(gatomixLogMaxBytes));
@@ -344,7 +344,7 @@ void main() {
     final String path = '${dir.path}${s}Tema 118bpm 8A.mp3';
     File(path).writeAsBytesSync(<int>[1, 2, 3]);
     saveTrackMusic(path, bpm: 118, camelot: '8A');
-    final File store = File('${dir.path}${s}.gatomix.json');
+    final File store = File('${dir.path}$s.gatomix.json');
     expect(store.existsSync(), isTrue);
     final Map<String, dynamic> doc =
         jsonDecode(store.readAsStringSync()) as Map<String, dynamic>;

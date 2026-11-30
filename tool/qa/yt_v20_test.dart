@@ -47,8 +47,9 @@ void main() {
         if (q != null) {
           used.add('q=${q.queryParameters['q']}');
           final r = await j(q);
-          if (r is List)
+          if (r is List) {
             pool.addAll(r.map((e) => Map<String, dynamic>.from(e)));
+          }
           return;
         }
         used.add('get+search ${id.artist}|${id.title}');

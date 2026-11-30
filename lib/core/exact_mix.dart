@@ -17,7 +17,7 @@ class FittedFade {
   });
 
   String get note => shortened
-      ? 'FUNDIADO mixOut=$mixOutMs wanted=${wantedFadeMs} fade=$fadeMs'
+      ? 'FUNDIADO mixOut=$mixOutMs wanted=$wantedFadeMs fade=$fadeMs'
       : '';
 }
 

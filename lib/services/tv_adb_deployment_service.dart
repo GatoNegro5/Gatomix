@@ -102,7 +102,7 @@ class TvAdbDeploymentService {
     return _installPlatformTools(own);
   }
 
-  /// Carpeta de datos propia de DJ Studio para herramientas descargadas.
+  /// Carpeta de datos propia de GatoMix para herramientas descargadas.
   String _appDataDir() {
     final base = Platform.isWindows
         ? (Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path)

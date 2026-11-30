@@ -113,7 +113,7 @@ void main() {
   test('LiveDj_Radio.json hereda .gatomix_radio.json y sigue en la posición', () {
     final Directory root = Directory.systemTemp.createTempSync('gmx_rd_');
     final String s = sep;
-    File('${root.path}${s}.gatomix_radio.json').writeAsStringSync(
+    File('${root.path}$s.gatomix_radio.json').writeAsStringSync(
       jsonEncode(<String, dynamic>{
         'schema': 1,
         'history': <String>['/old/a.mp3'],
@@ -141,7 +141,7 @@ void main() {
     ]);
     expect(mem.waveUp, isFalse);
     expect(mem.inWave, 3);
-    expect(File('${root.path}${s}.gatomix_radio.json').existsSync(), isFalse);
+    expect(File('${root.path}$s.gatomix_radio.json').existsSync(), isFalse);
     expect(File('${root.path}${s}LiveDj_Radio.json').existsSync(), isTrue);
     final RadioMemory again = GatomixRadio.load(root.path);
     expect(again.planOf('rock')!.position, 2);
@@ -155,7 +155,7 @@ void main() {
     final String automix = '${dir.path}${s}automix.json';
     final String livedj = '${dir.path}${s}liveDj.json';
     final String radio = '${dir.path}${s}LiveDj_Radio.json';
-    final String tags = '${dir.path}${s}.gatomix.json';
+    final String tags = '${dir.path}$s.gatomix.json';
     File(automix).writeAsStringSync(
       jsonEncode(<String, dynamic>{
         'schema': 1,

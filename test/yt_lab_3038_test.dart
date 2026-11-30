@@ -134,7 +134,7 @@ void main() {
     touch('${lab.path}${sep}tema.gmx_words.json', '{}');
     touch('${lab.path}${sep}tema_K.lrc', 'kl');
     touch('${lab.path}${sep}tema_K.mp3', 'k');
-    File('${lab.path}${sep}$labRegistryName').writeAsStringSync(
+    File('${lab.path}$sep$labRegistryName').writeAsStringSync(
       jsonEncode(<String, dynamic>{
         'tema.mp3': '${home.path}${sep}tema.mp3',
         'otra.mp3': 'queda',
@@ -157,7 +157,7 @@ void main() {
     expect(File('${lab.path}${sep}tema.gmx_words.json').existsSync(), isFalse);
 
     final Map<String, dynamic> reg = jsonDecode(
-      File('${lab.path}${sep}$labRegistryName').readAsStringSync(),
+      File('${lab.path}$sep$labRegistryName').readAsStringSync(),
     ) as Map<String, dynamic>;
     expect(reg.containsKey('tema.mp3'), isFalse);
     expect(reg['otra.mp3'], 'queda');
