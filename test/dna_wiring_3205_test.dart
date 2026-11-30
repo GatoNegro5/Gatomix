@@ -3,13 +3,13 @@
 // isolate del Shuffle/Radio. Sin Rust ni red.
 import 'dart:io';
 
-import 'package:difogo/core/bpm_backfill_worker.dart';
-import 'package:difogo/core/gatomix_radio.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/livedj_order.dart';
-import 'package:difogo/providers/automix_provider.dart';
-import 'package:difogo/providers/livedj_provider.dart';
+import 'package:gatomix/core/bpm_backfill_worker.dart';
+import 'package:gatomix/core/gatomix_radio.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/livedj_order.dart';
+import 'package:gatomix/providers/automix_provider.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _src(String p) => File(p).readAsStringSync();

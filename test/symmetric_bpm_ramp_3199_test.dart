@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/audio/tempo_drift.dart';
-import 'package:difogo/core/post_mix_tempo_recovery.dart';
+import 'package:gatomix/core/audio/tempo_drift.dart';
+import 'package:gatomix/core/post_mix_tempo_recovery.dart';
 
 // 3.1.99: rampa simetrica al punto medio a 0.5 BPM/s (2 BPM cada 4 s).
 // Dart puro, reloj falso: sin decks reales.

@@ -6,9 +6,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:difogo/core/fiesta_dance.dart';
-import 'package:difogo/src/rust/api/core_dsp.dart' show decodeMonoPcm;
-import 'package:difogo/src/rust/frb_generated.dart';
+import 'package:gatomix/core/fiesta_dance.dart';
+import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm;
+import 'package:gatomix/src/rust/frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 

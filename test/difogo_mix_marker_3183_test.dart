@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/ui/workspaces/livedj_mix_marker.dart';
-import 'package:difogo/ui/workspaces/livedj_spotify_panel.dart';
+import 'package:gatomix/ui/workspaces/livedj_mix_marker.dart';
+import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart';
 
 // 3.1.83: la linea roja del punto de mezcla (customMixOutMs) sale en toda
 // barra de progreso de AutomixDj con un solo widget compartido, y

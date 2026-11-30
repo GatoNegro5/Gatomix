@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/folder_cards.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/providers/dj_ui_provider.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/theme_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
-import 'package:difogo/ui/workspaces/livedj_layout.dart';
-import 'package:difogo/ui/workspaces/livedj_workspace.dart';
+import 'package:gatomix/core/folder_cards.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/theme_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/ui/workspaces/livedj_layout.dart';
+import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
 
 final String _sep = Platform.pathSeparator;
 

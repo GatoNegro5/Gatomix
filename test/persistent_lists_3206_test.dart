@@ -3,11 +3,11 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/automix_genre_session.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/persistent_lists.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
+import 'package:gatomix/core/automix_genre_session.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/persistent_lists.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 
 // 3.2.6: motor de listas persistentes completas (genre: y folder:).
 // Todo en %TEMP%; nunca la biblioteca real ni Music/DjPlaylists real.

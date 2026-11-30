@@ -25,7 +25,9 @@ void main() {
     expect(iss.contains(r"{localappdata}\Programs\DiFogo"), isTrue);
     expect(iss.contains('ForceGatoMixDir'), isTrue);
     expect(iss.contains('DirIsOurOrphan'), isTrue);
-    expect(iss.contains('difogo.exe'), isTrue);
+    expect(iss.contains('gatomix.exe'), isTrue);
+    // 3.2.49: el difogo.exe viejo se borra al actualizar.
+    expect(iss.contains(r'Type: files; Name: "{app}\difogo.exe"'), isTrue);
     expect(iss.contains('OutputBaseFilename=GatoMix-Installer'), isTrue);
     expect(iss.contains('[InstallDelete]'), isTrue);
     expect(iss.contains(r'Type: files; Name: "{group}\GatoMix.lnk"'), isTrue);
@@ -39,12 +41,12 @@ void main() {
       isTrue,
     );
     expect(
-      iss.contains(r'Name: "{group}\GatoMix"; Filename: "{app}\difogo.exe"'),
+      iss.contains(r'Name: "{group}\GatoMix"; Filename: "{app}\gatomix.exe"'),
       isTrue,
     );
     expect(
       iss.contains(
-        r'Name: "{autodesktop}\GatoMix"; Filename: "{app}\difogo.exe"',
+        r'Name: "{autodesktop}\GatoMix"; Filename: "{app}\gatomix.exe"',
       ),
       isTrue,
     );
@@ -67,9 +69,10 @@ void main() {
     expect(r'name: GatoMix ${{ github.ref_name }}'.allMatches(yml).length, 3);
     expect(r'name: DiFogo ${{ github.ref_name }}'.allMatches(yml).length, 0);
     expect(yml.contains('gatomix-tv.apk'), isTrue);
-    // 3.1.77: keystore temporal difogo-release.jks; el apk de TV no cambia.
-    expect(yml.contains('difogo-release.jks'), isTrue);
-    expect(yml.contains('gatomix-release.jks'), isFalse);
+    // 3.2.49: keystore temporal gatomix-release.jks; el apk de TV no cambia.
+    expect(yml.contains('gatomix-release.jks'), isTrue);
+    expect(yml.contains('difogo-release.jks'), isFalse);
+    expect(yml.contains(r'Release\gatomix.exe'), isTrue);
     expect(yml.contains('shared-key: "gatomix'), isFalse);
     expect(yml.contains('working-directory: gatomix_tv'), isTrue);
     expect(yml.contains('ISCC.exe'), isTrue);

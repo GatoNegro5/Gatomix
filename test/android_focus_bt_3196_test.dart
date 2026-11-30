@@ -4,7 +4,7 @@
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
-import 'package:difogo/services/audio_interruption.dart';
+import 'package:gatomix/services/audio_interruption.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeEngines implements FocusEngines {

@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/track_energy.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/track_energy.dart';
 
 void main() {
   test('compositeEnergyLevel pesos y extremos', () {

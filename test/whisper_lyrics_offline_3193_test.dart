@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/lyric_ai_align.dart';
-import 'package:difogo/services/karaoke_engine.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/lyric_ai_align.dart';
+import 'package:gatomix/services/karaoke_engine.dart';
 
 // 3.1.93 (Fase 2B): letra offline tras el _K. Solo %TEMP%, sin Rust, sin red:
 // transcriptor y descargador falsos.

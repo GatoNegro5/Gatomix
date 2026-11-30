@@ -59,7 +59,7 @@ void main() {
       _read('lib/main.dart').contains('assets/branding/gatomix_wordmark.png'),
       isTrue,
     );
-    expect(_read('pubspec.yaml').contains('name: difogo'), isTrue);
+    expect(_read('pubspec.yaml').contains('name: gatomix'), isTrue);
   });
 
   test('3.1.57 se conservan firewall, protocolo y URL del APK', () {
@@ -98,8 +98,8 @@ void main() {
     final String rc = _read('windows/runner/Runner.rc');
     expect(rc.contains('VALUE "ProductName", "GatoMix"'), isTrue);
     expect(rc.contains('VALUE "FileDescription", "GatoMix"'), isTrue);
-    // 3.1.76: el exe de Windows sigue siendo difogo.exe.
-    expect(rc.contains('VALUE "OriginalFilename", "difogo.exe"'), isTrue);
+    // 3.2.49: el exe de Windows pasa a gatomix.exe.
+    expect(rc.contains('VALUE "OriginalFilename", "gatomix.exe"'), isTrue);
     expect(rc.contains('VALUE "InternalName", "GatoMix"'), isTrue);
     expect(rc.contains('gatomix_player'), isFalse);
     expect(

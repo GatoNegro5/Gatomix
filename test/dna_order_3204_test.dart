@@ -3,12 +3,12 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:difogo/core/bpm_backfill_worker.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/livedj_order.dart';
-import 'package:difogo/src/rust/api/core_dsp.dart' as rust_dsp;
+import 'package:gatomix/core/bpm_backfill_worker.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/livedj_order.dart';
+import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
 import 'package:flutter_test/flutter_test.dart';
 
 List<String> _lib(int n) => <String>[

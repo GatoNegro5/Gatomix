@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/automix_genre_session.dart';
-import 'package:difogo/core/genre_track_pool.dart' show kRollingWindowSize;
+import 'package:gatomix/core/automix_genre_session.dart';
+import 'package:gatomix/core/genre_track_pool.dart' show kRollingWindowSize;
 
 // 3.1.98: sesion de Mix con Letra independiente por firma de genero.
 // Fixtures solo en %TEMP% (nunca la biblioteca).

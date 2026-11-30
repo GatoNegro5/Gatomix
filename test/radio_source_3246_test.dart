@@ -4,18 +4,18 @@
 // Live DJ falsos; todo en %TEMP% (nunca la biblioteca real).
 import 'dart:io';
 
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/mode_session.dart' show readModeDoc;
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/dj_ui_provider.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/providers/theme_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
-import 'package:difogo/services/smart_discovery_service.dart';
-import 'package:difogo/ui/vibe_hub_view.dart';
-import 'package:difogo/ui/widgets/radio_track_actions.dart';
-import 'package:difogo/ui/workspaces/livedj_workspace.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/mode_session.dart' show readModeDoc;
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/theme_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/services/smart_discovery_service.dart';
+import 'package:gatomix/ui/vibe_hub_view.dart';
+import 'package:gatomix/ui/widgets/radio_track_actions.dart';
+import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

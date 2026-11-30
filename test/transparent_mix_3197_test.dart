@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/genre_mix_fx.dart';
-import 'package:difogo/core/post_mix_tempo_recovery.dart';
-import 'package:difogo/providers/mix_formula.dart';
+import 'package:gatomix/core/genre_mix_fx.dart';
+import 'package:gatomix/core/post_mix_tempo_recovery.dart';
+import 'package:gatomix/providers/mix_formula.dart';
 
 // 3.1.97 Mezcla transparente: sin efecto "hueco/telefono" en el cruce.
 

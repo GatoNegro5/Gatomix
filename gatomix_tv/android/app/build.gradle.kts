@@ -58,7 +58,7 @@ android {
 
     signingConfigs {
         if (hasReleaseKey) {
-            create("difogoRelease") {
+            create("gatomixRelease") {
                 storeFile = file(storePath!!)
                 this.storePassword = storePassword
                 this.keyAlias = keyAlias
@@ -70,7 +70,7 @@ android {
     buildTypes {
         release {
             signingConfig = if (hasReleaseKey) {
-                signingConfigs.getByName("difogoRelease")
+                signingConfigs.getByName("gatomixRelease")
             } else {
                 signingConfigs.getByName("debug")
             }

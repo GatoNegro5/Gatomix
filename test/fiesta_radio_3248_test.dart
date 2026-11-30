@@ -1,9 +1,9 @@
 // 3.2.48 (DIF-43 + DIF-44): contraste del pulso en el puntaje bailable
 // (White Wedding ya no pasa por pulso ambiguo) y origen visible en la cola
 // de Radio (chip internet/biblioteca, contador y tooltip corto). Sin red.
-import 'package:difogo/core/fiesta_dance.dart';
-import 'package:difogo/ui/vibe_hub_view.dart';
-import 'package:difogo/ui/widgets/radio_track_actions.dart';
+import 'package:gatomix/core/fiesta_dance.dart';
+import 'package:gatomix/ui/vibe_hub_view.dart';
+import 'package:gatomix/ui/widgets/radio_track_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

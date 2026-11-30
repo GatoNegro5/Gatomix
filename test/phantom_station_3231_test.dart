@@ -6,8 +6,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 
 GenreStation _st(String key, List<String> subs) =>
     GenreStation(key, key, subs, 10);
@@ -43,8 +43,8 @@ void main() {
 
   test('origen del cambio: llamadores fuera del provider', () {
     final StackTrace st = StackTrace.fromString(
-      '#0      VibeHubNotifier.playStation (package:difogo/providers/vibe_hub_provider.dart:605:5)\n'
-      '#1      _VibeHubViewState._tapPlay (package:difogo/ui/vibe_hub_view.dart:80:31)\n'
+      '#0      VibeHubNotifier.playStation (package:gatomix/providers/vibe_hub_provider.dart:605:5)\n'
+      '#1      _VibeHubViewState._tapPlay (package:gatomix/ui/vibe_hub_view.dart:80:31)\n'
       '#2      _rootRun (dart:async/zone.dart:1399:13)\n'
       '#3      main (file:///C:/GatoMix/test/x_test.dart:10:3)\n',
     );

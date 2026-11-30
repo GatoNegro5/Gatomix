@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/audio/tempo_drift.dart';
-import 'package:difogo/providers/livedj_provider.dart'
+import 'package:gatomix/core/audio/tempo_drift.dart';
+import 'package:gatomix/providers/livedj_provider.dart'
     show liveDjLockedPrefix, liveDjTriggerIndex;
 
 // 3.2.0: la siguiente queda congelada desde que se compromete la rampa

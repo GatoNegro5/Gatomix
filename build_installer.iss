@@ -1,11 +1,11 @@
 ; LEGADO: no usar. El instalador real es windows_setup.iss
-; (3.2.35: AppId=GatoMix, DefaultDirName={autopf}\GatoMix, exe=difogo.exe).
+; (3.2.49: AppId=GatoMix, DefaultDirName={autopf}\GatoMix, exe=gatomix.exe).
 ; Este script viejo (otro AppId, rutas C:\Python) no lo usa nada; solo se
-; alinea el exe a difogo.exe para que sus accesos directos no queden rotos.
+; alinea el exe a gatomix.exe para que sus accesos directos no queden rotos.
 #define MyAppName "GatoMix"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Gabriel Calle"
-#define MyAppExeName "difogo.exe"
+#define MyAppExeName "gatomix.exe"
 #define BuildPath "C:\Python\gatomix_player\build\windows\x64\runner\Release"
 
 [Setup]

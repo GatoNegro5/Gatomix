@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/brand_paths.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/library_guard.dart';
+import 'package:gatomix/core/brand_paths.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/library_guard.dart';
 
 // 3.2.18: regreso de marca DiFogo -> GatoMix. Nombres principales GatoMix,
 // migracion inversa solo si el destino GatoMix no existe, lectura con los

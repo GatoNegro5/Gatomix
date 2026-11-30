@@ -4,8 +4,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:difogo/core/splice_detector.dart';
-import 'package:difogo/core/splice_retry.dart';
+import 'package:gatomix/core/splice_detector.dart';
+import 'package:gatomix/core/splice_retry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 List<double> _tone(double hz, double secs, int rate, [double amp = 0.5]) =>

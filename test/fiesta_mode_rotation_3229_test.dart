@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/folder_sets.dart';
-import 'package:difogo/core/persistent_lists.dart';
+import 'package:gatomix/core/folder_sets.dart';
+import 'package:gatomix/core/persistent_lists.dart';
 
 // 3.2.29 Modo Fiesta: una estacion con varios generos suena por sets de 8 de
 // un genero y rota sola; cada genero con su cursor persistente sin repetir.

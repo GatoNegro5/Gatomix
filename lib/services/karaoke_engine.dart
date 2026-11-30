@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:difogo/src/rust/api/core_dsp.dart' as rust_dsp;
-import 'package:difogo/src/rust/api/whisper_lrc.dart' as rust_whisper;
+import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
+import 'package:gatomix/src/rust/api/whisper_lrc.dart' as rust_whisper;
 
 import '../core/gatomix_store.dart' show readTrackDna, saveWhisperLang;
 import '../core/library_guard.dart';

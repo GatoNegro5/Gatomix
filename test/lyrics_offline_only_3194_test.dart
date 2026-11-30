@@ -3,8 +3,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/providers/nlp_provider.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/providers/nlp_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _CountingHttp extends HttpOverrides {

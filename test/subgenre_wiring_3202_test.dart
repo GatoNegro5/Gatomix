@@ -1,9 +1,9 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:difogo/core/gatomix_radio.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
+import 'package:gatomix/core/gatomix_radio.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 3.2.2: micro-bloques en Automix/Radio y filtro de sub-generos que mira

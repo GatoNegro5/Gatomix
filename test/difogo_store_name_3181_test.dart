@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/lan_sync_plan.dart';
-import 'package:difogo/core/library_guard.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/lan_sync_plan.dart';
+import 'package:gatomix/core/library_guard.dart';
 
 // 3.1.81 (3.2.18: nombres invertidos): el documento por carpeta (fuera de
 // la biblioteca) se escribe como .gatomix.json; el .difogo.json heredado se sigue leyendo y nunca se borra

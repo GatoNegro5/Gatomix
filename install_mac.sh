@@ -1,11 +1,11 @@
 #!/bin/bash
 # ==========================================
-# DiFogo - macOS Automated Deployer & Bypass (Dynamic Wildcard)
+# GatoMix - macOS Automated Deployer & Bypass (Dynamic Wildcard)
 # ==========================================
 
 # 3.2.21: mismo nombre que publica .github/workflows/release.yml (GatoMix-MacOS.zip con GatoMix.app en la raiz)
-GITHUB_ZIP_URL="https://github.com/GatoNegro5/DiFogo/releases/latest/download/GatoMix-MacOS.zip"
-TMP_DIR="/tmp/difogo_install"
+GITHUB_ZIP_URL="https://github.com/GatoNegro5/Gatomix/releases/latest/download/GatoMix-MacOS.zip"
+TMP_DIR="/tmp/gatomix_install"
 
 echo ">> Descargando desde GitHub..."
 mkdir -p "$TMP_DIR"

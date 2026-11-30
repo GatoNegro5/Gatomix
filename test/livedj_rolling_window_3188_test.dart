@@ -2,13 +2,13 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/discovery_dedup_controller.dart';
-import 'package:difogo/core/genre_track_pool.dart';
-import 'package:difogo/providers/automix_provider.dart';
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/services/smart_discovery_service.dart';
+import 'package:gatomix/core/discovery_dedup_controller.dart';
+import 'package:gatomix/core/genre_track_pool.dart';
+import 'package:gatomix/providers/automix_provider.dart';
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/services/smart_discovery_service.dart';
 
 // 3.1.88: ventana deslizante de 48 pistas en AutomixDj (Live DJ) con una
 // cola sintetica de 2000 pistas, y Aceptar de la bandeja con letra en 2do

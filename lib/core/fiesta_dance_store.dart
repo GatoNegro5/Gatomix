@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:difogo/src/rust/api/core_dsp.dart' show decodeMonoPcm;
+import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm;
 
 import 'audio_path.dart';
 import 'fiesta_dance.dart';

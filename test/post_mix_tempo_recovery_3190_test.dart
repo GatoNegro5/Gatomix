@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:difogo/core/post_mix_tempo_recovery.dart';
+import 'package:gatomix/core/post_mix_tempo_recovery.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 3.1.90: retorno a 1.0x tras el handoff, 4-8 s en pasos de 200 ms, sin

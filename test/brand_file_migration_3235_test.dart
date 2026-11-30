@@ -3,13 +3,13 @@
 // Arbol sintetico en %TEMP%, sin red ni escritura en ReGenial.
 import 'dart:io';
 
-import 'package:difogo/core/brand_paths.dart';
-import 'package:difogo/core/dj_trace.dart';
-import 'package:difogo/core/library_guard.dart' show kOldMirrorStoreSuffix;
-import 'package:difogo/core/splice_retry.dart';
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
+import 'package:gatomix/core/brand_paths.dart';
+import 'package:gatomix/core/dj_trace.dart';
+import 'package:gatomix/core/library_guard.dart' show kOldMirrorStoreSuffix;
+import 'package:gatomix/core/splice_retry.dart';
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -3,7 +3,7 @@
 // respaldo mientras small no este bajado.
 import 'dart:io';
 
-import 'package:difogo/services/karaoke_engine.dart';
+import 'package:gatomix/services/karaoke_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

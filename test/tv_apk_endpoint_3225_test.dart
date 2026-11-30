@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/services/tv_apk_cache.dart';
-import 'package:difogo/services/tv_sync_server.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/services/tv_apk_cache.dart';
+import 'package:gatomix/services/tv_sync_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 3.2.25: /apk del nodo TV (GET y HEAD) servido solo desde la cache

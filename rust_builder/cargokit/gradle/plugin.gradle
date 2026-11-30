@@ -174,7 +174,7 @@ class CargoKitPlugin implements Plugin<Project> {
     }
 
     private List<String> resolvePlatforms(Project hostProject) {
-        // DiFogo publica solo arm64. DIFOGO_EMU=1 (o el legado GATOMIX_EMU=1)
+        // GatoMix publica solo arm64. GATOMIX_EMU=1 (o el legado DIFOGO_EMU=1)
         // agrega x64 para el emulador gm34; en par con android/app/build.gradle.kts.
         if (System.getenv("DIFOGO_EMU") == "1" || System.getenv("GATOMIX_EMU") == "1") return ["android-arm64", "android-x64"]
         return ["android-arm64"]

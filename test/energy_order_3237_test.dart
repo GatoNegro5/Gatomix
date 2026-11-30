@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/livedj_order.dart';
+import 'package:gatomix/core/livedj_order.dart';
 
 void main() {
   test('secuencia armonico no salta mas de 2 niveles', () {

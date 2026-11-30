@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/track_name_clean.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/theme_provider.dart';
-import 'package:difogo/ui/curator_inbox_dialog.dart';
-import 'package:difogo/ui/vibe_hub_view.dart';
-import 'package:difogo/ui/workspaces/livedj_spotify_panel.dart';
-import 'package:difogo/ui/workspaces/livedj_workspace.dart';
+import 'package:gatomix/core/track_name_clean.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/theme_provider.dart';
+import 'package:gatomix/ui/curator_inbox_dialog.dart';
+import 'package:gatomix/ui/vibe_hub_view.dart';
+import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart';
+import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
 
 // 3.1.84 Consumer Clean Mode: la pantalla principal sin jerga de DJ; todo
 // lo tecnico en la hoja Modo DJ.

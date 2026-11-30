@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/dna_mix.dart';
-import 'package:difogo/core/phrase_grid.dart';
-import 'package:difogo/providers/mix_formula.dart';
+import 'package:gatomix/core/dna_mix.dart';
+import 'package:gatomix/core/phrase_grid.dart';
+import 'package:gatomix/providers/mix_formula.dart';
 
 // 3.2.22: cue de entrada >= 15 s (<= ~25 s), salida 60 % y techo 80 % con el
 // fundido incluido para todos los generos y rutas de AutomixDj.

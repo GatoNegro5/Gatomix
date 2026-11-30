@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/livedj_next.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/mix_formula.dart';
-import 'package:difogo/services/track_tags.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/livedj_next.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/mix_formula.dart';
+import 'package:gatomix/services/track_tags.dart';
 
 // 3.1.84: Stealth ya no elige por cercania de BPM (salto fantasma de Deck B).
 // Con cualquier tecnica entra la cabeza de la cola; barra = deck = cola.

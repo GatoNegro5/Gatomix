@@ -2,8 +2,8 @@
 // %TEMP% (nunca el ReGenial real) y genero externo falso (sin red).
 import 'dart:io';
 
-import 'package:difogo/core/folder_router.dart';
-import 'package:difogo/core/library_guard.dart';
+import 'package:gatomix/core/folder_router.dart';
+import 'package:gatomix/core/library_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final String _s = Platform.pathSeparator;

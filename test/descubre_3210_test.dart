@@ -3,20 +3,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/brand_paths.dart';
-import 'package:difogo/core/discovery_dedup_controller.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/persistent_lists.dart';
-import 'package:difogo/core/radio_one_click.dart';
-import 'package:difogo/providers/automix_provider.dart';
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
-import 'package:difogo/services/smart_discovery_service.dart';
-import 'package:difogo/ui/curator_inbox_dialog.dart';
-import 'package:difogo/ui/vibe_hub_view.dart';
+import 'package:gatomix/core/brand_paths.dart';
+import 'package:gatomix/core/discovery_dedup_controller.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/persistent_lists.dart';
+import 'package:gatomix/core/radio_one_click.dart';
+import 'package:gatomix/providers/automix_provider.dart';
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/services/smart_discovery_service.dart';
+import 'package:gatomix/ui/curator_inbox_dialog.dart';
+import 'package:gatomix/ui/vibe_hub_view.dart';
 
 // 3.2.10: carpeta /DESCUBRE de la Radio, parche ReGenial en Aceptar,
 // anti-duplicados con DESCUBRE, inyeccion en listas persistentes sin

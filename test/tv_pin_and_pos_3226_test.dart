@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:difogo/services/tv_sync_server.dart';
+import 'package:gatomix/services/tv_sync_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 3.2.26: PIN del WebSocket del nodo TV (cierre 4001 sin PIN valido, ningun

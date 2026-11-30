@@ -3,8 +3,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:difogo/core/splice_detector.dart';
-import 'package:difogo/ui/workspaces/yt_workspace.dart' show ytRawTempPath;
+import 'package:gatomix/core/splice_detector.dart';
+import 'package:gatomix/ui/workspaces/yt_workspace.dart' show ytRawTempPath;
 import 'package:flutter_test/flutter_test.dart';
 
 List<double> _tone(double hz, double secs, int rate, [double amp = 0.5]) =>

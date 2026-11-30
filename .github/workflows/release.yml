@@ -144,8 +144,8 @@ jobs:
             echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64: el APK no se firma en debug."
             exit 1
           fi
-          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/difogo-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/difogo-release.jks" >> "$GITHUB_ENV"
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/gatomix-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/gatomix-release.jks" >> "$GITHUB_ENV"
 
       - name: Build Platform
         if: matrix.target != 'windows'
@@ -214,8 +214,8 @@ jobs:
 
       - name: Verify Windows Executable
         if: matrix.target == 'windows'
-        # 3.1.76: el binario es difogo.exe; sin el, el instalador quedaria sin exe
-        run: if not exist build\windows\x64\runner\Release\difogo.exe exit /b 1
+        # 3.2.50: el binario es gatomix.exe; sin el, el instalador quedaria sin exe
+        run: if not exist build\windows\x64\runner\Release\gatomix.exe exit /b 1
         shell: cmd
 
       - name: Compile Windows Installer
@@ -297,8 +297,8 @@ jobs:
             echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64: el APK TV no se firma en debug."
             exit 1
           fi
-          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/difogo-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/difogo-release.jks" >> "$GITHUB_ENV"
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/gatomix-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/gatomix-release.jks" >> "$GITHUB_ENV"
 
       - name: Build TV APK
         working-directory: gatomix_tv

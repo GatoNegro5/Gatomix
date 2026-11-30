@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/genre_mix_fx.dart';
-import 'package:difogo/core/livedj_next.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/mix_formula.dart';
+import 'package:gatomix/core/genre_mix_fx.dart';
+import 'package:gatomix/core/livedj_next.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/mix_formula.dart';
 
 // 3.1.84: salto fantasma de Deck B. Con la cola anunciada, ninguna tecnica
 // (AUTO-FX, Stealth fijo o elegido a mano) sustituye ni reordena la pista

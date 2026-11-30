@@ -5,12 +5,12 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/mode_session.dart' show readModeDoc;
-import 'package:difogo/core/radio_listen.dart';
-import 'package:difogo/providers/dj_ui_provider.dart' show debugDjUiPath;
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/mode_session.dart' show readModeDoc;
+import 'package:gatomix/core/radio_listen.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart' show debugDjUiPath;
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

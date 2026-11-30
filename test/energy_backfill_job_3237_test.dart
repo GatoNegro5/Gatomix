@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/track_energy.dart';
-import 'package:difogo/src/rust/frb_generated.dart';
+import 'package:gatomix/core/track_energy.dart';
+import 'package:gatomix/src/rust/frb_generated.dart';
 
 /// Job de una sola pasada, no entra en la bateria de 30s.
 /// Corre solo con GMX_ENERGY_BACKFILL=1 (laptop, biblioteca real).

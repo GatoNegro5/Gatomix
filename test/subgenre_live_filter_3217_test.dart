@@ -1,12 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/audio_path.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/providers/livedj_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
-import 'package:difogo/services/track_tags.dart';
-import 'package:difogo/ui/workspaces/lan_sync_workspace.dart';
+import 'package:gatomix/core/audio_path.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/services/track_tags.dart';
+import 'package:gatomix/ui/workspaces/lan_sync_workspace.dart';
 
 // 3.2.17: filtro en vivo de sub-generos en la cola de Live DJ, guarda del
 // callback de duracion tras el await y wishlist LAN por library_guard.

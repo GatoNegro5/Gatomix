@@ -3,16 +3,16 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:difogo/core/discovery_dedup_controller.dart';
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/genre_track_pool.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/radio_one_click.dart';
-import 'package:difogo/core/track_name_clean.dart';
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
-import 'package:difogo/providers/vibe_hub_provider.dart';
-import 'package:difogo/services/smart_discovery_service.dart';
+import 'package:gatomix/core/discovery_dedup_controller.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/genre_track_pool.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/radio_one_click.dart';
+import 'package:gatomix/core/track_name_clean.dart';
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/services/smart_discovery_service.dart';
 
 // 3.1.87: anti-duplicados de la Radio Descubrimiento, Auto-Radio con 0
 // canciones locales, Guardar / Descartar en 1 clic y ventana acotada de

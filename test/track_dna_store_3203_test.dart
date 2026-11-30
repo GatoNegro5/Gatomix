@@ -4,9 +4,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:difogo/core/gatomix_store.dart';
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/providers/nlp_provider.dart';
+import 'package:gatomix/core/gatomix_store.dart';
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/providers/nlp_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const String _lrc = '[00:01.00] hola mundo\n';

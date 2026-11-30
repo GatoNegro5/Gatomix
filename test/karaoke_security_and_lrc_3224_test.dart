@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:difogo/core/library_guard.dart';
-import 'package:difogo/core/safe_media_path.dart';
-import 'package:difogo/ui/workspaces/karaoke_workspace.dart'
+import 'package:gatomix/core/library_guard.dart';
+import 'package:gatomix/core/safe_media_path.dart';
+import 'package:gatomix/ui/workspaces/karaoke_workspace.dart'
     show karaokeLrcFile, resolveKaraokeAudio;
 import 'package:flutter_test/flutter_test.dart';
 

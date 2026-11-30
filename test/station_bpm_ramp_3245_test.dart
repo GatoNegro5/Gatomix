@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:difogo/core/genre_stations.dart';
+import 'package:gatomix/core/genre_stations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 3.2.45: cola de Radio / Por generos sin saltos bruscos de BPM (caso de

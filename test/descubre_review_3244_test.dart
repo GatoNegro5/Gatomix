@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:difogo/core/discovery_dedup_controller.dart';
-import 'package:difogo/core/radio_listen.dart';
-import 'package:difogo/core/radio_one_click.dart';
-import 'package:difogo/providers/curator_provider.dart';
-import 'package:difogo/providers/session_provider.dart';
+import 'package:gatomix/core/discovery_dedup_controller.dart';
+import 'package:gatomix/core/radio_listen.dart';
+import 'package:gatomix/core/radio_one_click.dart';
+import 'package:gatomix/providers/curator_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 3.2.44: revisar DESCUBRE (Eliminar definitivo + lista negra), el

@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:difogo/core/genre_stations.dart';
-import 'package:difogo/core/livedj_order.dart';
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/livedj_order.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 3.2.1: micro-bloques de sub-genero/idioma + normalizacion de dieresis.
