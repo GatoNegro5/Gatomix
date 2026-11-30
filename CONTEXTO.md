@@ -8,7 +8,7 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.51 SOLO Android** (app-release.apk + gatomix-tv.apk; pantalla Radio nueva DIF-49 + Explorador separado DIF-48). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
+- Ultima release: **v3.2.52 SOLO Android** (app-release.apk + gatomix-tv.apk; tag `v3.2.51` en `948ae4b` SIN release (CI fallo); pantalla Radio nueva DIF-49 + Explorador separado DIF-48). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -1118,3 +1118,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se mueve/compacta: nada.
   Se elimina: NADA.
   Riesgo: bajo-medio. Windows/Mac/iPhone no reciben 3.2.51. `install_mac.sh` baja `releases/latest/download/GatoMix-MacOS.zip`: mientras v3.2.51 sea el ultimo release ese enlace da 404 (el zip sigue en v3.2.50). `releases/latest/download/gatomix-tv.apk` (app de escritorio -> TV) sigue funcionando.
+- 3.2.52 (pubspec `3.2.52+30252`): Pedido: Gabriel (t409u "publica solo Android"; t411s1962: publicar como v3.2.52 y dejar v3.2.51 sin release, igual que v3.2.48). Mismo contenido que 3.2.51 (DIF-49 pantalla Radio + DIF-48 Explorador separado) mas el arreglo de la prueba.
+  Causa de la 3.2.51 sin release: el tag `v3.2.51` (`948ae4b`, run 46473972704) fallo en el job Tests del CI: `test/features/dj/modes/radio/radio_up_next_test.dart` usaba la ruta que suena con otras mayusculas y `sameAudioPath` solo pliega mayusculas en Windows (Linux distingue). Arreglo en `db323d5`: la prueba usa la misma ruta; la logica no cambia. El tag `v3.2.51` NO se movio ni se borro.
+  Prueba: `radio_up_next_test` en verde; el resto igual que 3.2.51 (197 archivos de `test/` en Windows, 1073 pasan en el CI Linux salvo esa).
+  Plataformas (Win | Mac | Android | iPhone): Win no (sigue v3.2.50) | Mac no (sigue v3.2.50) | Android si (publicado: app-release.apk + gatomix-tv.apk) | iPhone no (sigue v3.2.50).
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, crate y bindings FFI, karaoke (gatomix_tv) sin cambios, motor de mezcla.
+  Se mueve/compacta: nada.
+  Se elimina: NADA.
+  Riesgo: bajo-medio. Igual que 3.2.51: `install_mac.sh` (releases/latest/download/GatoMix-MacOS.zip) da 404 hasta el proximo release completo (aceptado por Gabriel, t409s1951).
