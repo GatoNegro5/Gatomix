@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'platform/platform_registry.dart';
+
 /// 3.1.72: blindaje de solo lectura de la biblioteca musical.
 ///
 /// La biblioteca (la carpeta de Musica del usuario, con ReGenial adentro) es
@@ -69,16 +71,8 @@ String _norm(String p) {
 }
 
 /// Carpeta de Musica del sistema (igual que gatomixMusicRoot, sin UI).
-String? _systemMusicRoot() {
-  if (Platform.isIOS) return null;
-  if (Platform.isWindows) {
-    final String? up = Platform.environment['USERPROFILE'];
-    return up == null ? null : '$up\\Music';
-  }
-  if (Platform.isAndroid) return '/storage/emulated/0/Music';
-  final String? home = Platform.environment['HOME'];
-  return home == null ? null : '$home/Music';
-}
+/// DIF-48 paso 2: la calcula el adaptador de plataforma (raiz Music unica).
+String? _systemMusicRoot() => PlatformRegistry.paths.systemMusicRoot();
 
 /// Raices protegidas (solo lectura).
 List<String> libraryRoots() {

@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/audio_path.dart';
 import '../../core/lan_sync_plan.dart';
+import '../../core/platform/platform_registry.dart';
 import '../../core/track_name_clean.dart';
-import '../../djiphone/iphone_library.dart';
 import '../../providers/theme_provider.dart';
 import '../widgets/hover_marquee_text.dart';
 
@@ -25,16 +25,9 @@ const Color _neon = GatoMixTheme.syncActive;
 const Color _cyan = Color(0xFF00E5FF);
 const TextStyle _countStyle = TextStyle(color: _muted, fontSize: 12);
 
-String gatomixMusicRoot() {
-  if (Platform.isIOS) return IphoneLibrary.musicRoot;
-  if (Platform.isWindows) {
-    final String? userProfile = Platform.environment['USERPROFILE'];
-    return userProfile != null ? '$userProfile\\Music' : 'C:\\Music';
-  }
-  if (Platform.isAndroid) return '/storage/emulated/0/Music';
-  final String? home = Platform.environment['HOME'];
-  return home != null ? '$home/Music' : '/';
-}
+/// Raiz de musica de la app. DIF-48 paso 2: la calcula el adaptador de
+/// plataforma (raiz Music unica); se conserva el nombre para quien la importa.
+String gatomixMusicRoot() => PlatformRegistry.paths.musicRoot();
 
 bool musicPickerShowsFile(String path) {
   final String lower = path.toLowerCase();

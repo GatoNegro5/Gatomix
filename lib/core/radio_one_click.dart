@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'discovery_dedup_controller.dart';
 import 'library_guard.dart';
+import 'platform/platform_registry.dart';
 
 /// 3.1.87: curaduria en 1 clic de la pista de Radio Descubrimiento que
 /// suena (temporal, aun no guardada): Guardar y Descartar.
@@ -15,18 +16,12 @@ String? debugRadioFallbackRoot;
 
 /// Carpeta propia de la app en Musica (`Descargas`, fuera del blindaje de
 /// [isLibraryPath]): destino cuando la carpeta del genero cae en la
-/// biblioteca protegida (ReGenial).
+/// biblioteca protegida (ReGenial). DIF-48 paso 2: la calcula el adaptador
+/// de plataforma (raiz Music unica).
 String radioFallbackRoot() {
   final String? o = debugRadioFallbackRoot;
   if (o != null) return o;
-  final String sep = Platform.pathSeparator;
-  if (Platform.isWindows) {
-    final String? up = Platform.environment['USERPROFILE'];
-    return '${up ?? 'C:'}${sep}Music${sep}Descargas';
-  }
-  if (Platform.isAndroid) return '/storage/emulated/0/Music/Descargas';
-  final String? home = Platform.environment['HOME'];
-  return '${home ?? Directory.systemTemp.path}${sep}Music${sep}Descargas';
+  return PlatformRegistry.paths.musicDownloadsRoot();
 }
 
 /// [libraryDir] si se puede escribir; si cae en la biblioteca protegida,

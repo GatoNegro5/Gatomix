@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'library_guard.dart' show isLibraryPath;
+import 'platform/platform_registry.dart';
 
 /// Nombre de la carpeta anterior a 1.0.0. Va partido a propósito: el nombre
 /// viejo completo está solo en CHANGELOG.md.
@@ -135,16 +136,11 @@ String? debugDescubreMusicRoot;
 /// 3.2.10: carpeta de Musica del sistema donde vive DESCUBRE: Windows
 /// `%USERPROFILE%\Music`, Android `/storage/emulated/0/Music`, macOS/Linux
 /// `~/Music`. null en iOS (sigue con la bandeja de siempre).
+/// DIF-48 paso 2: la calcula el adaptador de plataforma (raiz Music unica).
 String? descubreMusicRoot() {
   final String? o = debugDescubreMusicRoot;
   if (o != null) return o;
-  if (Platform.isIOS) return null;
-  final String sep = Platform.pathSeparator;
-  if (Platform.isAndroid) return '/storage/emulated/0/Music';
-  final String? home = Platform.isWindows
-      ? Platform.environment['USERPROFILE']
-      : Platform.environment['HOME'];
-  return home == null ? null : '$home${sep}Music';
+  return PlatformRegistry.paths.systemMusicRoot();
 }
 
 /// 3.2.10: `Musica/DESCUBRE` (null en iOS).

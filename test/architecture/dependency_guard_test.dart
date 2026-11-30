@@ -368,8 +368,9 @@ const Set<String> excepcionesHeredadas = <String>{
 
 /// Lineas con `Platform.isX`, `kIsWeb` o `defaultTargetPlatform` fuera de
 /// lib/core/platform/. Auditoria §6.1: 142; 139 tras borrar lib/yt_workspace.dart
-/// (paso 1). Solo puede bajar.
-const int maxLineasPlataformaFueraDeCore = 139;
+/// (paso 1); 128 con la raiz Music unica en core/platform (paso 2).
+/// Solo puede bajar.
+const int maxLineasPlataformaFueraDeCore = 128;
 
 final RegExp _importRe =
     RegExp(r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''', multiLine: true);
