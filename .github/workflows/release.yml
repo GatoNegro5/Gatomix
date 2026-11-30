@@ -41,28 +41,42 @@ jobs:
         working-directory: rust
         run: cargo test
 
+  # 3.2.51: plataformas del release. Por defecto TODAS (igual que antes).
+  # Si el commit del tag lleva "[solo-android]" en el mensaje, solo Android
+  # (app-release.apk + gatomix-tv.apk): sin Windows, macOS ni DjIphone.
+  # Para volver atras: borrar este job y dejar la matriz fija de abajo.
+  plan:
+    name: Plataformas del release
+    runs-on: ubuntu-latest
+    outputs:
+      solo_android: ${{ steps.p.outputs.solo_android }}
+      include: ${{ steps.p.outputs.include }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Elegir plataformas
+        id: p
+        shell: bash
+        run: |
+          APK='{"os":"ubuntu-latest","target":"apk","build_cmd":"flutter build apk --release","asset_name":"app-release.apk","rust_targets":"aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi"}'
+          WIN='{"os":"windows-latest","target":"windows","build_cmd":"flutter build windows --release","asset_name":"GatoMix-Installer.exe","rust_targets":"x86_64-pc-windows-msvc"}'
+          MAC='{"os":"macos-latest","target":"macos","build_cmd":"flutter build macos --release","asset_name":"GatoMix-MacOS.zip","rust_targets":"x86_64-apple-darwin, aarch64-apple-darwin"}'
+          if git log -1 --format=%B | grep -qF '[solo-android]'; then
+            echo "solo_android=true" >> "$GITHUB_OUTPUT"
+            echo "include=[$APK]" >> "$GITHUB_OUTPUT"
+          else
+            echo "solo_android=false" >> "$GITHUB_OUTPUT"
+            echo "include=[$APK,$WIN,$MAC]" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build Artifacts
-    needs: test
+    needs: [test, plan]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: apk
-            build_cmd: flutter build apk --release
-            asset_name: app-release.apk
-            rust_targets: aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi
-          - os: windows-latest
-            target: windows
-            build_cmd: flutter build windows --release
-            asset_name: GatoMix-Installer.exe
-            rust_targets: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: macos
-            build_cmd: flutter build macos --release
-            asset_name: GatoMix-MacOS.zip
-            rust_targets: x86_64-apple-darwin, aarch64-apple-darwin
+        include: ${{ fromJSON(needs.plan.outputs.include) }}
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -321,7 +335,9 @@ jobs:
 
   djiphone:
     name: Build DjIphone IPA
-    needs: release
+    needs: [release, plan]
+    # 3.2.51: fuera si el release es solo Android (ver job plan).
+    if: needs.plan.outputs.solo_android != 'true'
     runs-on: macos-latest
     permissions:
       contents: write

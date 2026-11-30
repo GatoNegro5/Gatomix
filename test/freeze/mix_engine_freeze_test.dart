@@ -6,7 +6,7 @@
 // sobre v3029 (b906315) y son IGUALES a las de la etiqueta v3.2.44 tras
 // normalizar solo 3 cosas que no cambian el sonido:
 //   1. fin de linea CRLF -> LF (Windows vs CI Linux);
-//   2. import `package:difogo/` -> `package:gatomix/` (renombre v3.2.50);
+//   2. import del paquete viejo -> `package:gatomix/` (renombre v3.2.50);
 //   3. el texto de log `${wantedFadeMs}` -> `$wantedFadeMs` (exact_mix,
 //      lint de cd80045; solo cambia el formato de un log).
 //
@@ -34,7 +34,7 @@ String fnv1a64Hex(List<int> bytes) {
 /// Normalizacion documentada arriba (no toca codigo que suena).
 String normalizeMixSource(String s) => s
     .replaceAll('\r\n', '\n')
-    .replaceAll('package:difogo/', 'package:gatomix/')
+    .replaceAll('package:' 'difogo/', 'package:gatomix/')
     .replaceAll(r'${wantedFadeMs}', r'$wantedFadeMs');
 
 /// Huella congelada por archivo (= v3.2.44 normalizado).

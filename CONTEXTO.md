@@ -8,7 +8,7 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.50** (commit `6aa4714`, CI verde, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk). Despues, `cd80045` (limpiezas de lint traidas de los stashes de DiFogo) en `v3029`, sin release.
+- Ultima release: **v3.2.51 SOLO Android** (app-release.apk + gatomix-tv.apk; pantalla Radio nueva DIF-49 + Explorador separado DIF-48). Windows, macOS e iPhone siguen en **v3.2.50** (commit `6aa4714`, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk).
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -1109,3 +1109,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se mueve/compacta: nada.
   Se elimina: NADA (el difogo.exe viejo se borra al actualizar).
   Riesgo: bajo-medio. Un acceso directo creado a mano a difogo.exe deja de funcionar; los del instalador se rehacen. Si el difogo.exe viejo esta abierto al instalar puede quedar hasta desinstalar (no se ejecuta).
+- 3.2.51 (pubspec `3.2.51+30251`): Pedido: Gabriel (t409u): "publica solo Android". Release solo Android con DIF-49 (pantalla Radio nueva en telefono, `56ed2ea`) y DIF-48 (Explorador en core/platform, `40b2458` y siguientes).
+  Cambio de CI (minimo y reversible): `.github/workflows/release.yml` tiene un job `plan` que elige plataformas. Por defecto TODAS (igual que antes); si el commit del tag lleva `[solo-android]` en el mensaje, la matriz de `build` queda solo con `apk` y `djiphone` no corre. `gatomix_tv` sigue igual. Para volver atras: borrar el job `plan` y reponer la matriz fija (apk, windows, macos) y `needs: release` en djiphone.
+  Arreglo de prueba (OK de Gabriel t409s1951): `test/brand_rename_3250_test.dart` fallaba porque `test/freeze/mix_engine_freeze_test.dart` (1b55caf) tenia el texto literal del import viejo. Linea 37: `'package:' 'difogo/'` (mismo texto en ejecucion); comentario de la linea 9 sin la palabra. Lo congelado (huellas y normalizacion) no cambia.
+  Prueba: `brand_rename_3250` + `mix_engine_freeze`, `test/freeze/` (4), `test/architecture/dependency_guard_test.dart`, `test/features/dj/modes/radio/` (2) y el resto de `test/` (197 archivos en tandas de 2, Windows) pasan antes del tag. Rust sin cambios desde v3.2.50.
+  Plataformas (Win | Mac | Android | iPhone): Win no (sigue v3.2.50) | Mac no (sigue v3.2.50) | Android si (publicado: app-release.apk + gatomix-tv.apk) | iPhone no (sigue v3.2.50).
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos (app-release.apk, gatomix-tv.apk), crate y bindings FFI (no regenerados), llave .jks solo como secreto del CI, motor de mezcla.
+  Se mueve/compacta: nada.
+  Se elimina: NADA.
+  Riesgo: bajo-medio. Windows/Mac/iPhone no reciben 3.2.51. `install_mac.sh` baja `releases/latest/download/GatoMix-MacOS.zip`: mientras v3.2.51 sea el ultimo release ese enlace da 404 (el zip sigue en v3.2.50). `releases/latest/download/gatomix-tv.apk` (app de escritorio -> TV) sigue funcionando.
