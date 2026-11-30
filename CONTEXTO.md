@@ -3,6 +3,49 @@
 Fuente única. Cursor inyecta este archivo + `.cursor/rules/contexto.mdc` (alwaysApply). Gabriel no repite nada. Silencio ≠ permiso; "arregla/urgente" no derogan leyes.
 Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo comprobar.
 
+## ESTADO Y TRASPASO (2026-11-29)
+
+Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
+
+**1. Estado actual**
+- Ultima release: **v3.2.50** (commit `6aa4714`, CI verde, 5 artefactos: app-release.apk, DjIphone.ipa, GatoMix-Installer.exe, GatoMix-MacOS.zip, gatomix-tv.apk). Despues, `cd80045` (limpiezas de lint traidas de los stashes de DiFogo) en `v3029`, sin release.
+- Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
+- Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
+- v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
+
+**2. Estable y aprobado: NO TOCAR**
+- Motor de mezclas identico a v3.2.44 (`git diff v3.2.44 HEAD` vacio en livedj_provider, automix_provider, adaptive_eq, core/audio, dna_mix, fiesta_set_mix, genre_mix_fx, exact_mix, phrase_grid, livedj_next, queue_bpm, display_bpm, stored_grid, livedj_order; solo cambio de import `package:gatomix` y un string de log en exact_mix). PROHIBIDO tocar cruce, velocidad/tempo/pitch de la entrante, EQ o efectos sin pedido explicito de Gabriel.
+- Sidebar 160 px, menu ☰ de 7 modulos, GatoMixTheme, Mix con Letra.
+- Veto Zero-Touch: automixProvider, liveDjProvider, cola interna y candado. Si un pedido obliga a tocarlos: PARAR, reportar causa y propuesta, esperar autorizacion.
+
+**3. A medias o pendiente de prueba por Gabriel**
+- Filtro bailable de Fiesta (Auto | Manual | Todas, Revisar Fiesta, marcas ✓/✗ en `folder_cache`), v3.2.47-49. Sin prueba larga de Gabriel.
+- Origen Internet/Biblioteca en la cola de Radio (chips, contador, tooltip corto), v3.2.49.
+- Cola por BPM sin pares 2:1 / 1:2 (`stationSmartShuffle` en `genre_stations.dart`), v3.2.49.
+- DIF-45: silencio con CPU al 100% tras cambiar Radio -> Fiesta en una transicion. Causa NO confirmada; el trace mostraba el cruce completo y la entrante "sonando" sin audio. Si vuelve: capturar `%TEMP%\gatomix_livedj_trace.txt` y CPU antes de cerrar la app.
+- Reordenar la cola (pedido de Gabriel): no hecho.
+- 241 temas por masterizar y el tema de Hollies: pendientes.
+
+**4. ReGenial y lote de letras DIF-40: CANCELADO por Gabriel (29/11, 22:42)**
+- Alcanzo (segun `%TEMP%\gmx_dif40\resumen.md`, 22:25): 890 canciones (mp3 sin _K); 871 con .lrc y 544 con _K en disco. Triaje: 441 OK, 406 MAL, 43 SKIP_MEGA; 32 arregladas con un solo desfase; 367 MAL iban a Whisper. Fase 1 letras Whisper (57 sin letra): 39 OK, 17 REVISAR, 1 SKIP_MEGA. Fase 2 empalmes (218): 54 recortados, 2 OK sin empalme, 162 REVISAR. Fase 3 re-transcripcion: 328 procesadas (281 OK, 47 REVISAR con letra previa conservada). Fase 4 verificacion de tiempos (890): 355 OK, 83 FIXED, 409 REVISAR, 43 SKIP_MEGA. Fase 5 _K: 140 de 890 procesadas (125 generados, 5 validos sin rehacer, 2 ERROR). Lista de letras en REVISAR en el mismo resumen.
+- Respaldo previo: `C:\Users\ASUS\Music\Laboratorio\Respaldo_DIF40`. NO se restauro: Gabriel no lo ha decidido. No borrar ni restaurar sin su orden.
+- Leccion: se dio un plazo sin medir la etapa de karaoke (6-9 min por cancion) y se metio el karaoke aunque Gabriel lo habia pospuesto.
+
+**5. Reglas clave (resumen)**
+- Letras solo con Whisper local; nunca letras de la red.
+- Nada de karaoke (_K) hasta que las letras esten terminadas y aprobadas por Gabriel.
+- No dar plazos sin medir el proceso completo (todas las etapas, con muestra real).
+- No declarar "listo" sin verificar (CI, archivo, trace o prueba real).
+- Pruebas cortas y filtradas (`flutter test --no-pub --timeout 30s`, pocos archivos por corrida; nunca recorrer la biblioteca en tests); nada en segundo plano en la laptop; no matar procesos ajenos (VS Code, dart).
+- Prohibido tocar: `PRODUCT_BUNDLE_IDENTIFIER com.gatonegro5.gatomix`, `namespace`/`applicationId`, artefacto `gatomix-tv.apk`, crate `rust_lib_gatomix_player`, y regenerar bindings FFI.
+- Tag o release solo con autorizacion de Gabriel; nunca reescribir tags publicados.
+- Versionado 3.X.YY (pubspec `3.X.YY+3XXYY`) y LOG CAMBIO con la fila Plataformas (Win | Mac | Android | iPhone). Commit con rutas explicitas; tag en push aparte.
+- DESCUBRE: respetar la lista negra de eliminadas y no traer lo que ya esta en `C:\Users\ASUS\Music`. ReGenial solo lectura salvo orden expresa.
+
+**6. Recomendacion acordada con Gabriel**
+- Congelar cada cosa que Gabriel apruebe con una prueba automatica de regresion en CI: primero las mezclas de v3.2.44 (diff vacio de los archivos de mezcla + pruebas del cruce), la cola de Radio, el filtro de Fiesta y menu/sidebar.
+- Avanzar con cambios pequenos, uno a la vez, cada uno con su prueba y su OK.
+
 | Campo | Valor |
 |---|---|
 | Repo | GatoNegro5/GatoMix · Flutter/Dart + Riverpod · media_kit/libmpv · Rust (symphonia, LAME, ort/tract) vía FFI |
