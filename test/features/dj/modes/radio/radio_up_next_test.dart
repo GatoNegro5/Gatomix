@@ -8,7 +8,8 @@ void main() {
     final RadioUpNext u = radioUpNext(
       current: 'C:/M/Eurythmics - Sweet Dreams.mp3',
       upcoming: <String>[
-        'C:/M/eurythmics - sweet dreams.mp3',
+        // Misma ruta que la que suena (mayusculas iguales: Linux distingue).
+        'C:/M/Eurythmics - Sweet Dreams.mp3',
         'C:/M/The Human League - Dont You Want Me.mp3',
         'C:/M/a-ha - Take On Me.mp3',
         'C:/M/New Order - Blue Monday.mp3',
