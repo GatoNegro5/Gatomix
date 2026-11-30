@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/dna_mix.dart' show dnaCueFloorMs;
+
 /// DNA 60–80 % · Phrase 8 · Stealth (entra 5–10 %, cruza ~60 % sin voz).
 /// Prohibido: fade suelto, corte seco, cambio al final de la pista.
 enum MixFormula { dnaEnergy, phraseGrid, stealthGap }
@@ -131,16 +133,49 @@ int phraseFadeMs({
   return 12000;
 }
 
-/// Entra entre el 5 % y el 10 % de la pista (cuerpo, no intro muerta).
+/// DIF-51 B: una frase cantada se da por sonando hasta 4 s despues de su
+/// inicio (o hasta la siguiente frase, si llega antes).
+const int kStealthVoiceHoldMs = 4000;
+
+/// Entra entre el 5 % y el 10 % de la pista (cuerpo, no intro muerta) y
+/// nunca antes del piso del cue ([dnaCueFloorMs]: 15 s en pistas >= 90 s).
+/// [lyricMs]: inicios de frase cantada. Con perfil entra en un tramo sin
+/// voz, el mas cercano al centro de la ventana; si no hay, el centro.
 int stealthCueInMs(int durationMs, List<int> lyricMs) {
   if (durationMs <= 0) return 0;
+  final int floor = dnaCueFloorMs(durationMs);
   final int minIn = (durationMs * 0.05).round();
   final int maxIn = (durationMs * 0.10).round();
-  if (durationMs < 30000) return minIn.clamp(0, durationMs ~/ 5);
-  for (final int t in lyricMs) {
-    if (t >= minIn && t <= maxIn) return t;
+  if (durationMs < 30000) {
+    final int cue = minIn.clamp(0, durationMs ~/ 5);
+    return cue > floor ? cue : floor;
   }
-  return ((minIn + maxIn) ~/ 2).clamp(minIn, maxIn);
+  final int lo = minIn > floor ? minIn : floor;
+  final int hi = maxIn > lo ? maxIn : lo;
+  final int target = ((minIn + maxIn) ~/ 2).clamp(lo, hi);
+  if (lyricMs.isEmpty) return target;
+  final List<int> starts = List<int>.of(lyricMs)..sort();
+  final List<int> ends = <int>[
+    for (int i = 0; i < starts.length; i++)
+      i + 1 < starts.length && starts[i + 1] < starts[i] + kStealthVoiceHoldMs
+          ? starts[i + 1]
+          : starts[i] + kStealthVoiceHoldMs,
+  ];
+  bool voiced(int t) {
+    for (int i = 0; i < starts.length; i++) {
+      if (t >= starts[i] && t < ends[i]) return true;
+    }
+    return false;
+  }
+
+  // Un tramo sin voz empieza en el borde de la ventana o donde termina una
+  // frase: basta mirar esos puntos (y el centro).
+  int? best;
+  for (final int c in <int>[target, lo, hi, ...ends]) {
+    if (c < lo || c > hi || voiced(c)) continue;
+    if (best == null || (c - target).abs() < (best - target).abs()) best = c;
+  }
+  return best ?? target;
 }
 
 /// Desde el 60 % busca hacia adelante el hueco instrumental; no corta tajante al 60.

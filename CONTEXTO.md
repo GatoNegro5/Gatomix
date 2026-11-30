@@ -1146,3 +1146,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se conserva: sonido de la mezcla (mismo analisis y misma decision, solo antes), cola, candado.
   Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo (un analisis mas temprano en segundo plano, el mismo que ya corria al armar).
+- DIF-51 B (sin version ni release; rama v3029): Pedido: Gabriel (aprobo B del diagnostico del punto de mezcla, 2026-11-30). Causa: la mezcla suave (Stealth) entraba al 5-10 % de la pista (9 s en una de 3 min) sin respetar el piso del cue de 15 s y, con letra, entraba justo en el inicio de una frase cantada. Cambio: `lib/providers/mix_formula.dart` `stealthCueInMs`: nunca bajo `dnaCueFloorMs` (15 s en pistas >= 90 s; min(10 s, 10 %) en cortas) y, con inicios de frase cantada, entra en el tramo sin voz mas cercano al centro de la ventana (`kStealthVoiceHoldMs` = 4 s por frase); sin tramo libre, el centro. Sin perfil: el centro de 5-10 % subido al piso.
+  Prueba: `test/stealth_cue_floor_dif51_test.dart` (rojo +0 -3, verde +3). `mix_formula.dart` no esta en el congelado `mix_engine`: ninguna huella cambia por B; las 4 congeladas en verde, igual que guardia y pruebas de Stealth/DNA/Phrase.
+  Nota: `livedj_provider.dart` (veto) sigue llamando `stealthCueInMs(durMs, const [])`, asi que hoy en la Radio/Automix aplica el piso de 15 s; para usar el perfil de voz en Stealth hay que pasarle los inicios de frase (pedido aparte, toca liveDjProvider).
+  Plataformas (Win | Mac | Android | iPhone): las 4 (Dart comun). Sin Rust ni codegen.
+  Se conserva: ventana de salida de Stealth (60-80 %), Equal-Power 10-12 s, DNA y Phrase 8 sin cambios.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: bajo-medio (cambia el punto de entrada de Stealth en pistas de menos de 5 min: entra mas tarde, al menos a los 15 s).
