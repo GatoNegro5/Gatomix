@@ -15,7 +15,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 
 **2. Estable y aprobado: NO TOCAR**
 - Motor de mezclas identico a v3.2.44 (`git diff v3.2.44 HEAD` vacio en livedj_provider, automix_provider, adaptive_eq, core/audio, dna_mix, fiesta_set_mix, genre_mix_fx, exact_mix, phrase_grid, livedj_next, queue_bpm, display_bpm, stored_grid, livedj_order; solo cambio de import `package:gatomix` y un string de log en exact_mix). PROHIBIDO tocar cruce, velocidad/tempo/pitch de la entrante, EQ o efectos sin pedido explicito de Gabriel.
-- Sidebar 160 px, menu ☰ de 7 modulos, GatoMixTheme, Mix con Letra.
+- Sidebar 196 px (escritorio; congelado en `test/freeze/menu_sidebar_freeze_test.dart`, aprobado por Gabriel 2026-11-30), menu ☰ de 7 modulos, GatoMixTheme, Mix con Letra.
 - Veto Zero-Touch: automixProvider, liveDjProvider, cola interna y candado. Si un pedido obliga a tocarlos: PARAR, reportar causa y propuesta, esperar autorizacion.
 
 **3. A medias o pendiente de prueba por Gabriel**
@@ -77,7 +77,7 @@ Android/iOS: orientación forzada a horizontal y wakelock activo (`lib/main.dart
 10. UI: primero LOG CAMBIO, diff solo tras OK. Sustituir un widget = borrarlo. Cero overflow; nunca quitar hijos para que quepa.
 11. SOLO 2 decks. Nunca un 3.er `Player` para medir (canción fantasma en Android). Medir con Rust/symphonia.
 12. FFmpeg erradicado: nada de `ffmpeg/ffprobe` desde Dart. No borrar `rust/vendor/mp3lame-sys`, el `[patch]` ni su bit +x.
-13. Zero-touch sin autorización: `automixProvider`, `liveDjProvider`, rueda LRC, SET IN/OUT, candado, Sync I/O, cola, Cartridge, sidebar 160 px, menú ☰ (7 módulos), paleta Traktor (`GatoMixTheme`).
+13. Zero-touch sin autorización: `automixProvider`, `liveDjProvider`, rueda LRC, SET IN/OUT, candado, Sync I/O, cola, Cartridge, sidebar 196 px, menú ☰ (7 módulos), paleta Traktor (`GatoMixTheme`).
 14. Secretos nunca en chat ni en repo (`%USERPROFILE%\gatomix-keys`). No commitear los plugin registrants generados.
 
 ## Reglas de mezcla
