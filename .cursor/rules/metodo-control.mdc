@@ -1,0 +1,48 @@
+---
+description: Método de control GatoMix (obligatorio para toda AI que trabaje en este repo)
+alwaysApply: true
+---
+# Método de control GatoMix (desde 2026-11-30)
+
+Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra cosa.
+
+## 1. Plataforma única
+- Plataforma de control: **Android**. Windows, Mac e iPhone quedan fuera hasta que Gabriel lo pida.
+- Un cambio no puede romper Windows, pero no se diseña ni valida para otras plataformas hasta nueva orden.
+
+## 2. Un cambio por pedido
+- Un pedido = una función concreta, en un archivo concreto, con una instrucción concreta.
+- Prohibido mezclar varios arreglos en una versión o "aprovechar" para tocar otra cosa.
+- Antes de tocar: leer el código real, ubicar la causa (archivo, función, líneas), revisar callers y providers, y decir a Gabriel qué se va a tocar y qué NO. Esperar su OK.
+
+## 3. Prueba primero (rojo -> verde)
+1. Escribir un `flutter test` que reproduzca la falla y falle.
+2. Hacer el cambio mínimo.
+3. La prueba nueva pasa **y** todas las pruebas congeladas siguen verdes.
+4. Si una prueba congelada falla, el cambio NO entra: se revierte; no se ajusta la prueba.
+- Ejecución: `flutter test --no-pub --timeout 30s`, máximo 2 archivos por corrida; `dart analyze` solo de archivos tocados; nada en segundo plano; prohibido `flutter run`, abrir la app o capturas en tests.
+
+## 4. Congelamiento de lo aprobado
+- Cuando Gabriel aprueba algo, se escribe en ese momento una prueba de regresión que lo fija y se anota en `CONTEXTO.md` (lista CONGELADO).
+- Prioridad: mezclas de v3.2.44 (sonido intocable), cola de Radio, filtro de Fiesta, menú de 7 módulos y sidebar 160 px.
+- Lo congelado no se toca sin pedido explícito de Gabriel nombrando esa función.
+
+## 5. Verdad antes que velocidad
+- Nunca decir "listo" sin ver la prueba verde y el resultado real.
+- Nunca dar plazos sin medir el proceso completo con una muestra real.
+- No agregar etapas que Gabriel no pidió.
+- Si algo falla, decirlo de inmediato con el dato real.
+
+## 6. Cierre de cada cambio
+- LOG CAMBIO: qué se tocó, prueba que lo cubre, resultado de pruebas congeladas.
+- Commit con rutas explícitas. Tag y release solo con autorización explícita.
+- Actualizar `CONTEXTO.md` (CONGELADO / EN CURSO / PENDIENTE).
+
+## Reglas vigentes (no negociables)
+- JAMÁS tocar el sonido de las mezclas (cruce, tempo entrante, EQ, efectos) sin pedido explícito.
+- Letras solo con Whisper local; nunca buscarlas en la red. Karaoke solo cuando las letras estén terminadas y aprobadas.
+- `C:\Users\ASUS\Music\ReGenial` es de solo lectura.
+- Veto Zero-Touch: automixProvider, liveDjProvider, cola, candado, menú ☰ de 7 módulos, sidebar 160 px, GatoMixTheme, módulo Mix con Letra.
+- No regenerar bindings FFI ni renombrar el crate `rust_lib_gatomix_player`; no cambiar bundle id, namespace, applicationId ni `gatomix-tv.apk`.
+- `git --no-pager grep` siempre; nunca `cargo test --release` sin filtro; nunca subir `.jks` ni mostrar secretos.
+- Terminar lo previo antes de lo nuevo; nunca pedir clics manuales a Gabriel.
