@@ -3441,6 +3441,63 @@ fn write_measured_duration(tag: &mut Tag, audio_ms: u64) {
     }
 }
 
+/// 3.2.55 (BPM lote): lo que el motor mide en un MP3 sin escribir nada.
+/// `refresh_analysis_tags` y el programa de lote (`bpm_lote`) usan esta misma
+/// sonda: un solo motor.
+pub(crate) struct BpmProbe {
+    /// Motor de GatoMix sin arbitro (`entry_tbpm`).
+    pub measured: f64,
+    /// BPM de Beat This! (None sin modelo o sin golpes).
+    pub reference: Option<f64>,
+    /// TBPM final, ya arbitrado.
+    pub bpm: f64,
+    /// Rejilla ya escalada por el arbitro.
+    pub grid: crate::bpm_exact::TempoGrid,
+    pub scope: &'static str,
+    pub audio_ms: u64,
+}
+
+/// Lo que un MP3 ya trae escrito sobre su BPM (solo lectura).
+pub(crate) struct BpmStored {
+    pub tag: Tag,
+    pub old: f64,
+    pub grid: Option<String>,
+}
+
+pub(crate) fn bpm_stored(path: &str) -> BpmStored {
+    let tag = Tag::read_from_path(path).unwrap_or_else(|_| Tag::new());
+    let old = stored_bpm(path, &tag).map(|s| s.value).unwrap_or(0.0);
+    let grid = ext_text(&tag, KEY_GRID);
+    BpmStored { tag, old, grid }
+}
+
+/// Mide sin escribir: duracion, rejilla del motor, referencia de Beat This! y
+/// octava arbitrada.
+pub(crate) fn bpm_probe(path: &str) -> Result<BpmProbe, String> {
+    let audio_ms = decoded_duration_ms(path)?;
+    let (mut grid, scope) = measure_path_grid_scoped(path).ok_or("Sin periodicidad".to_string())?;
+    let measured = entry_tbpm(&grid, audio_ms);
+    let reference = beat_this_reference(path, audio_ms);
+    let bpm = apply_octave(&mut grid, audio_ms, reference);
+    Ok(BpmProbe { measured, reference, bpm, grid, scope, audio_ms })
+}
+
+/// `bpm_probe` con la prioridad baja de las demas tareas de fondo (el lote
+/// corre junto a Whisper).
+pub(crate) fn bpm_probe_bg(path: &str) -> Result<BpmProbe, String> {
+    let _prio = PriorityGuard::enter();
+    bpm_probe(path)
+}
+
+/// Escribe TBPM + GMX_GRID + TLEN del resultado de `bpm_probe`. No recodifica.
+pub(crate) fn bpm_commit(path: &str, tag: &mut Tag, probe: &BpmProbe) -> Result<(), String> {
+    stamp_grid(tag, &probe.grid, probe.scope);
+    tag.set_text("TBPM", format_tbpm(probe.bpm));
+    write_measured_duration(tag, probe.audio_ms);
+    tag.write_to_path(path, Version::Id3v24)
+        .map_err(|e| format!("Fallo I/O al guardar etiquetas: {e}"))
+}
+
 /// BPM + rejilla + TLEN. No recodifica. Si la versión ya es la actual, no abre el audio.
 fn refresh_analysis_tags(path: &str) -> Result<f64, String> {
     if !on_worker_thread() {
@@ -3460,14 +3517,9 @@ fn refresh_analysis_tags(path: &str) -> Result<f64, String> {
     if analysis_current(&tag) && old > 0.0 {
         return Ok(old);
     }
-    let audio = decoded_duration_ms(path)?;
-    let (mut grid, scope) = measure_path_grid_scoped(path).ok_or("Sin periodicidad".to_string())?;
-    let bpm = arbitrate_tbpm(path, &mut grid, audio);
-    stamp_grid(&mut tag, &grid, scope);
-    tag.set_text("TBPM", format_tbpm(bpm));
-    write_measured_duration(&mut tag, audio);
-    tag.write_to_path(path, Version::Id3v24)
-        .map_err(|e| format!("Fallo I/O al guardar etiquetas: {e}"))?;
+    let probe = bpm_probe(path)?;
+    bpm_commit(path, &mut tag, &probe)?;
+    let bpm = probe.bpm;
     let name = Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())

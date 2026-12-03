@@ -62,3 +62,10 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 [[bin]]
 name = "gmx_master"
 path = "src/bin/gmx_master.rs"
+
+
+# 3.2.55: programa unico de BPM por carpeta (solo lectura por defecto). Mismo motor
+# que la app (core_dsp + beat_this_octave); no cambia el crate ni el FFI.
+[[bin]]
+name = "gatomix_bpm_lote"
+path = "src/bin/gatomix_bpm_lote.rs"

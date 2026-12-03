@@ -1,5 +1,6 @@
 pub mod api;
 pub(crate) mod beat_this_octave;
+pub mod bpm_lote;
 pub(crate) mod bpm_exact;
 mod frb_generated;
 pub(crate) mod anti_splice;
