@@ -6479,9 +6479,10 @@ pub fn stop_master_recording() -> Result<(), String> {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-//  KARAOKE IA (MDX-Net / UVR, ONNX) — 100 % Rust, sin Python ni FFmpeg
-//  Modelo: UVR-MDX-NET-Inst_HQ_3.onnx (entrada [1,4,3072,256], salida = pista
-//  instrumental). Inferencia con tract (Rust puro, corre en las 4 plataformas).
+//  KARAOKE IA (SCNet estandar int8 sobre rten 0.24) — 100 % Rust, sin Python
+//  ni FFmpeg. Modelo: scnet.int8.f32init.onnx (entrada mix_spec
+//  [1,4,2049,476], salida 4 stems). El motor vive en `crate::scnet_karaoke`;
+//  rten (MIT/Apache, el mismo de Beat This!) corre en las 4 plataformas.
 // ════════════════════════════════════════════════════════════════════════
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -6489,12 +6490,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static KAR_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static KAR_CANCEL: AtomicBool = AtomicBool::new(false);
 
-const K_FFT: usize = 7680;
-const K_HOP: usize = 1024;
-const K_DIM_F: usize = 3072;
-const K_DIM_T: usize = 256;
-const K_COMPENSATE: f32 = 1.022;
-const K_RATE: u32 = 44100;
+const K_RATE: u32 = crate::scnet_karaoke::SR;
 
 /// Progreso 0.0‥1.0 de la pista que se está separando.
 pub fn karaoke_progress() -> f64 {
@@ -6506,212 +6502,35 @@ pub fn karaoke_cancel() {
     KAR_CANCEL.store(true, Ordering::Relaxed);
 }
 
-struct KStft {
-    fwd: std::sync::Arc<dyn rustfft::Fft<f32>>,
-    inv: std::sync::Arc<dyn rustfft::Fft<f32>>,
-    win: Vec<f32>,
-}
-
-impl KStft {
-    fn new() -> Self {
-        let mut p = rustfft::FftPlanner::<f32>::new();
-        let win = (0..K_FFT)
-            .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / K_FFT as f32).cos())
-            .collect();
-        KStft {
-            fwd: p.plan_fft_forward(K_FFT),
-            inv: p.plan_fft_inverse(K_FFT),
-            win,
-        }
-    }
-
-    /// x: K_HOP*(K_DIM_T-1) muestras → escribe re/im en `re`/`im` [K_DIM_F][K_DIM_T].
-    fn forward(&self, x: &[f32], re: &mut [f32], im: &mut [f32]) {
-        let half = K_FFT / 2;
-        let l = x.len();
-        let mut p = vec![0f32; l + K_FFT];
-        for i in 0..half {
-            p[i] = x[half - i];
-            p[half + l + i] = x[l - 2 - i];
-        }
-        p[half..half + l].copy_from_slice(x);
-        let mut buf = vec![rustfft::num_complex::Complex32::new(0.0, 0.0); K_FFT];
-        for t in 0..K_DIM_T {
-            for n in 0..K_FFT {
-                buf[n] = rustfft::num_complex::Complex32::new(p[t * K_HOP + n] * self.win[n], 0.0);
-            }
-            self.fwd.process(&mut buf);
-            for k in 0..K_DIM_F {
-                re[k * K_DIM_T + t] = buf[k].re;
-                im[k * K_DIM_T + t] = buf[k].im;
-            }
-        }
-    }
-
-    /// Inversa: re/im [K_DIM_F][K_DIM_T] → `out_len` muestras.
-    fn inverse(&self, re: &[f32], im: &[f32], out_len: usize) -> Vec<f32> {
-        let half = K_FFT / 2;
-        let total = K_HOP * (K_DIM_T - 1) + K_FFT;
-        let mut ola = vec![0f32; total];
-        let mut wsum = vec![0f32; total];
-        let mut buf = vec![rustfft::num_complex::Complex32::new(0.0, 0.0); K_FFT];
-        for t in 0..K_DIM_T {
-            for b in buf.iter_mut() {
-                *b = rustfft::num_complex::Complex32::new(0.0, 0.0);
-            }
-            for k in 0..K_DIM_F {
-                let c =
-                    rustfft::num_complex::Complex32::new(re[k * K_DIM_T + t], im[k * K_DIM_T + t]);
-                buf[k] = c;
-                if k > 0 {
-                    buf[K_FFT - k] = c.conj();
-                }
-            }
-            self.inv.process(&mut buf);
-            let off = t * K_HOP;
-            for n in 0..K_FFT {
-                let w = self.win[n];
-                ola[off + n] += buf[n].re / K_FFT as f32 * w;
-                wsum[off + n] += w * w;
-            }
-        }
-        (0..out_len)
-            .map(|i| {
-                let w = wsum[half + i];
-                if w > 1e-11 {
-                    ola[half + i] / w
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    }
-}
-
-type KInfer = Box<dyn FnMut(&[f32]) -> Result<Vec<f32>, String>>;
-
 /// 3.1.22 (Pendiente 22c): pausa tras cada ventana de inferencia: 15 % del
 /// tiempo de la ventana, tope 250 ms (uso sostenido ~87 %).
 fn kar_duty_pause_ms(infer_ms: u64) -> u64 {
     (infer_ms.saturating_mul(15) / 100).min(250)
 }
 
-/// 3.1.22: hilo que corre `f` con PriorityGuard (EcoQoS/background en Windows,
-/// QoS en Mac, nice en Android). La prioridad es por hilo y no se hereda.
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
-fn eco_spawn<F: FnOnce() + Send + 'static>(
-    f: F,
-) -> std::io::Result<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new()
-        .name("gmx-ort".into())
-        .spawn(move || {
-            let _g = PriorityGuard::enter();
-            f();
-        })
+/// Hilos de rten del karaoke: `master_worker_cap()` (escritorio 2, movil 1),
+/// cada uno con PriorityGuard (EcoQoS/background en Windows, QoS en Mac, nice
+/// en Android). La prioridad es por hilo; los hilos mueren con el pool al
+/// terminar la pista, por eso el guard no se suelta.
+fn kar_eco_pool() -> std::sync::Arc<rten::ThreadPool> {
+    let pool = rten::ThreadPool::with_num_threads(master_worker_cap());
+    pool.run(|| {
+        rayon::broadcast(|_| std::mem::forget(PriorityGuard::enter()));
+    });
+    std::sync::Arc::new(pool)
 }
 
-/// 3.1.22: ONNX Runtime crea sus hilos intra-op por aqui; sin esto nacen a
-/// prioridad normal y sin EcoQoS, fuera del PriorityGuard del llamador.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-struct EcoThreads;
-
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-impl ort::environment::ThreadManager for EcoThreads {
-    type Thread = std::thread::JoinHandle<()>;
-
-    fn create(
-        &mut self,
-        worker: ort::environment::ThreadWorker,
-    ) -> ort::error::Result<Self::Thread> {
-        eco_spawn(move || worker.work()).map_err(|e| ort::error::Error::new(e.to_string()))
-    }
-
-    fn join(thread: Self::Thread) -> ort::error::Result<()> {
-        thread
-            .join()
-            .map_err(|_| ort::error::Error::new("hilo de ONNX Runtime con panic"))
-    }
-}
-
-/// 3.1.22: sesion de ORT sin modelo: 2 hilos intra, 1 inter, sin spinning y
-/// con los hilos de ORT creados por EcoThreads.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn kar_session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
-    use ort::session::{builder::GraphOptimizationLevel, Session};
-    Session::builder()
-        .map_err(|e| e.to_string())?
-        .with_optimization_level(GraphOptimizationLevel::Level3)
-        .map_err(|e| e.to_string())?
-        .with_intra_threads(master_worker_cap())
-        .map_err(|e| e.to_string())?
-        .with_inter_threads(1)
-        .map_err(|e| e.to_string())?
-        .with_parallel_execution(false)
-        .map_err(|e| e.to_string())?
-        .with_intra_op_spinning(false)
-        .map_err(|e| e.to_string())?
-        .with_inter_op_spinning(false)
-        .map_err(|e| e.to_string())?
-        .with_thread_manager(EcoThreads)
-        .map_err(|e| e.to_string())
-}
-
-/// Escritorio (Windows/macOS): ONNX Runtime oficial (MIT). Máximo 2 hilos.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-fn karaoke_backend(model_path: &str) -> Result<KInfer, String> {
-    use ort::value::Tensor;
-    let mut session = kar_session_builder()?
-        .commit_from_file(model_path)
-        .map_err(|e| format!("Modelo inválido: {e}"))?;
-    Ok(Box::new(move |data: &[f32]| {
-        let t = Tensor::from_array(([1usize, 4, K_DIM_F, K_DIM_T], data.to_vec()))
-            .map_err(|e| e.to_string())?;
-        let outs = session.run(ort::inputs![t]).map_err(|e| e.to_string())?;
-        let (_, o) = outs[0]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| e.to_string())?;
-        Ok(o.to_vec())
-    }))
-}
-
-/// Resto de plataformas (Android/iOS): tract, Rust puro (sin binarios nativos
-/// que compilar). Más lento; el celular sigue vetado en la UI.
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn karaoke_backend(model_path: &str) -> Result<KInfer, String> {
-    use tract_onnx::prelude::*;
-    let model = tract_onnx::onnx()
-        .model_for_path(model_path)
-        .map_err(|e| format!("Modelo inválido: {e}"))?
-        .with_input_fact(0, f32::fact([1, 4, K_DIM_F, K_DIM_T]).into())
-        .map_err(|e| e.to_string())?
-        .into_optimized()
-        .map_err(|e| e.to_string())?
-        .into_runnable()
-        .map_err(|e| e.to_string())?;
-    let pool =
-        tract_onnx::tract_core::internal::multithread::Executor::multithread(master_worker_cap());
-    Ok(Box::new(move |data: &[f32]| {
-        let input =
-            Tensor::from_shape(&[1, 4, K_DIM_F, K_DIM_T], data).map_err(|e| e.to_string())?;
-        let out = tract_onnx::tract_core::internal::multithread::multithread_tract_scope(
-            pool.clone(),
-            || model.run(tvec!(input.into())),
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(out[0]
-            .as_slice::<f32>()
-            .map_err(|e| e.to_string())?
-            .to_vec())
-    }))
+/// SCNet en rten con el pool de baja prioridad. Falla limpio si el archivo
+/// no existe o no es SCNet.
+fn karaoke_backend(model_path: &str) -> Result<crate::scnet_karaoke::RtenScnet, String> {
+    crate::scnet_karaoke::RtenScnet::load(model_path).map(|m| m.with_pool(kar_eco_pool()))
 }
 
 /// 3.1.91: frecuencia de la pista vocal opcional (entrada de Whisper/VAD).
 const V_RATE: u32 = 16000;
 
-/// 3.1.91: muestra vocal = mezcla - instrumental * K_COMPENSATE, en [-1, 1].
-/// Un NaN (p. ej. inf - inf) cuenta como silencio.
-fn vocal_sample(mix: f32, inst: f32) -> f32 {
-    let v = mix - inst * K_COMPENSATE;
+/// Muestra de la voz (stem 3 de SCNet) en [-1, 1]; un NaN cuenta como silencio.
+fn vocal_sample(v: f32) -> f32 {
     if v.is_nan() {
         0.0
     } else {
@@ -6740,7 +6559,7 @@ fn vocal_wav_header(data_bytes: u32) -> [u8; 44] {
 
 /// 3.1.91: pista vocal en streaming: WAV 16-bit mono 16 kHz en `<ruta>.part`,
 /// rename al cerrar. Si no se cierra con `finish` (error o cancelado), el
-/// `.part` se borra al soltarla. En RAM solo los buffers de una ventana.
+/// `.part` se borra al soltarla. En RAM solo los buffers de un trozo.
 struct VocalWav {
     out: Option<std::io::BufWriter<File>>,
     part: std::path::PathBuf,
@@ -6782,13 +6601,12 @@ impl VocalWav {
         })
     }
 
-    /// Una ventana: mezcla L/R y su instrumental crudo (sin compensar).
-    fn push_window(&mut self, l: &[f32], r: &[f32], il: &[f32], ir: &[f32]) -> Result<(), String> {
+    /// Un trozo de la voz de SCNet, entrelazado L/R a K_RATE.
+    fn push(&mut self, voz: &[f32]) -> Result<(), String> {
         use std::io::Write;
-        let n = l.len().min(r.len()).min(il.len()).min(ir.len());
         self.mono.clear();
-        self.mono.extend((0..n).map(|j| {
-            let m = 0.5 * (vocal_sample(l[j], il[j]) + vocal_sample(r[j], ir[j]));
+        self.mono.extend(voz.chunks_exact(2).map(|p| {
+            let m = 0.5 * (vocal_sample(p[0]) + vocal_sample(p[1]));
             (m, m)
         }));
         self.res.clear();
@@ -6837,134 +6655,115 @@ impl Drop for VocalWav {
     }
 }
 
-/// 3.1.16: nucleo del karaoke por ventanas, con la inferencia como parametro.
-/// `next` entrega PCM estereo a K_RATE por trozos (None = fin); `emit` recibe
-/// el instrumental entrelazado. Mismos bloques y recortes que el bucle de
-/// bloque completo (3.1.08-3.1.15): la salida es muestra por muestra igual.
-// 3.1.91: firma de siempre (sin voz); la usan las pruebas 3116.
-#[cfg(test)]
-fn kar_stream(
-    next: &mut dyn FnMut() -> Result<Option<Vec<(f32, f32)>>, String>,
-    infer: &mut dyn FnMut(&[f32]) -> Result<Vec<f32>, String>,
-    emit: &mut dyn FnMut(&[f32]) -> Result<(), String>,
-    total_hint: usize,
-) -> Result<usize, String> {
-    kar_stream_with(next, infer, emit, total_hint, None)
-}
+type KarNext<'a> = dyn FnMut() -> Result<Option<Vec<(f32, f32)>>, String> + 'a;
 
-/// 3.1.91: igual que `kar_stream`; con `vocals_out_path` escribe ademas la
-/// voz (mezcla - instrumental * K_COMPENSATE) como WAV 16 kHz mono. Con None
-/// no abre nada ni calcula la voz.
+/// Nucleo del karaoke SCNet por ventanas, con la inferencia como parametro.
+/// `next` entrega PCM estereo a K_RATE (la misma fuente que midio `stats`);
+/// `emit` recibe el instrumental entrelazado. Con `vocals_out_path` escribe
+/// ademas la voz (stem 3) como WAV 16 kHz mono; con None no abre nada.
 fn kar_stream_with(
-    next: &mut dyn FnMut() -> Result<Option<Vec<(f32, f32)>>, String>,
+    g: &crate::scnet_karaoke::Geom,
+    stats: &crate::scnet_karaoke::Stats,
+    next: &mut KarNext<'_>,
     infer: &mut dyn FnMut(&[f32]) -> Result<Vec<f32>, String>,
     emit: &mut dyn FnMut(&[f32]) -> Result<(), String>,
-    total_hint: usize,
     vocals_out_path: Option<&Path>,
 ) -> Result<usize, String> {
     let mut vocals = match vocals_out_path {
         Some(p) => Some(VocalWav::create(p)?),
         None => None,
     };
+    let total = stats.n.max(1);
     // Un error o "Cancelado" suelta `vocals` y su Drop borra el `.part`.
-    let n = kar_stream_core(next, infer, emit, total_hint, vocals.as_mut())?;
+    let n = {
+        let v = &mut vocals;
+        crate::scnet_karaoke::separate(
+            g,
+            stats,
+            next,
+            infer,
+            v.is_some(),
+            &mut |inst, voz| {
+                emit(inst)?;
+                if let Some(w) = v.as_mut() {
+                    w.push(voz)?;
+                }
+                Ok(())
+            },
+            &|| KAR_CANCEL.load(Ordering::Relaxed),
+            &mut |done| {
+                KAR_PROGRESS.store(((done * 1000 / total).min(999)) as u32, Ordering::Relaxed);
+            },
+        )?
+    };
     if let Some(v) = vocals {
         v.finish()?;
     }
     Ok(n)
 }
 
-fn kar_stream_core(
-    next: &mut dyn FnMut() -> Result<Option<Vec<(f32, f32)>>, String>,
-    infer: &mut dyn FnMut(&[f32]) -> Result<Vec<f32>, String>,
-    emit: &mut dyn FnMut(&[f32]) -> Result<(), String>,
-    total_hint: usize,
-    mut vocals: Option<&mut VocalWav>,
-) -> Result<usize, String> {
-    let trim = K_FFT / 2;
-    let chunk = K_HOP * (K_DIM_T - 1);
-    let gen = chunk - 2 * trim;
-    let stft = KStft::new();
-    let plane = K_DIM_F * K_DIM_T;
-    let mut data = vec![0f32; 4 * plane];
-    // Cada canal arranca con `trim` ceros, como el relleno del bloque completo.
-    let mut buf: [Vec<f32>; 2] = [
-        Vec::with_capacity(chunk + (1 << 16)),
-        Vec::with_capacity(chunk + (1 << 16)),
-    ];
-    buf[0].resize(trim, 0.0);
-    buf[1].resize(trim, 0.0);
-    let mut inter: Vec<f32> = Vec::with_capacity(2 * gen);
-    let mut n_in = 0usize;
-    let mut n_out = 0usize;
-    let mut eof = false;
-    loop {
-        if !eof {
-            match next()? {
-                Some(p) => {
-                    n_in += p.len();
-                    for (l, r) in p {
-                        buf[0].push(l);
-                        buf[1].push(r);
+/// Abre `input_path` y entrega a `body` una fuente de PCM estereo a K_RATE:
+/// decodifica por paquetes y remuestrea con un Resampler continuo. Mono se
+/// duplica en L y R.
+fn kar_with_source<T>(
+    input_path: &str,
+    body: impl FnOnce(&mut KarNext<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let (mut format, track_id, params) = open_format(input_path)?;
+    let rate = params.sample_rate.ok_or("Sin frecuencia de muestreo")?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&params, &DecoderOptions::default())
+        .map_err(|e| e.to_string())?;
+    let mut rs = if rate != K_RATE {
+        Some(Resampler::new(rate, K_RATE))
+    } else {
+        None
+    };
+    let mut next = || -> Result<Option<Vec<(f32, f32)>>, String> {
+        loop {
+            let packet = match format.next_packet() {
+                Ok(p) => p,
+                Err(_) => return Ok(None),
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            match decoder.decode(&packet) {
+                Ok(decoded) => {
+                    let spec = *decoded.spec();
+                    let n_ch = spec.channels.count().max(1);
+                    let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                    buf.copy_interleaved_ref(decoded);
+                    let pairs: Vec<(f32, f32)> = buf
+                        .samples()
+                        .chunks(n_ch)
+                        .map(|f| (f[0], if n_ch > 1 { f[1] } else { f[0] }))
+                        .collect();
+                    if pairs.is_empty() {
+                        continue;
                     }
+                    return Ok(Some(match rs.as_mut() {
+                        Some(r) => {
+                            let mut o = Vec::with_capacity(
+                                pairs.len() * K_RATE as usize / rate as usize + 8,
+                            );
+                            r.process(&pairs, &mut o);
+                            o
+                        }
+                        None => pairs,
+                    }));
                 }
-                None => {
-                    eof = true;
-                    if n_in < K_RATE as usize {
-                        return Err("Pista demasiado corta".to_string());
-                    }
-                }
+                Err(SymError::DecodeError(_)) => continue,
+                Err(_) => return Ok(None),
             }
         }
-        while buf[0].len() >= chunk || (eof && n_out < n_in) {
-            if KAR_CANCEL.load(Ordering::Relaxed) {
-                return Err("Cancelado".to_string());
-            }
-            if buf[0].len() < chunk {
-                // Cola: ceros despues del final, igual que el relleno de antes.
-                buf[0].resize(chunk, 0.0);
-                buf[1].resize(chunk, 0.0);
-            }
-            for ch in 0..2 {
-                let (a, b) = data[(ch * 2) * plane..(ch * 2 + 2) * plane].split_at_mut(plane);
-                stft.forward(&buf[ch][..chunk], a, b);
-            }
-            let o = infer(&data)?;
-            let w0 = stft.inverse(&o[0..plane], &o[plane..2 * plane], chunk);
-            let w1 = stft.inverse(&o[2 * plane..3 * plane], &o[3 * plane..4 * plane], chunk);
-            let take = gen.min(n_in - n_out);
-            inter.clear();
-            for j in 0..take {
-                inter.push(w0[trim + j] * K_COMPENSATE);
-                inter.push(w1[trim + j] * K_COMPENSATE);
-            }
-            emit(&inter)?;
-            n_out += take;
-            // 3.1.91: la voz solo lee la mezcla y el instrumental crudo de la
-            // ventana; `inter` (el _K) ya salio y no se toca.
-            if let Some(v) = vocals.as_deref_mut() {
-                v.push_window(
-                    &buf[0][trim..trim + take],
-                    &buf[1][trim..trim + take],
-                    &w0[trim..trim + take],
-                    &w1[trim..trim + take],
-                )?;
-            }
-            buf[0].drain(..gen);
-            buf[1].drain(..gen);
-            if total_hint > 0 {
-                KAR_PROGRESS.store(((n_out * 1000 / total_hint).min(999)) as u32, Ordering::Relaxed);
-            }
-        }
-        if eof {
-            break;
-        }
-    }
-    Ok(n_out)
+    };
+    body(&mut next)
 }
 
 /// Separa la voz y escribe la pista instrumental como MP3 320 kbps.
-/// `model_path` = UVR-MDX-NET-Inst_HQ_3.onnx. Sin Python ni FFmpeg.
+/// `model_path` = scnet.int8.f32init.onnx (SCNet estandar int8, rten). Sin
+/// Python ni FFmpeg.
 pub fn karaoke_separate(
     input_path: String,
     model_path: String,
@@ -7020,30 +6819,20 @@ fn karaoke_separate_vocals(
     KAR_CANCEL.store(false, Ordering::Relaxed);
     KAR_PROGRESS.store(0, Ordering::Relaxed);
 
-    // 3.1.16 (Pendiente 15): por ventanas. Decodifica por paquetes, remuestrea
-    // con un Resampler continuo y escribe al .part bloque a bloque. Sin tope de
-    // duracion; en RAM queda un bloque (5,92 s) por canal mas los tensores.
-    let (mut format, track_id, params) = open_format(&input_path)?;
-    let rate = params.sample_rate.ok_or("Sin frecuencia de muestreo")?;
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&params, &DecoderOptions::default())
-        .map_err(|e| e.to_string())?;
-    let total_hint = params
-        .n_frames
-        .map(|f| (f as u128 * K_RATE as u128 / rate.max(1) as u128) as usize)
-        .unwrap_or(0);
-    let mut rs = if rate != K_RATE {
-        Some(Resampler::new(rate, K_RATE))
-    } else {
-        None
-    };
-
-    let mut infer = karaoke_backend(&model_path)?;
+    // Modelo primero: un modelo ausente o que no es SCNet falla sin decodificar.
+    let model = karaoke_backend(&model_path)?;
+    // Pasada 1: media y desviacion de toda la pista (SCNet normaliza con
+    // ellas). Pasada 2: separacion por ventanas; en RAM queda una ventana
+    // (11 s) por canal mas su solape y los tensores.
+    let stats = kar_with_source(&input_path, |next| crate::scnet_karaoke::stats_from(next))?;
+    if KAR_CANCEL.load(Ordering::Relaxed) {
+        return Err("Cancelado".to_string());
+    }
     // 3.1.22 (22c): pausa proporcional tras cada ventana; headless, sin pausa.
     let duty = !headless_master_folder();
     let mut infer_duty = |data: &[f32]| -> Result<Vec<f32>, String> {
         let t0 = std::time::Instant::now();
-        let out = infer(data);
+        let out = model.infer(data);
         if duty && out.is_ok() {
             let p = kar_duty_pause_ms(t0.elapsed().as_millis() as u64);
             if p > 0 {
@@ -7055,48 +6844,17 @@ fn karaoke_separate_vocals(
 
     let tmp = crate::anti_splice::unique_part(&output_path, "part")?;
     let mut sink = Mp3Sink::new(&tmp, K_RATE, true, 320)?;
-    let mut next = || -> Result<Option<Vec<(f32, f32)>>, String> {
-        loop {
-            let packet = match format.next_packet() {
-                Ok(p) => p,
-                Err(_) => return Ok(None),
-            };
-            if packet.track_id() != track_id {
-                continue;
-            }
-            match decoder.decode(&packet) {
-                Ok(decoded) => {
-                    let spec = *decoded.spec();
-                    let n_ch = spec.channels.count().max(1);
-                    let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-                    buf.copy_interleaved_ref(decoded);
-                    // Mono se duplica en L y R, igual que antes.
-                    let pairs: Vec<(f32, f32)> = buf
-                        .samples()
-                        .chunks(n_ch)
-                        .map(|f| (f[0], if n_ch > 1 { f[1] } else { f[0] }))
-                        .collect();
-                    if pairs.is_empty() {
-                        continue;
-                    }
-                    return Ok(Some(match rs.as_mut() {
-                        Some(r) => {
-                            let mut o = Vec::with_capacity(
-                                pairs.len() * K_RATE as usize / rate as usize + 8,
-                            );
-                            r.process(&pairs, &mut o);
-                            o
-                        }
-                        None => pairs,
-                    }));
-                }
-                Err(SymError::DecodeError(_)) => continue,
-                Err(_) => return Ok(None),
-            }
-        }
-    };
-    let mut emit = |inter: &[f32]| sink.push(inter, 2);
-    let res = kar_stream_with(&mut next, &mut infer_duty, &mut emit, total_hint, vocals_out_path);
+    let res = kar_with_source(&input_path, |next| {
+        let mut emit = |inter: &[f32]| sink.push(inter, 2);
+        kar_stream_with(
+            &crate::scnet_karaoke::SCNET,
+            &stats,
+            next,
+            &mut infer_duty,
+            &mut emit,
+            vocals_out_path,
+        )
+    });
     if let Err(e) = res {
         drop(sink);
         let _ = std::fs::remove_file(&tmp);
@@ -8617,144 +8375,126 @@ mod master_guard_tests {
 }
 
 #[cfg(test)]
-mod kar_stream_3116_tests {
+mod kar_scnet_tests {
     use super::*;
+    use crate::scnet_karaoke::{stats_from, Geom, Stats, STEMS};
 
-    fn identidad(d: &[f32]) -> Result<Vec<f32>, String> {
-        Ok(d.to_vec())
-    }
+    /// Geometria chica con la misma logica que SCNET (ventana de 2,15 s):
+    /// pruebas rapidas, sin ONNX, sin LAME, sin disco.
+    pub(super) const G: Geom = Geom {
+        n_fft: 256,
+        hop: 64,
+        frames: 1500,
+        seg: 95000,
+    };
 
-    fn seno(n: usize, hz: f64, amp: f32, rate: u32) -> Vec<f32> {
+    pub(super) fn seno(n: usize, hz: f64, amp: f32, rate: u32) -> Vec<f32> {
         (0..n)
             .map(|i| ((std::f64::consts::TAU * hz * i as f64 / rate as f64).sin() as f32) * amp)
             .collect()
     }
 
-    /// Referencia: el bucle de bloque completo de 3.1.08-3.1.15 (PCM entero en RAM).
-    fn bloque_completo(l: &[f32], r: &[f32]) -> Vec<f32> {
-        let n = l.len();
-        let trim = K_FFT / 2;
-        let chunk = K_HOP * (K_DIM_T - 1);
-        let gen = chunk - 2 * trim;
-        let n_chunks = (n + gen - 1) / gen;
-        let total_len = trim * 2 + n_chunks * gen;
-        let mut padded = vec![vec![0f32; total_len]; 2];
-        padded[0][trim..trim + n].copy_from_slice(l);
-        padded[1][trim..trim + n].copy_from_slice(r);
-        let stft = KStft::new();
-        let plane = K_DIM_F * K_DIM_T;
-        let mut result: Vec<Vec<f32>> = vec![Vec::new(); 2];
-        let mut data = vec![0f32; 4 * plane];
-        for ci in 0..n_chunks {
-            let start = ci * gen;
-            for ch in 0..2 {
-                let seg = &padded[ch][start..start + chunk];
-                let (a, b) = data[(ch * 2) * plane..(ch * 2 + 2) * plane].split_at_mut(plane);
-                stft.forward(seg, a, b);
-            }
-            let o = identidad(&data).unwrap();
-            for ch in 0..2 {
-                let re = &o[(ch * 2) * plane..(ch * 2 + 1) * plane];
-                let im = &o[(ch * 2 + 1) * plane..(ch * 2 + 2) * plane];
-                let w = stft.inverse(re, im, chunk);
-                result[ch].extend(w[trim..trim + gen].iter().map(|v| v * K_COMPENSATE));
-            }
-        }
-        let mut inter = Vec::with_capacity(2 * n);
-        for j in 0..n {
-            inter.push(result[0][j]);
-            inter.push(result[1][j]);
-        }
-        inter
-    }
-
-    /// 12 s sinteticos = 3 bloques y 2 costuras; sin ONNX, sin LAME, sin disco.
-    #[test]
-    fn kar_stream_3116_paridad_y_costuras() {
-        let t0 = std::time::Instant::now();
-        let n = K_RATE as usize * 12;
-        let gen = K_HOP * (K_DIM_T - 1) - K_FFT;
-        assert_eq!((n + gen - 1) / gen, 3, "12 s deben dar 3 bloques");
-        // Rampa de 100 ms al entrar y salir: un seno que arranca de golpe en la
-        // muestra 0 da 1,6e-3 en el borde por el corte a 3072 bins (igual en
-        // el bloque completo); con rampa el borde queda como el resto.
-        let rampa = |mut v: Vec<f32>| {
-            let f = K_RATE as usize / 10;
-            let m = v.len();
-            for i in 0..f {
-                let g = i as f32 / f as f32;
-                v[i] *= g;
-                v[m - 1 - i] *= g;
-            }
-            v
-        };
-        let l = rampa(seno(n, 440.0, 0.5, K_RATE));
-        let r = rampa(seno(n, 330.0, 0.4, K_RATE));
-        let referencia = bloque_completo(&l, &r);
-
-        // Paquetes de 1152 (MP3) con uno de 1000 cada 7 para mover los cortes.
+    /// Paquetes de 1152 (MP3) con uno de 1000 cada 7 para mover los cortes.
+    pub(super) fn fuente(
+        l: Vec<f32>,
+        r: Vec<f32>,
+    ) -> impl FnMut() -> Result<Option<Vec<(f32, f32)>>, String> {
         let mut pos = 0usize;
         let mut k = 0usize;
-        let mut next = || -> Result<Option<Vec<(f32, f32)>>, String> {
-            if pos >= n {
+        move || {
+            if pos >= l.len() {
                 return Ok(None);
             }
             let step = if k % 7 == 3 { 1000 } else { 1152 };
             k += 1;
-            let end = (pos + step).min(n);
+            let end = (pos + step).min(l.len());
             let p: Vec<(f32, f32)> = (pos..end).map(|i| (l[i], r[i])).collect();
             pos = end;
             Ok(Some(p))
-        };
+        }
+    }
+
+    pub(super) fn stats_lr(l: &[f32], r: &[f32]) -> Stats {
+        stats_from(&mut fuente(l.to_vec(), r.to_vec())).unwrap()
+    }
+
+    /// Modelo falso: stem s = a_s * mezcla (mismos canales).
+    pub(super) fn falso(a: [f32; 4]) -> impl FnMut(&[f32]) -> Result<Vec<f32>, String> {
+        move |d: &[f32]| {
+            assert_eq!(d.len(), G.in_len());
+            let plane = G.bins() * G.frames;
+            let mut o = vec![0f32; G.out_len()];
+            for s in 0..STEMS {
+                for c in 0..2 {
+                    for ri in 0..2 {
+                        let dst = (2 * (s * 2 + c) + ri) * plane;
+                        let src = (2 * c + ri) * plane;
+                        for q in 0..plane {
+                            o[dst + q] = a[s] * d[src + q];
+                        }
+                    }
+                }
+            }
+            Ok(o)
+        }
+    }
+
+    /// 12 s = 12 ventanas con bordes: instrumental = mezcla - media en todas
+    /// las muestras, sin clics en las costuras.
+    #[test]
+    fn kar_scnet_stream_paridad_y_costuras() {
+        let t0 = std::time::Instant::now();
+        let n = K_RATE as usize * 12;
+        let l = seno(n, 440.0, 0.5, K_RATE);
+        let r = seno(n, 330.0, 0.4, K_RATE);
+        let st = stats_lr(&l, &r);
+        let mut next = fuente(l.clone(), r.clone());
         let mut out: Vec<f32> = Vec::new();
         let mut emit = |x: &[f32]| -> Result<(), String> {
             out.extend_from_slice(x);
             Ok(())
         };
-        let mut inf = |d: &[f32]| identidad(d);
-        let got = kar_stream(&mut next, &mut inf, &mut emit, n).unwrap();
+        let mut inf = falso([0.25, 0.25, 0.5, 0.0]);
+        let got = kar_stream_with(&G, &st, &mut next, &mut inf, &mut emit, None).unwrap();
         assert_eq!(got, n);
         assert_eq!(out.len(), 2 * n);
-        assert!(out == referencia, "streaming distinto al bloque completo");
-
-        let mut peor = 0f32;
-        let mut peor_costura = 0f32;
+        let step = G.step() as i64;
+        let border = G.border() as i64;
+        let mut peor = 0f64;
+        let mut peor_costura = 0f64;
         for i in 0..n {
-            let d = (out[2 * i] / K_COMPENSATE - l[i])
+            let d = (out[2 * i] as f64 - (l[i] as f64 - st.mean))
                 .abs()
-                .max((out[2 * i + 1] / K_COMPENSATE - r[i]).abs());
+                .max((out[2 * i + 1] as f64 - (r[i] as f64 - st.mean)).abs());
             peor = peor.max(d);
-            if (i as i64 - gen as i64).abs() < 64 || (i as i64 - 2 * gen as i64).abs() < 64 {
+            // Costuras: inicios de ventana (k * step) menos el borde.
+            let pos = i as i64 + border;
+            let k = (pos + step / 2) / step;
+            if (pos - k * step).abs() < 64 {
                 peor_costura = peor_costura.max(d);
             }
         }
         println!(
-            "KAR3116 n={n} bloques=3 peor={peor:.2e} costuras={peor_costura:.2e} en {:?}",
+            "KARSCNET n={n} peor={peor:.2e} costuras={peor_costura:.2e} en {:?}",
             t0.elapsed()
         );
-        assert!(peor < 1e-3, "salto de {peor}");
-        assert!(peor_costura < 1e-3, "clic en costura de {peor_costura}");
+        assert!(peor < 1e-4, "salto de {peor}");
+        assert!(peor_costura < 1e-4, "clic en costura de {peor_costura}");
     }
 
     #[test]
-    fn kar_stream_3116_corta_y_resampler_continuo() {
+    fn kar_scnet_corta_y_resampler_continuo() {
         // Menos de 1 s: mismo error que antes y sin emitir nada.
-        let mut una = true;
-        let mut next = || -> Result<Option<Vec<(f32, f32)>>, String> {
-            if una {
-                una = false;
-                Ok(Some(vec![(0.0, 0.0); 1000]))
-            } else {
-                Ok(None)
-            }
-        };
+        let l = vec![0f32; 1000];
+        let st = stats_lr(&l, &l);
+        let mut next = fuente(l.clone(), l.clone());
         let mut emitidas = 0usize;
         let mut emit = |x: &[f32]| -> Result<(), String> {
             emitidas += x.len();
             Ok(())
         };
-        let mut inf = |d: &[f32]| identidad(d);
-        let e = kar_stream(&mut next, &mut inf, &mut emit, 0).unwrap_err();
+        let mut inf = falso([1.0; 4]);
+        let e = kar_stream_with(&G, &st, &mut next, &mut inf, &mut emit, None).unwrap_err();
         assert_eq!(e, "Pista demasiado corta");
         assert_eq!(emitidas, 0);
 
@@ -8776,8 +8516,19 @@ mod kar_stream_3116_tests {
         let peor = (0..m)
             .map(|i| (a[i].0 - b[i].0).abs().max((a[i].1 - b[i].1).abs()))
             .fold(0f32, f32::max);
-        println!("KAR3116 resampler {} muestras, peor {peor:.2e}", m);
+        println!("KARSCNET resampler {} muestras, peor {peor:.2e}", m);
         assert!(peor < 1e-4);
+    }
+
+    #[test]
+    fn kar_scnet_backend_falla_limpio_sin_modelo() {
+        let e = karaoke_backend("no_existe_scnet.onnx").err().unwrap();
+        assert!(e.contains("no encontrado"), "{e}");
+        let p = std::env::temp_dir().join(format!("kar_scnet_{}.onnx", std::process::id()));
+        std::fs::write(&p, b"no es onnx").unwrap();
+        let e = karaoke_backend(&p.to_string_lossy()).err().unwrap();
+        assert!(e.starts_with("Modelo inválido"), "{e}");
+        let _ = std::fs::remove_file(&p);
     }
 }
 
@@ -9841,8 +9592,8 @@ mod master_3112_tests {
     }
 }
 
-/// 3.1.22 (Pendiente 22c): pausa del duty-cycle, hilo de ORT con PriorityGuard
-/// y builder sin spinning. Sin modelo ONNX y sin tocar ReGenial.
+/// 3.1.22 (Pendiente 22c): pausa del duty-cycle y pool de rten con
+/// PriorityGuard. Sin modelo ONNX y sin tocar ReGenial.
 #[cfg(test)]
 mod kar_3122_tests {
     #[test]
@@ -9858,30 +9609,23 @@ mod kar_3122_tests {
     }
 
     #[test]
-    fn kar_3122_eco_spawn_corre_el_trabajo_bajo_priority_guard() {
+    fn kar_3122_pool_de_rten_nace_con_priority_guard() {
         let fuera = super::PRIO_DEPTH.with(|d| d.get());
-        let h = super::eco_spawn(|| {
-            let dentro = super::PRIO_DEPTH.with(|d| d.get());
-            assert_eq!(dentro, 1, "el hilo de ORT debe nacer con PriorityGuard");
-        })
-        .unwrap();
-        h.join().unwrap();
+        let pool = super::kar_eco_pool();
+        let dentro: Vec<u32> =
+            pool.run(|| rayon::broadcast(|_| super::PRIO_DEPTH.with(|d| d.get())));
+        assert_eq!(dentro.len(), super::master_worker_cap());
+        assert!(
+            dentro.iter().all(|&d| d == 1),
+            "los hilos de rten deben nacer con PriorityGuard: {dentro:?}"
+        );
         assert_eq!(super::PRIO_DEPTH.with(|d| d.get()), fuera);
-    }
-
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    #[test]
-    fn kar_3122_builder_acepta_spinning_false_y_eco_threads() {
-        use ort::environment::ThreadManager;
-        let b = super::kar_session_builder();
-        assert!(b.is_ok(), "builder: {:?}", b.err());
-        let h = super::eco_spawn(|| ()).unwrap();
-        assert!(<super::EcoThreads as ThreadManager>::join(h).is_ok());
     }
 }
 
 #[cfg(test)]
 mod vocals_3191_tests {
+    use super::kar_scnet_tests::{falso, fuente, seno, stats_lr, G};
     use super::*;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
@@ -9897,12 +9641,6 @@ mod vocals_3191_tests {
     fn limpiar(p: &Path) {
         let _ = std::fs::remove_file(p);
         let _ = std::fs::remove_file(part_of(p));
-    }
-
-    fn seno(n: usize, hz: f64, amp: f32) -> Vec<f32> {
-        (0..n)
-            .map(|i| ((std::f64::consts::TAU * hz * i as f64 / K_RATE as f64).sin() as f32) * amp)
-            .collect()
     }
 
     /// Lee y valida la cabecera; devuelve las muestras.
@@ -9930,54 +9668,39 @@ mod vocals_3191_tests {
 
     #[test]
     fn vocals_3191_voz_con_clamp_sin_nan() {
-        assert_eq!(K_COMPENSATE, 1.022);
         let casos = [
-            (0.5f32, 0.2f32),
-            (1.0, -1.0),
-            (-1.0, 1.0),
-            (f32::MAX, -f32::MAX),
-            (f32::MIN, f32::MAX),
-            (f32::NAN, 0.0),
-            (0.0, f32::NAN),
-            (f32::INFINITY, f32::INFINITY),
-            (f32::NEG_INFINITY, 0.0),
-            (f32::MIN_POSITIVE, -f32::MIN_POSITIVE),
+            0.5f32,
+            1.0,
+            -1.0,
+            f32::MAX,
+            f32::MIN,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MIN_POSITIVE,
         ];
-        for (m, i) in casos {
-            let v = vocal_sample(m, i);
-            assert!(v.is_finite() && (-1.0..=1.0).contains(&v), "{m} {i} -> {v}");
-            let s = (v * 32767.0).round() as i16;
-            assert!(s >= -32767);
+        for v in casos {
+            let s = vocal_sample(v);
+            assert!(s.is_finite() && (-1.0..=1.0).contains(&s), "{v} -> {s}");
+            assert!((s * 32767.0).round() as i16 >= -32767);
         }
-        assert!((vocal_sample(0.5, 0.2) - (0.5 - 0.2 * 1.022)).abs() < 1e-6);
-        assert_eq!(vocal_sample(1.0, -1.0), 1.0);
-        assert_eq!(vocal_sample(-1.0, 1.0), -1.0);
-        assert_eq!(vocal_sample(f32::NAN, 0.0), 0.0);
-        assert_eq!(vocal_sample(f32::INFINITY, f32::INFINITY), 0.0);
+        assert_eq!(vocal_sample(0.25), 0.25);
+        assert_eq!(vocal_sample(3.0), 1.0);
+        assert_eq!(vocal_sample(-3.0), -1.0);
+        assert_eq!(vocal_sample(f32::NAN), 0.0);
+        assert_eq!(vocal_sample(f32::INFINITY), 1.0);
     }
 
     #[test]
     fn vocals_3191_wav_streaming_y_k_identico() {
         let t0 = std::time::Instant::now();
         let n = K_RATE as usize * 12;
-        let gen = K_HOP * (K_DIM_T - 1) - K_FFT;
-        assert_eq!((n + gen - 1) / gen, 3, "12 s deben dar 3 ventanas");
-        let l = seno(n, 440.0, 0.5);
-        let r = seno(n, 330.0, 0.4);
-        let fuente = |l: Vec<f32>, r: Vec<f32>| {
-            let mut pos = 0usize;
-            move || -> Result<Option<Vec<(f32, f32)>>, String> {
-                if pos >= l.len() {
-                    return Ok(None);
-                }
-                let end = (pos + 1152).min(l.len());
-                let p: Vec<(f32, f32)> = (pos..end).map(|i| (l[i], r[i])).collect();
-                pos = end;
-                Ok(Some(p))
-            }
-        };
+        let l = seno(n, 440.0, 0.5, K_RATE);
+        let r = seno(n, 330.0, 0.4, K_RATE);
+        let st = stats_lr(&l, &r);
 
         // 1) _K: con voz y sin voz el instrumental emitido es identico.
+        let a = [0.3f32, 0.3, 0.3, 0.5];
         let mut sin_voz: Vec<f32> = Vec::new();
         {
             let mut next = fuente(l.clone(), r.clone());
@@ -9985,8 +9708,8 @@ mod vocals_3191_tests {
                 sin_voz.extend_from_slice(x);
                 Ok(())
             };
-            let mut inf = |d: &[f32]| -> Result<Vec<f32>, String> { Ok(d.to_vec()) };
-            assert_eq!(kar_stream(&mut next, &mut inf, &mut emit, n).unwrap(), n);
+            let got = kar_stream_with(&G, &st, &mut next, &mut falso(a), &mut emit, None).unwrap();
+            assert_eq!(got, n);
         }
         let ruta = tmp("k");
         limpiar(&ruta);
@@ -9997,8 +9720,8 @@ mod vocals_3191_tests {
                 con_voz.extend_from_slice(x);
                 Ok(())
             };
-            let mut inf = |d: &[f32]| -> Result<Vec<f32>, String> { Ok(d.to_vec()) };
-            let got = kar_stream_with(&mut next, &mut inf, &mut emit, n, Some(&ruta)).unwrap();
+            let got = kar_stream_with(&G, &st, &mut next, &mut falso(a), &mut emit, Some(&ruta))
+                .unwrap();
             assert_eq!(got, n);
         }
         assert!(sin_voz == con_voz, "el _K cambio con la voz activada");
@@ -10006,15 +9729,16 @@ mod vocals_3191_tests {
         let _ = leer_wav(&ruta);
         limpiar(&ruta);
 
-        // 2) Instrumental en cero: la voz es la mezcla; WAV en 3 ventanas,
-        //    duracion y continuidad contra un resampleo de una sola pasada.
+        // 2) Todo es voz (stem 3): el WAV es la mezcla mono a 16 kHz; duracion
+        //    y continuidad contra un resampleo de una sola pasada.
         let ruta = tmp("ok");
         limpiar(&ruta);
         {
             let mut next = fuente(l.clone(), r.clone());
             let mut emit = |_x: &[f32]| -> Result<(), String> { Ok(()) };
-            let mut inf = |d: &[f32]| -> Result<Vec<f32>, String> { Ok(vec![0f32; d.len()]) };
-            let got = kar_stream_with(&mut next, &mut inf, &mut emit, n, Some(&ruta)).unwrap();
+            let mut inf = falso([0.0, 0.0, 0.0, 1.0]);
+            let got =
+                kar_stream_with(&G, &st, &mut next, &mut inf, &mut emit, Some(&ruta)).unwrap();
             assert_eq!(got, n);
         }
         assert!(!part_of(&ruta).exists(), "quedo el .part");
@@ -10027,7 +9751,7 @@ mod vocals_3191_tests {
         );
         let mono: Vec<(f32, f32)> = (0..n)
             .map(|i| {
-                let m = 0.5 * (l[i] + r[i]);
+                let m = (0.5 * (l[i] as f64 + r[i] as f64) - st.mean) as f32;
                 (m, m)
             })
             .collect();
@@ -10054,27 +9778,20 @@ mod vocals_3191_tests {
     #[test]
     fn vocals_3191_error_y_ruta_invalida_no_dejan_archivos() {
         let n = K_RATE as usize * 12;
-        let l = seno(n, 440.0, 0.5);
+        let l = seno(n, 440.0, 0.5, K_RATE);
+        let st = stats_lr(&l, &l);
         let ruta = tmp("err");
         limpiar(&ruta);
         let part = part_of(&ruta);
-        let mut pos = 0usize;
-        let mut next = || -> Result<Option<Vec<(f32, f32)>>, String> {
-            if pos >= n {
-                return Ok(None);
-            }
-            let end = (pos + 1152).min(n);
-            let p: Vec<(f32, f32)> = (pos..end).map(|i| (l[i], l[i])).collect();
-            pos = end;
-            Ok(Some(p))
-        };
+        let mut next = fuente(l.clone(), l.clone());
         let mut llamadas = 0usize;
+        let mut base = falso([0.3, 0.3, 0.3, 0.5]);
         let mut inf = |d: &[f32]| -> Result<Vec<f32>, String> {
             llamadas += 1;
-            if llamadas >= 2 {
+            if llamadas >= 3 {
                 Err("falla simulada".to_string())
             } else {
-                Ok(d.to_vec())
+                base(d)
             }
         };
         let mut vio_part = false;
@@ -10085,7 +9802,7 @@ mod vocals_3191_tests {
                 }
                 Ok(())
             };
-            kar_stream_with(&mut next, &mut inf, &mut emit, n, Some(&ruta)).unwrap_err()
+            kar_stream_with(&G, &st, &mut next, &mut inf, &mut emit, Some(&ruta)).unwrap_err()
         };
         assert_eq!(e, "falla simulada");
         assert!(vio_part, "el .part debia existir mientras escribia");
@@ -10096,14 +9813,15 @@ mod vocals_3191_tests {
         let malo = std::env::temp_dir()
             .join(format!("vocals_3191_no_existe_{}", std::process::id()))
             .join("v.wav");
+        let vacio = stats_lr(&[], &[]);
         let mut nada = || -> Result<Option<Vec<(f32, f32)>>, String> { Ok(None) };
         let mut emitidas = 0usize;
         let mut emit = |x: &[f32]| -> Result<(), String> {
             emitidas += x.len();
             Ok(())
         };
-        let mut inf = |d: &[f32]| -> Result<Vec<f32>, String> { Ok(d.to_vec()) };
-        assert!(kar_stream_with(&mut nada, &mut inf, &mut emit, 0, Some(&malo)).is_err());
+        let mut inf = falso([1.0; 4]);
+        assert!(kar_stream_with(&G, &vacio, &mut nada, &mut inf, &mut emit, Some(&malo)).is_err());
         assert_eq!(emitidas, 0);
         assert!(!malo.exists() && !part_of(&malo).exists());
     }

@@ -15,18 +15,18 @@ mp3lame-encoder = "0.2"
 rustfft = "6"
 # 3.2.55: arbitro de octava BPM (Beat This! final0 int8). Crate MIT, rten MIT/Apache, puro Rust.
 beat-this = { version = "=1.1.0", default-features = false }
+# Karaoke IA (_K): SCNet estandar int8 sobre rten 0.24 (MIT/Apache, Rust puro,
+# el mismo motor de Beat This!) en las 4 plataformas. rayon (MIT/Apache) solo
+# para bajar la prioridad de los hilos de rten.
+rten = "=0.24.0"
+rten-tensor = "=0.24.0"
+rayon = "1"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 cpal = "0.15"
-# Karaoke IA en escritorio: ONNX Runtime (MIT), binarios oficiales de pyke.
-ort = "=2.0.0-rc.10"
 # Letras offline (3.1.92): whisper.cpp (MIT). Compilar necesita cmake,
 # MSVC o clang y libclang (LIBCLANG_PATH) por bindgen.
 whisper-rs = "=0.16.0"
-
-[target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
-# Karaoke IA en Android/iOS: Rust puro, sin nativos.
-tract-onnx = "0.21"
 
 # 3.2.55: Beat This! (rten) optimizado tambien en debug/pruebas; sin esto una
 # inferencia de 30 s tarda ~5 min en cargo test. No cambia el build release.
