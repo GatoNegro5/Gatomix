@@ -39,11 +39,16 @@ pub struct Opts {
     pub threads: u32,
     /// Generos que siempre van a `Por clasificar` (y nunca a TCON).
     pub revisar: Vec<String>,
+    /// v3 (t517u): modo exportador de embeddings (solo lectura del audio).
+    pub exportar: Option<PathBuf>,
+    /// Posiciones relativas de los recortes a exportar (ordenadas).
+    pub posiciones: Vec<f64>,
 }
 
 pub const USAGE: &str = "gatomix_genero_lote --dir <carpeta> [--out <carpeta>] [--model-dir <carpeta>]\n\
   [--dry-run] [--umbral 0.40] [--revisar \"Genero A,Genero B\"] [--limit N] [--spread]\n\
   [--match <texto>] [--threads 2]\n\
+  [--exportar-embeddings <archivo.jsonl> [--posiciones 0.12,0.22,...]]\n\
   [--write --autorizado-gabriel (--backup <carpeta> | --no-backup)]\n\
 Por defecto solo lectura: clasifica con CLAP2-XS int8 + cabecita y escribe el\n\
 informe (JSONL, TSV, resumen) en --out. Nunca mueve ni borra archivos.\n\
@@ -72,7 +77,10 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
         umbral: DEFAULT_UMBRAL,
         threads: 2,
         revisar: Vec::new(),
+        exportar: None,
+        posiciones: Vec::new(),
     };
+    let mut posiciones: Option<Vec<f64>> = None;
     let mut have_dir = false;
     let mut i = 0;
     while i < args.len() {
@@ -118,6 +126,21 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                     .filter(|s| !s.is_empty())
                     .collect();
             }
+            "--exportar-embeddings" => o.exportar = Some(PathBuf::from(val("--exportar-embeddings")?)),
+            "--posiciones" => {
+                let mut v = Vec::new();
+                for t in val("--posiciones")?.split(',').map(|t| t.trim()).filter(|t| !t.is_empty()) {
+                    let p: f64 = t.parse().map_err(|_| format!("--posiciones: '{t}' no es un numero"))?;
+                    if !(p.is_finite() && (0.0..=1.0).contains(&p)) {
+                        return Err("--posiciones deben estar entre 0 y 1".into());
+                    }
+                    v.push(p);
+                }
+                if v.is_empty() {
+                    return Err("--posiciones vacio".into());
+                }
+                posiciones = Some(clap2_genre::posiciones_union(&[&v]));
+            }
             "--help" | "-h" => return Err(String::new()),
             other => return Err(format!("argumento desconocido: {other}")),
         }
@@ -125,6 +148,15 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
     }
     if !have_dir {
         return Err("falta --dir".into());
+    }
+    match (&o.exportar, posiciones) {
+        (Some(_), Some(p)) => o.posiciones = p,
+        (Some(_), None) => o.posiciones = clap2_genre::posiciones_union(&[&clap2_genre::POS, &clap2_genre::POS8]),
+        (None, Some(_)) => return Err("--posiciones solo con --exportar-embeddings".into()),
+        (None, None) => {}
+    }
+    if o.exportar.is_some() && o.write {
+        return Err("--exportar-embeddings es solo lectura: no se combina con --write".into());
     }
     if o.write {
         if !o.authorized {
@@ -652,6 +684,121 @@ fn latest_rows(rows: Vec<Row>) -> Vec<Row> {
 
 // ----------------------------------------------------------------------- run
 
+// ------------------------------------------------- exportador de embeddings
+
+/// Una linea JSONL del exportador: ruta, carpeta, duracion, posiciones, RMS
+/// (dBFS) y embeddings L2 de cada recorte.
+pub fn export_line(path: &str, carpeta: &str, dur: f64, clips: &[clap2_genre::ClipEmb], secs: f64) -> String {
+    let pos = clips.iter().map(|c| format!("{:.4}", c.pos)).collect::<Vec<_>>().join(",");
+    let rms = clips.iter().map(|c| format!("{:.2}", c.rms_db)).collect::<Vec<_>>().join(",");
+    let emb = clips
+        .iter()
+        .map(|c| format!("[{}]", c.emb.iter().map(|x| format!("{x:.6}")).collect::<Vec<_>>().join(",")))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"path\":\"{}\",\"carpeta\":\"{}\",\"dur\":{dur:.3},\"segundos\":{secs:.3},\"pos\":[{pos}],\"rms_db\":[{rms}],\"emb\":[{emb}]}}",
+        esc(path),
+        esc(carpeta)
+    )
+}
+
+/// Ruta de una linea ya exportada sin error (para reanudar); None si hubo error.
+pub fn exported_path(line: &str) -> Option<String> {
+    let v = mini_json::parse(line).ok()?;
+    if v.get("error").map_or(false, |e| *e != mini_json::V::Null) {
+        return None;
+    }
+    v.get("path").and_then(|x| x.str()).map(|x| x.to_string())
+}
+
+fn run_export(o: &Opts, engine: &Clap2Genre, out: &Path) -> i32 {
+    if out.starts_with(&o.dir) {
+        eprintln!("gatomix_genero_lote: --exportar-embeddings no puede ir dentro de --dir (solo lectura)");
+        return 2;
+    }
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Err(e) = fs::create_dir_all(parent) {
+            eprintln!("gatomix_genero_lote: no se pudo crear {}: {e}", parent.display());
+            return 4;
+        }
+    }
+    let done: HashSet<String> = fs::read_to_string(out)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(exported_path)
+        .collect();
+    let all = list_mp3(&o.dir);
+    let pending: Vec<PathBuf> = all
+        .iter()
+        .filter(|p| {
+            o.matches
+                .as_ref()
+                .map(|m| p.file_name().map(|n| n.to_string_lossy().to_lowercase().contains(m)).unwrap_or(false))
+                .unwrap_or(true)
+        })
+        .filter(|p| !done.contains(&p.to_string_lossy().to_string()))
+        .cloned()
+        .collect();
+    let todo = pick(pending, o.limit, o.spread);
+    println!(
+        "gatomix_genero_lote [exportar_embeddings] dir={} mp3={} ya_exportados={} a_procesar={} recortes={} -> {}",
+        o.dir.display(),
+        all.len(),
+        done.len(),
+        todo.len(),
+        o.posiciones.len(),
+        out.display()
+    );
+    let mut f = match fs::OpenOptions::new().create(true).append(true).open(out) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("gatomix_genero_lote: no se pudo abrir {}: {e}", out.display());
+            return 4;
+        }
+    };
+    let (t_all, mut errores) = (Instant::now(), 0usize);
+    for (i, p) in todo.iter().enumerate() {
+        let t0 = Instant::now();
+        let ps = p.to_string_lossy().to_string();
+        let carpeta = p
+            .parent()
+            .and_then(|d| d.strip_prefix(&o.dir).ok())
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let res = clap2_genre::decode_mono(p).and_then(|(m, r)| {
+            let dur = m.len() as f64 / r as f64;
+            engine.embed_clips(&m, r, &o.posiciones).map(|c| (dur, c))
+        });
+        let line = match &res {
+            Ok((dur, c)) => export_line(&ps, &carpeta, *dur, c, t0.elapsed().as_secs_f64()),
+            Err(e) => {
+                errores += 1;
+                format!("{{\"path\":\"{}\",\"error\":\"{}\"}}", esc(&ps), esc(e))
+            }
+        };
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
+        println!(
+            "[{}/{}] {:.2}s {}{}",
+            i + 1,
+            todo.len(),
+            t0.elapsed().as_secs_f64(),
+            ps,
+            res.as_ref().err().map(|e| format!(" ERROR {e}")).unwrap_or_default()
+        );
+    }
+    let tt = t_all.elapsed().as_secs_f64();
+    println!(
+        "exportar_embeddings: {} procesados, {} errores, {:.1} s ({:.2} s/cancion)",
+        todo.len(),
+        errores,
+        tt,
+        if todo.is_empty() { 0.0 } else { tt / todo.len() as f64 }
+    );
+    if errores > 0 { 1 } else { 0 }
+}
+
 pub fn run(args: Vec<String>) -> i32 {
     let o = match parse_args(&args) {
         Ok(o) => o,
@@ -686,6 +833,9 @@ pub fn run(args: Vec<String>) -> i32 {
             return 3;
         }
     };
+    if let Some(out) = &o.exportar {
+        return run_export(&o, &engine, out);
+    }
     if let Err(e) = fs::create_dir_all(&o.out) {
         eprintln!("gatomix_genero_lote: no se pudo crear --out {}: {e}", o.out.display());
         return 4;
@@ -796,6 +946,43 @@ mod tests {
         for bad in [&["--dir", "X", "--umbral", "1.5"][..], &["--dir", "X", "--umbral", "x"], &["--dir", "X", "--bogus"], &["--dir", "X", "--threads", "0"]] {
             assert!(parse_args(&a(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn genero_lote_exportar_embeddings_flags() {
+        let o = parse_args(&a(&["--dir", "X", "--exportar-embeddings", "E.jsonl"])).unwrap();
+        assert_eq!(o.exportar, Some(PathBuf::from("E.jsonl")));
+        assert_eq!(o.posiciones.len(), 13); // por defecto: union de las 5 + las 8
+        let o = parse_args(&a(&["--dir", "X", "--exportar-embeddings", "E.jsonl", "--posiciones", "0.5, 0.2"])).unwrap();
+        assert_eq!(o.posiciones, vec![0.2, 0.5]);
+        assert_eq!(opts().exportar, None);
+        for bad in [
+            &["--dir", "X", "--exportar-embeddings", "E", "--posiciones", "1.5"][..],
+            &["--dir", "X", "--exportar-embeddings", "E", "--posiciones", "x"],
+            &["--dir", "X", "--exportar-embeddings", "E", "--posiciones", ","],
+            &["--dir", "X", "--posiciones", "0.5"],
+            &["--dir", "X", "--exportar-embeddings", "E", "--write", "--autorizado-gabriel", "--no-backup"],
+        ] {
+            assert!(parse_args(&a(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn genero_lote_linea_de_embeddings_ida_y_vuelta() {
+        let clips = vec![
+            clap2_genre::ClipEmb { pos: 0.12, rms_db: -18.25, emb: vec![0.6, -0.8] },
+            clap2_genre::ClipEmb { pos: 0.5, rms_db: -9.5, emb: vec![1.0, 0.0] },
+        ];
+        let l = export_line("C:\\M\\Salsa\\a \"b\".mp3", "Salsa", 201.5, &clips, 1.25);
+        let v = mini_json::parse(&l).unwrap();
+        assert_eq!(v.get("path").unwrap().str(), Some("C:\\M\\Salsa\\a \"b\".mp3"));
+        assert_eq!(v.get("dur").unwrap().num(), Some(201.5));
+        assert_eq!(v.get("pos").unwrap().arr().unwrap().len(), 2);
+        assert_eq!(v.get("rms_db").unwrap().arr().unwrap()[0].num(), Some(-18.25));
+        let e = v.get("emb").unwrap().arr().unwrap();
+        assert_eq!(e[0].arr().unwrap().iter().map(|x| x.num().unwrap()).collect::<Vec<_>>(), vec![0.6, -0.8]);
+        assert_eq!(exported_path(&l).as_deref(), Some("C:\\M\\Salsa\\a \"b\".mp3"));
+        assert_eq!(exported_path("{\"path\":\"x\",\"error\":\"malo\"}"), None); // con error se reintenta
     }
 
     #[test]

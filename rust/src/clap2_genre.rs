@@ -32,6 +32,14 @@ pub const CLIP_S: f64 = 10.0;
 pub const CLIP_N: usize = 320_000;
 pub const EMB_DIM: usize = 320;
 pub const POS: [f64; 5] = [0.20, 0.35, 0.50, 0.65, 0.80];
+/// v3 (Gabriel t517u): 8 recortes repartidos en el cuerpo del tema (12..88 %),
+/// lejos de la intro y del final.
+pub const POS8: [f64; 8] = [0.12, 0.22, 0.33, 0.44, 0.55, 0.66, 0.77, 0.88];
+/// Piso del RMS en dBFS (silencio digital).
+pub const RMS_FLOOR_DB: f32 = -120.0;
+/// Con `rms_descartar_db`, un recorte por debajo de este nivel cuenta como
+/// silencio/intro y no entra al agregado.
+pub const RMS_SILENCIO_DB: f32 = -45.0;
 
 pub const MODEL_FILE: &str = "clap2_xs_int8.onnx";
 pub const HEAD_FILE: &str = "clap2_genre_head.json";
@@ -265,33 +273,103 @@ impl Frontal {
     }
 }
 
-/// Muestra de inicio de cada recorte: max(0, dur*pos - 5 s), redondeado a
-/// 0,01 s como la referencia de entrenamiento.
-pub fn clip_starts(n_samples: usize, rate: u32) -> [usize; 5] {
+/// Muestra de inicio de cada recorte para posiciones relativas `pos`:
+/// max(0, dur*pos - 5 s), redondeado a 0,01 s como la referencia de entrenamiento.
+pub fn clip_starts_at(n_samples: usize, rate: u32, pos: &[f64]) -> Vec<usize> {
     let dur = n_samples as f64 / rate as f64;
-    let mut out = [0usize; 5];
-    for (o, p) in out.iter_mut().zip(POS.iter()) {
-        let st = ((dur * p - 5.0).max(0.0) * 100.0).round() / 100.0;
-        *o = ((st * rate as f64).round() as usize).min(n_samples);
-    }
-    out
-}
-
-/// Los 5 recortes de 10 s a 32 kHz (ceros al final si el tema es corto).
-pub fn clips(mono: &[f32], rate: u32) -> Vec<Vec<f32>> {
-    let seg = (CLIP_S * rate as f64).round() as usize;
-    clip_starts(mono.len(), rate)
-        .iter()
-        .map(|&a| {
-            let b = (a + seg).min(mono.len());
-            let mut c = resample(&mono[a..b], rate, SR);
-            c.resize(CLIP_N, 0.0);
-            c
+    pos.iter()
+        .map(|p| {
+            let st = ((dur * p - 5.0).max(0.0) * 100.0).round() / 100.0;
+            ((st * rate as f64).round() as usize).min(n_samples)
         })
         .collect()
 }
 
+/// Los 5 inicios de siempre (POS).
+pub fn clip_starts(n_samples: usize, rate: u32) -> [usize; 5] {
+    let v = clip_starts_at(n_samples, rate, &POS);
+    [v[0], v[1], v[2], v[3], v[4]]
+}
+
+/// Recortes de 10 s a 32 kHz en las posiciones `pos` (ceros al final si el
+/// tema es corto).
+pub fn clips_at(mono: &[f32], rate: u32, pos: &[f64]) -> Vec<Vec<f32>> {
+    clips_rms_at(mono, rate, pos).into_iter().map(|(c, _)| c).collect()
+}
+
+/// Igual que `clips_at`, mas el RMS (dBFS) del audio real de cada recorte
+/// (antes del relleno con ceros).
+pub fn clips_rms_at(mono: &[f32], rate: u32, pos: &[f64]) -> Vec<(Vec<f32>, f32)> {
+    let seg = (CLIP_S * rate as f64).round() as usize;
+    clip_starts_at(mono.len(), rate, pos)
+        .iter()
+        .map(|&a| {
+            let b = (a + seg).min(mono.len());
+            let mut c = resample(&mono[a..b], rate, SR);
+            let r = rms_dbfs(&c);
+            c.resize(CLIP_N, 0.0);
+            (c, r)
+        })
+        .collect()
+}
+
+/// Los 5 recortes de siempre (POS).
+pub fn clips(mono: &[f32], rate: u32) -> Vec<Vec<f32>> {
+    clips_at(mono, rate, &POS)
+}
+
+/// RMS en dBFS (20*log10(rms)), con piso RMS_FLOOR_DB.
+pub fn rms_dbfs(x: &[f32]) -> f32 {
+    if x.is_empty() {
+        return RMS_FLOOR_DB;
+    }
+    let ms = x.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / x.len() as f64;
+    if ms <= 1e-12 {
+        return RMS_FLOOR_DB;
+    }
+    ((10.0 * ms.log10()) as f32).max(RMS_FLOOR_DB)
+}
+
+/// Union ordenada y sin repetidos de varios juegos de posiciones.
+pub fn posiciones_union(sets: &[&[f64]]) -> Vec<f64> {
+    let mut v: Vec<f64> = sets.iter().flat_map(|s| s.iter().cloned()).collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    v.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    v
+}
+
+/// Embedding de un recorte con su posicion relativa y su RMS (exportador).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipEmb {
+    pub pos: f64,
+    pub rms_db: f32,
+    pub emb: Vec<f32>,
+}
+
 // ------------------------------------------------------------------ cabecita
+
+/// Como se juntan los recortes de una cancion (bloque "recortes.agregado" de
+/// la cabecita). v2 = ProbMedia; v3 (t517u) decide la cabecita.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Agregado {
+    /// Media de las probabilidades de cada recorte.
+    ProbMedia,
+    /// Media de log-probabilidades (media geometrica renormalizada).
+    LogProbMedia,
+    /// Media de los embeddings L2 (renormalizada) y una sola pasada lineal.
+    EmbMedia,
+}
+
+impl Agregado {
+    pub fn parse(s: &str) -> Result<Agregado, String> {
+        Ok(match s {
+            "media_de_probabilidades_por_recorte" | "prob_media" => Agregado::ProbMedia,
+            "media_de_log_probabilidades" | "logprob_media" => Agregado::LogProbMedia,
+            "media_de_embeddings_l2" | "emb_media" => Agregado::EmbMedia,
+            o => return Err(format!("cabecita: agregado desconocido '{o}'")),
+        })
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Head {
@@ -302,6 +380,12 @@ pub struct Head {
     pub alto: f32,
     pub medio: f32,
     pub model_sha256: String,
+    /// Posiciones relativas de los recortes (por defecto POS).
+    pub posiciones: Vec<f64>,
+    pub agregado: Agregado,
+    /// Si esta, se ignoran los recortes con RMS < (max RMS - este valor) o
+    /// < RMS_SILENCIO_DB (intros y silencios); nunca quedan cero recortes.
+    pub rms_descartar_db: Option<f32>,
 }
 
 impl Head {
@@ -324,6 +408,28 @@ impl Head {
             .and_then(|x| x.str())
             .unwrap_or("")
             .to_string();
+        let rec = v.get("recortes");
+        let posiciones = match rec.and_then(|r| r.get("posiciones")) {
+            None => POS.to_vec(),
+            Some(p) => {
+                let p: Vec<f64> = p.arr().ok_or("cabecita: recortes.posiciones no es lista")?.iter().map(|x| x.num().unwrap_or(f64::NAN)).collect();
+                if p.is_empty() || p.iter().any(|x| !(x.is_finite() && (0.0..=1.0).contains(x))) {
+                    return Err("cabecita: recortes.posiciones invalidas".into());
+                }
+                p
+            }
+        };
+        let agregado = match rec.and_then(|r| r.get("agregado")) {
+            None => Agregado::ProbMedia,
+            Some(a) => Agregado::parse(a.str().ok_or("cabecita: recortes.agregado no es texto")?)?,
+        };
+        let rms_descartar_db = match rec.and_then(|r| r.get("rms_descartar_db")) {
+            None | Some(mini_json::V::Null) => None,
+            Some(x) => match x.num() {
+                Some(d) if d.is_finite() && d > 0.0 => Some(d as f32),
+                _ => return Err("cabecita: recortes.rms_descartar_db debe ser > 0".into()),
+            },
+        };
         let dim = w.first().map(|r| r.len()).unwrap_or(0);
         if generos.is_empty()
             || generos.iter().any(|g| g.is_empty())
@@ -335,7 +441,7 @@ impl Head {
         {
             return Err("cabecita con dimensiones o valores invalidos".into());
         }
-        Ok(Head { version, generos, w, b, alto, medio, model_sha256 })
+        Ok(Head { version, generos, w, b, alto, medio, model_sha256, posiciones, agregado, rms_descartar_db })
     }
 
     pub fn dim(&self) -> usize {
@@ -356,6 +462,61 @@ impl Head {
         ex.iter().map(|v| (v / s) as f32).collect()
     }
 
+    /// Junta los recortes de una cancion segun `agregado` (y el descarte por
+    /// RMS si la cabecita lo pide). Devuelve probabilidades que suman 1.
+    pub fn aggregate(&self, clips: &[ClipEmb]) -> Vec<f32> {
+        let k = self.b.len();
+        if clips.is_empty() {
+            return vec![1.0 / k as f32; k];
+        }
+        let mut sel: Vec<&ClipEmb> = match self.rms_descartar_db {
+            None => clips.iter().collect(),
+            Some(d) => {
+                let mx = clips.iter().map(|c| c.rms_db).fold(f32::NEG_INFINITY, f32::max);
+                clips.iter().filter(|c| c.rms_db >= mx - d && c.rms_db > RMS_SILENCIO_DB).collect()
+            }
+        };
+        if sel.is_empty() {
+            sel = clips.iter().collect();
+        }
+        let n = sel.len() as f32;
+        match self.agregado {
+            Agregado::ProbMedia => {
+                let mut pm = vec![0f32; k];
+                for c in &sel {
+                    for (s, v) in pm.iter_mut().zip(self.proba(&c.emb)) {
+                        *s += v / n;
+                    }
+                }
+                pm
+            }
+            Agregado::LogProbMedia => {
+                let mut lm = vec![0f64; k];
+                for c in &sel {
+                    for (s, v) in lm.iter_mut().zip(self.proba(&c.emb)) {
+                        *s += (v as f64 + 1e-9).ln() / n as f64;
+                    }
+                }
+                let m = lm.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                let ex: Vec<f64> = lm.iter().map(|v| (v - m).exp()).collect();
+                let s: f64 = ex.iter().sum();
+                ex.iter().map(|v| (v / s) as f32).collect()
+            }
+            Agregado::EmbMedia => {
+                let d = sel[0].emb.len();
+                let mut e = vec![0f32; d];
+                for c in &sel {
+                    for (s, v) in e.iter_mut().zip(&c.emb) {
+                        *s += v;
+                    }
+                }
+                let nrm = e.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+                e.iter_mut().for_each(|x| *x /= nrm);
+                self.proba(&e)
+            }
+        }
+    }
+
     /// "alto" (>= alto), "medio" (>= medio) o "bajo".
     pub fn nivel(&self, p: f32) -> &'static str {
         if p >= self.alto {
@@ -368,7 +529,7 @@ impl Head {
     }
 }
 
-/// Resultado de una cancion: media de las probabilidades de los 5 recortes.
+/// Resultado de una cancion (probabilidades ya agregadas por la cabecita).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Guess {
     pub probs: Vec<f32>,
@@ -469,16 +630,20 @@ impl Clap2Genre {
         Ok(e)
     }
 
+    /// Recortes y agregado segun la cabecita (v2: 5 recortes, media de
+    /// probabilidades; v3: lo que diga su bloque "recortes").
     pub fn classify_pcm(&self, mono: &[f32], rate: u32) -> Result<Guess, String> {
-        let cl = clips(mono, rate);
-        let mut pm = vec![0f32; self.head.b.len()];
-        for c in &cl {
-            let pr = self.head.proba(&self.embed(c)?);
-            for (s, v) in pm.iter_mut().zip(&pr) {
-                *s += v / cl.len() as f32;
-            }
-        }
-        Ok(Guess::from_probs(pm))
+        let cl = self.embed_clips(mono, rate, &self.head.posiciones)?;
+        Ok(Guess::from_probs(self.head.aggregate(&cl)))
+    }
+
+    /// Embeddings (con RMS) de los recortes en las posiciones `pos`.
+    pub fn embed_clips(&self, mono: &[f32], rate: u32, pos: &[f64]) -> Result<Vec<ClipEmb>, String> {
+        clips_rms_at(mono, rate, pos)
+            .into_iter()
+            .zip(pos)
+            .map(|((c, r), p)| Ok(ClipEmb { pos: *p, rms_db: r, emb: self.embed(&c)? }))
+            .collect()
     }
 
     pub fn classify_path(&self, path: &Path) -> Result<Guess, String> {
@@ -747,6 +912,27 @@ mod tests {
     }
 
     #[test]
+    fn clap2_genre_posiciones_configurables_8_recortes_y_rms() {
+        // Las 5 de siempre salen igual por la ruta generica.
+        let n = 200 * 48000;
+        assert_eq!(clip_starts_at(n, 48000, &POS), clip_starts(n, 48000).to_vec());
+        // 8 recortes en el cuerpo: 12..88 % de 200 s menos 5 s.
+        let s8: Vec<usize> = [19, 39, 61, 83, 105, 127, 149, 171].iter().map(|s| s * 48000).collect();
+        assert_eq!(clip_starts_at(n, 48000, &POS8), s8);
+        let c = clips_at(&vec![0.1f32; 20 * 44100], 44100, &POS8);
+        assert_eq!(c.len(), 8);
+        assert!(c.iter().all(|v| v.len() == CLIP_N));
+        // RMS en dBFS: constante 0,5 -> -6,02 dB; silencio -> piso -120 dB.
+        assert!((rms_dbfs(&vec![0.5f32; 1000]) + 6.0206).abs() < 1e-3);
+        assert_eq!(rms_dbfs(&vec![0.0f32; 1000]), -120.0);
+        assert_eq!(rms_dbfs(&[]), -120.0);
+        // La union 5 + 8 queda ordenada y sin repetidos (13 posiciones).
+        let u = posiciones_union(&[&POS, &POS8]);
+        assert_eq!(u.len(), 13);
+        assert!(u.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
     fn clap2_genre_json_minimo() {
         let v = mini_json::parse(r#" {"a":[1,-2.5e-3,3E2],"s":"Espa\u00f1ol \"x\"","o":{"t":true,"n":null}} "#).unwrap();
         let a = v.get("a").unwrap().arr().unwrap();
@@ -780,6 +966,64 @@ mod tests {
         assert!(Head::from_json(&head_json("[[1,0],[0],[0,0]]", "[0,0,0]")).is_err());
         assert!(Head::from_json(&head_json("[[1,0],[0,1],[0,0]]", "[0,0]")).is_err());
         assert!(Head::from_json(r#"{"generos":["a"],"b":[0],"W":[[1]]}"#).is_err()); // sin umbrales
+    }
+
+    #[test]
+    fn clap2_genre_cabecita_v3_recortes_y_agregado_desde_json() {
+        // v2 sin bloque "recortes": las 5 posiciones y media de probabilidades.
+        let h = Head::from_json(&head_json("[[1,0],[0,1],[0,0]]", "[0,0,0]")).unwrap();
+        assert_eq!((h.posiciones.clone(), h.agregado, h.rms_descartar_db), (POS.to_vec(), Agregado::ProbMedia, None));
+        // v2 real trae la descripcion larga del agregado: sigue siendo ProbMedia.
+        let v2 = r#"{"version":2,"recortes":{"posiciones":[0.2,0.35,0.5,0.65,0.8],"agregado":"media_de_probabilidades_por_recorte"},"umbrales":{"alto":0.5,"medio":0.4},"generos":["a","b"],"b":[0,0],"W":[[1],[0]]}"#;
+        let h = Head::from_json(v2).unwrap();
+        assert_eq!((h.posiciones.clone(), h.agregado), (POS.to_vec(), Agregado::ProbMedia));
+        let v3 = |rec: &str| format!(r#"{{"version":3,"recortes":{rec},"umbrales":{{"alto":0.5,"medio":0.4}},"generos":["a","b"],"b":[0,0],"W":[[1],[0]]}}"#);
+        let h = Head::from_json(&v3(r#"{"posiciones":[0.12,0.22,0.33,0.44,0.55,0.66,0.77,0.88],"agregado":"media_de_embeddings_l2","rms_descartar_db":10}"#)).unwrap();
+        assert_eq!((h.version, h.posiciones.clone(), h.agregado, h.rms_descartar_db), (3, POS8.to_vec(), Agregado::EmbMedia, Some(10.0)));
+        assert_eq!(Head::from_json(&v3(r#"{"agregado":"media_de_log_probabilidades"}"#)).unwrap().agregado, Agregado::LogProbMedia);
+        for bad in [r#"{"posiciones":[1.5]}"#, r#"{"posiciones":[]}"#, r#"{"agregado":"moda"}"#, r#"{"rms_descartar_db":-3}"#] {
+            assert!(Head::from_json(&v3(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn clap2_genre_agregado_prob_logprob_emb_y_descarte_rms() {
+        let mut h = Head::from_json(&head_json("[[1,0],[0,1],[0,0]]", "[0,0,0]")).unwrap();
+        let ce = |e: [f32; 2], r: f32| ClipEmb { pos: 0.5, rms_db: r, emb: e.to_vec() };
+        let cl = vec![ce([2.0, 0.0], -12.0), ce([0.0, 2.0], -14.0)];
+        let (pa, pb) = (h.proba(&[2.0, 0.0]), h.proba(&[0.0, 2.0]));
+        // Media de probabilidades.
+        let m = h.aggregate(&cl);
+        for k in 0..3 {
+            assert!((m[k] - (pa[k] + pb[k]) / 2.0).abs() < 1e-6);
+        }
+        // Media de log-probabilidades (media geometrica renormalizada).
+        h.agregado = Agregado::LogProbMedia;
+        let g: Vec<f32> = (0..3).map(|k| (pa[k] * pb[k]).sqrt()).collect();
+        let gs: f32 = g.iter().sum();
+        let m = h.aggregate(&cl);
+        for k in 0..3 {
+            assert!((m[k] - g[k] / gs).abs() < 1e-5);
+        }
+        // Media de embeddings L2: (2,0)+(0,2) -> (1,1)/sqrt2.
+        h.agregado = Agregado::EmbMedia;
+        let r = std::f32::consts::FRAC_1_SQRT_2;
+        let m = h.aggregate(&cl);
+        let want = h.proba(&[r, r]);
+        for k in 0..3 {
+            assert!((m[k] - want[k]).abs() < 1e-6);
+        }
+        // Descarte por RMS: el recorte 30 dB por debajo del mas fuerte no cuenta.
+        h.rms_descartar_db = Some(10.0);
+        let cl2 = vec![ce([2.0, 0.0], -12.0), ce([0.0, 2.0], -42.0)];
+        let m = h.aggregate(&cl2);
+        let want = h.proba(&[1.0, 0.0]);
+        for k in 0..3 {
+            assert!((m[k] - want[k]).abs() < 1e-6);
+        }
+        // Si todos son silencio se usan todos (nunca queda vacio).
+        let cl3 = vec![ce([2.0, 0.0], -120.0), ce([0.0, 2.0], -120.0)];
+        assert!((h.aggregate(&cl3).iter().sum::<f32>() - 1.0).abs() < 1e-5);
     }
 
     #[test]
