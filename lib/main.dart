@@ -19,6 +19,7 @@ import 'providers/dj_ui_provider.dart';
 import 'providers/pipeline_provider.dart';
 
 import 'core/audio/dj_audio_handler.dart';
+import 'core/beat_this_model_assets.dart';
 import 'core/brand_paths.dart' show migrateBrandCache;
 import 'core/hal/platform_strategy.dart';
 import 'core/platform/platform_registry.dart';
@@ -114,6 +115,10 @@ Future<void> main([List<String> args = const []]) async {
 
     // 🛠️ BINDING 2: Inicialización del Motor Nativo DSP en Rust
     await RustLib.init();
+
+    // 3.2.55: modelo Beat This! del BPM (Android/iPhone: carpeta para Rust y
+    // extraccion en segundo plano; escritorio: nada). Nunca lanza.
+    await BeatThisModelAssets.start();
 
     // 🛠️ BINDING 3: Inicialización del Motor de Reproducción de Audio (libmpv)
     MediaKit.ensureInitialized();

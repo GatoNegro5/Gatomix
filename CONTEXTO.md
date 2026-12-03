@@ -9,6 +9,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 
 **1. Estado actual**
 - Ultima release: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
+- 2026-12-02: BPM 3.2.55 en commit local (sin push ni tag; pubspec sigue `3.2.54+30254`): se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en CI y en dispositivo real.
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -23,6 +24,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 - Origen Internet/Biblioteca en la cola de Radio (chips, contador, tooltip corto), v3.2.49.
 - Cola por BPM sin pares 2:1 / 1:2 (`stationSmartShuffle` en `genre_stations.dart`), v3.2.49.
 - DIF-45: silencio con CPU al 100% tras cambiar Radio -> Fiesta en una transicion. Causa NO confirmada; el trace mostraba el cruce completo y la entrante "sonando" sin audio. Si vuelve: capturar `%TEMP%\gatomix_livedj_trace.txt` y CPU antes de cerrar la app.
+- BPM 3.2.55 (2026-12-02): arbitro Beat This! final0 int8 empaquetado para las 4 plataformas; commit local. Pendiente validacion en CI y en dispositivo real, y autorizacion de push/tag.
 - Reordenar la cola (pedido de Gabriel): no hecho.
 - 241 temas por masterizar y el tema de Hollies: pendientes.
 
@@ -89,7 +91,7 @@ Android/iOS: orientación forzada a horizontal y wakelock activo (`lib/main.dart
 - **Pausa** congela todo, también a mitad de mezcla: ambos decks, fade, rampas y timers de fase (`mix_pause.dart`).
 - **Crossfade DAWN:** logarítmico, sin sin/cos en la ganancia. Nunca cortar audio.
 - **Duración real:** `exact_duration_ms` (Rust) manda barra, línea roja y disparo. Masterizar reescribe TLEN; >10 s de diferencia → `GMX_LEN_MISMATCH`, sin recortar.
-- **BPM exacto (Masterizar, LAB, Descargas YT y barrido):** recta por mínimos cuadrados sobre los golpes; hipótesis de octava ×2, ×½, ×4/3, ×3/4. Grid segmentado si deriva >0,02 BPM o residuo >60 ms. Etiquetas `GMX_GRID` (ancla;periodo + segmentos), `GMX_ANALYSIS=3031`, TBPM con punto y 2 decimales. Versión 3031 = salto rápido; versión vieja = solo re-mide BPM/grid/TLEN sin tocar audio; archivo nuevo = masterizado completo. TBPM legado (`17312`, `144`, UTF-16) se lee pero no se cree.
+- **BPM exacto (Masterizar, LAB, Descargas YT y barrido):** recta por mínimos cuadrados sobre los golpes. Desde 3.2.55 (2026-12-02) la octava la arbitra Beat This! final0 int8 (MIT; crate `beat-this`/`rten`): de lo medido ×½, ×1 y ×2 gana el más cercano a la referencia (4 %, se conservan los decimales); si ninguno calza manda Beat This!; sin modelo queda lo medido. El TBPM viejo del archivo ya no manda (se retira la regla 3.1.10 `reconcile_tbpm`). Grid segmentado si deriva >0,02 BPM o residuo >60 ms. Etiquetas `GMX_GRID` (ancla;periodo + segmentos), `GMX_ANALYSIS=3031`, TBPM con punto y 2 decimales. Versión 3031 = salto rápido; versión vieja = solo re-mide BPM/grid/TLEN sin tocar audio; archivo nuevo = masterizado completo. TBPM legado (`17312`, `144`, UTF-16) se lee pero no se cree.
 - **Masterizado no destructivo:** BS.1770/ReplayGain y silencios a ID3; no recodificar salvo −14 LUFS fuera de ±0,3 (un solo encode). Una canción a la vez, prioridad baja, sin afinidad manual.
 - **EQ adaptativa + sonoridad:** `AdaptiveEq`, 10 bandas `equalizer` (±3 dB máx.), sonoridad desplazando bandas; toda cadena `af` pasa por `AfCaps.sanitize`.
 - **Letras:** matcher LRCLIB único (Automix y Letras), duración ±2 s. Fuera de `GatoMix_LAB` nunca se pisa un `.lrc`; dentro, reemplazo con `.lrc.bak`.
@@ -1177,3 +1179,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, crate y bindings FFI (no regenerados), llave .jks solo como secreto del CI, karaoke sin cambios.
   Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo-medio. `install_mac.sh` (releases/latest/download/GatoMix-MacOS.zip) sigue dando 404 hasta un release completo (aceptado).
+- 3.2.55 (2026-12-02; pubspec sigue `3.2.54+30254` hasta el release; commit local, sin push ni tag): Pedido: Gabriel (t482u, t483u Paso 1, t484u Paso 2, t485u: "ok has el commit") mismo motor de BPM en las 4 plataformas.
+  Cambio: se retira la regla 3.1.10 (`reconcile_tbpm`): el TBPM viejo del archivo ya no manda. Arbitro unico de octava Beat This! final0 int8 (MIT; crate `beat-this` 1.1.0 / `rten`) en `rust/src/beat_this_octave.rs`: de lo medido ×1/2, ×1 y ×2 gana el mas cercano a la referencia (4 %, se conservan los decimales); si ninguno calza manda Beat This!; sin modelo queda lo medido. Modelos en `assets/models/beat_this/` (22.975.915 B + 270.742 B), declarados en `pubspec.yaml`. Escritorio: Rust los lee junto al exe/bundle. Android/iPhone: `lib/core/beat_this_model_assets.dart` extrae a soporte (idempotente, segundo plano) y publica `GMX_BEAT_THIS_DIR` con setenv, sin FFI, tras `RustLib.init()` en `lib/main.dart` y `lib/djiphone/main.dart`.
+  Prueba: `cargo test -j 2 --lib -- beat_this tbpm bpm grid` 35/35; Dart `beat_this_model_assets_test` 8/8; freeze verdes. Laptop (release, letras en paralelo): 1 inferencia de 30 s = 8,40 s, ref 119,92 sobre bateria a 120.
+  Plataformas (Win | Mac | Android | iPhone): Win si | Mac si | Android si | iPhone si. Pendiente validacion en CI y en dispositivo real.
+  Se conserva: FFI/`frb_generated.*`, `bpm_exact.rs`, mezclas/UI, `test/freeze/`, ReGenial, sonido.
+  Se mueve/compacta: nada.
+  Se elimina: `reconcile_tbpm` y los tests que fijaban 3.1.10.
+  Riesgo: medio-bajo (23 MB al repo y al soporte del telefono; ~8 s extra por cancion en la laptop; rutas de bundle Mac/iPhone sin prueba en dispositivo).
