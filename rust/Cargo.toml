@@ -69,3 +69,9 @@ path = "src/bin/gmx_master.rs"
 [[bin]]
 name = "gatomix_bpm_lote"
 path = "src/bin/gatomix_bpm_lote.rs"
+
+# 3.2.56: programa unico de genero por carpeta (CLAP2-XS int8 sobre rten, solo lectura
+# por defecto). Mismo motor que rust/src/clap2_genre.rs; no cambia el crate ni el FFI.
+[[bin]]
+name = "gatomix_genero_lote"
+path = "src/bin/gatomix_genero_lote.rs"
