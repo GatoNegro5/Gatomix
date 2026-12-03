@@ -10,6 +10,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 **1. Estado actual**
 - Ultima release: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
 - 2026-12-02: BPM 3.2.55 en commit local (sin push ni tag; pubspec sigue `3.2.54+30254`): se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en CI y en dispositivo real.
+- 2026-12-02: Karaoke `_K` en commits locales (sin push ni tag): SCNet estandar int8 sobre `rten` 0.24 reemplaza por completo a UVR HQ_3 (`ort` en escritorio, `tract` en movil); modelo empaquetado en las 4 plataformas, sin descargas. La UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI y en dispositivo real.
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -25,6 +26,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 - Cola por BPM sin pares 2:1 / 1:2 (`stationSmartShuffle` en `genre_stations.dart`), v3.2.49.
 - DIF-45: silencio con CPU al 100% tras cambiar Radio -> Fiesta en una transicion. Causa NO confirmada; el trace mostraba el cruce completo y la entrante "sonando" sin audio. Si vuelve: capturar `%TEMP%\gatomix_livedj_trace.txt` y CPU antes de cerrar la app.
 - BPM 3.2.55 (2026-12-02): arbitro Beat This! final0 int8 empaquetado para las 4 plataformas; commit local. Pendiente validacion en CI y en dispositivo real, y autorizacion de push/tag.
+- Karaoke `_K` SCNet (2026-12-02): motor Rust + modelo empaquetado en commits locales; UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI (ya sin `ort-sys`) y en dispositivo real, y autorizacion de push/tag.
 - Reordenar la cola (pedido de Gabriel): no hecho.
 - 241 temas por masterizar y el tema de Hollies: pendientes.
 
@@ -50,7 +52,7 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 
 | Campo | Valor |
 |---|---|
-| Repo | GatoNegro5/GatoMix · Flutter/Dart + Riverpod · media_kit/libmpv · Rust (symphonia, LAME, ort/tract) vía FFI |
+| Repo | GatoNegro5/GatoMix · Flutter/Dart + Riverpod · media_kit/libmpv · Rust (symphonia, LAME, rten) vía FFI |
 | Plataformas | Windows · Android · macOS · iPhone (`lib/djiphone/`) |
 | Carpeta | `C:\GatoMix` (laptop) · `/workspace/GatoMix` (box) |
 | Integración | Gabriel fusiona a `qa/v20`/`main` y crea los tags. Ningún agente ni bot |
@@ -1187,3 +1189,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   Se mueve/compacta: nada.
   Se elimina: `reconcile_tbpm` y los tests que fijaban 3.1.10.
   Riesgo: medio-bajo (23 MB al repo y al soporte del telefono; ~8 s extra por cancion en la laptop; rutas de bundle Mac/iPhone sin prueba en dispositivo).
+- _K SCNet (2026-12-02; pubspec sigue `3.2.54+30254` hasta el release; commits locales, sin push ni tag): Pedido: Gabriel (t487u-t497u investigacion y benchmark, t497u "elimina todo resquicio anterior y deja solo este", t499u Paso 1, t502u Paso 2) reemplazar el karaoke HQ_3 por SCNet.
+  Cambio: Paso 1 (Rust): nuevo `rust/src/scnet_karaoke.rs` (SCNet estandar int8, pesos MIT, sobre `rten` 0.24 = mismo motor de Beat This!; 2 pasadas con Hann, normaliza con media/desviacion de toda la pista, en streaming por ventanas de 11 s; instrumental = bateria+bajo+otros, voz = stem 3). `core_dsp.rs`: karaoke reescrito sobre ese modulo con las mismas firmas FFI (`karaoke_separate`, `karaoke_separate_with`, `karaoke_progress`, `karaoke_cancel`); hilos de rten con PriorityGuard y pausa 15 %; voz WAV 16 kHz del stem de voz. Se retiran `ort`, `tract-onnx`, HQ_3, `K_COMPENSATE`, `EcoThreads` y el arreglo `ort-sys`/`ORTB` de `release.yml`. Paso 2 (Dart): modelo `assets/models/scnet/scnet.int8.f32init.onnx` (13.071.287 B, SHA-256 b19a08d1e5d5973b92f532057fec742ee27100808e6180a0e700ee32c270c7d8) declarado en `pubspec.yaml`; `lib/core/scnet_model_assets.dart` lo extrae a `<soporte>/models/scnet` en las 4 plataformas (idempotente por tamano, `.part` + rename); `KaraokeEngine.ensureModel` usa ese asset: sin descarga de TRvlvr/model_repo ni HQ_3.
+  Prueba: Rust `cargo test -j 2 --lib` filtros `scnet_karaoke` (rojo 2/11 -> verde 13/13), `kar_` 5/5, `vocals_3191` 3/3, `anti_splice_3233` 3/3, `beat_this` 10/10, `bpm_lote` 10/10; en el box el motor Rust = referencia Python a 131,5 dB SNR en un tema de 204 s. Dart `scnet_model_assets_test` y `karaoke_engine_scnet_test` (rojo -> verde); freeze verdes.
+  Plataformas (Win | Mac | Android | iPhone): Win si | Mac si | Android si | iPhone si (rten Rust puro; sin binarios nativos de ONNX Runtime). Pendiente validacion en CI y en dispositivo real.
+  Se conserva: FFI/`frb_generated.*` (el comentario generado en `lib/src/rust/api/core_dsp.dart` aun nombra HQ_3 hasta la proxima regeneracion de FRB), `bpm_exact.rs`, `beat_this_octave.rs`, mezclas/UI, `test/freeze/`, ReGenial, modelos Whisper `ggml-*`. UI de karaoke sigue desactivada (DIF-50).
+  Se mueve/compacta: nada.
+  Se elimina: motor MDX/HQ_3 y sus pruebas (`kar_stream_3116`, `K_COMPENSATE`), dependencias `ort`/`tract-onnx` (y su arbol en `Cargo.lock`), descarga de TRvlvr; en disco, las 2 copias de `UVR-MDX-NET-Inst_HQ_3.onnx` en `%APPDATA%\com.example\{GatoMix,djstudio_player}\models`.
+  Riesgo: medio (13 MB al repo y al soporte; SCNet ~1,25x mas lento que HQ_3 en la laptop con 2 hilos; pesos MIT pero entrenados con MUSDB18-HQ; rutas de bundle Mac/iPhone sin prueba en dispositivo).

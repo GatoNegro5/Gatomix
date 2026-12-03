@@ -88,6 +88,8 @@ flutter:
     - assets/branding/gatomix_wordmark.png
     # 3.2.55: modelo Beat This! final0 int8 (BPM, MIT); Rust lo lee en escritorio, Android/iPhone lo extraen.
     - assets/models/beat_this/
+    # _K Paso 2: modelo de karaoke SCNet estandar int8 (MIT, rten 0.24); se extrae a soporte en las 4 plataformas.
+    - assets/models/scnet/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

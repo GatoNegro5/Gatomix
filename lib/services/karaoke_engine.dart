@@ -10,19 +10,18 @@ import 'package:gatomix/src/rust/api/whisper_lrc.dart' as rust_whisper;
 
 import '../core/gatomix_store.dart' show readTrackDna, saveWhisperLang;
 import '../core/library_guard.dart';
+import '../core/scnet_model_assets.dart';
 import '../core/splice_retry.dart';
 import '../core/lyric_ai_align.dart' show parseTimedWordsJson;
 import '../core/lyric_match.dart' show lyricMayDownload;
 import '../providers/pipeline_provider.dart' show HeavyWorkGate;
 
-/// Karaoke IA 100 % en proceso (Rust + ONNX, modelo MDX-Net/UVR).
+/// Karaoke IA 100 % en proceso (Rust + ONNX, SCNet estandar int8 sobre rten).
 /// Sin Python, sin Demucs, sin FFmpeg. Genera `<nombre>_K.mp3` junto a la
-/// pista original. El modelo (~64 MB) se descarga la primera vez.
+/// pista original. El modelo (13 MB) viaja empaquetado en las 4 plataformas
+/// y se extrae una vez a soporte (`ScnetModelAssets`); sin descargas.
 class KaraokeEngine {
-  static const String modelFile = 'UVR-MDX-NET-Inst_HQ_3.onnx';
-  static const String modelUrl =
-      'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/$modelFile';
-  static const int _modelMinBytes = 60 * 1024 * 1024;
+  static const String modelFile = ScnetModelAssets.modelFile;
   static const String suffix = '_K';
 
   /// 3.1.93: letra offline (whisper.cpp) en escritorio. Modelo base q5_1
@@ -138,11 +137,15 @@ class KaraokeEngine {
     return (karaokeNeedsWork(srcMs: srcMs, kMs: kMs), srcMs);
   }
 
-  static Future<String> ensureModel({void Function(double)? onProgress}) =>
-      _ensureDownload(modelFile, modelUrl, _modelMinBytes, onProgress);
+  /// Ruta del modelo SCNet empaquetado (extraido a `<soporte>/models/scnet`).
+  static Future<String> ensureModel({
+    Future<String> Function()? supportDir,
+    ScnetAssetLoader? load,
+  }) =>
+      ScnetModelAssets.ensure(supportDir: supportDir, load: load);
 
-  /// 3.1.93: el modelo de Whisper va a la misma carpeta `models` que el
-  /// `.onnx`, una sola vez, con `.part` y rename (mismo patron).
+  /// 3.1.93: el modelo de Whisper va a la carpeta `models` de soporte, una
+  /// sola vez, con `.part` y rename.
   static Future<String> ensureWhisperModel({
     String? lang,
     void Function(double)? onProgress,
@@ -470,11 +473,7 @@ class KaraokeEngine {
     var done = 0;
     try {
       onStatus?.call('Preparando modelo de IA…');
-      final model = await ensureModel(
-        onProgress: (p) => onStatus?.call(
-          'Descargando modelo de IA (solo la 1.ª vez): ${(p * 100).round()}%',
-        ),
-      );
+      final model = await ensureModel();
 
       final files = _collect(path);
       if (files.isEmpty) onStatus?.call('No hay pistas pendientes.');
