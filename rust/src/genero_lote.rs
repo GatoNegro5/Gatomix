@@ -1,5 +1,8 @@
 //! 3.2.56 (Genero Paso 1, Gabriel t504u/t505u): programa unico de genero por
-//! carpeta con el motor `clap2_genre` (CLAP2-XS int8 + cabecita v2).
+//! carpeta con el motor `clap2_genre` (CLAP2-XS int8 + cabecita v2/v3).
+//! 3.2.57 (t519u): `--artistas` aplica el catalogo `artistas_genero.json`
+//! (modulo `artistas_genero`) sobre la prediccion del audio; opcional y
+//! retrocompatible: sin el flag el resultado es identico al de antes.
 //!
 //! Por defecto SOLO LECTURA (`--dry-run`): no abre nada en escritura dentro de
 //! `--dir`; el informe (JSONL + TSV + resumen) va a `--out`. El TSV trae por
@@ -18,6 +21,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::artistas_genero::{self as ag, Catalogo, Intervencion, Observacion};
 use crate::clap2_genre::{self, mini_json, Clap2Genre, Guess};
 
 pub const DEFAULT_UMBRAL: f32 = 0.40;
@@ -43,12 +47,22 @@ pub struct Opts {
     pub exportar: Option<PathBuf>,
     /// Posiciones relativas de los recortes a exportar (ordenadas).
     pub posiciones: Vec<f64>,
+    /// t519u: catalogo de artistas (`artistas_genero.json`).
+    pub artistas: Option<PathBuf>,
+    /// Registro TSV de artistas nuevos propuestos y de donde intervino el catalogo.
+    pub log_artistas: Option<PathBuf>,
+    /// Incorpora al catalogo los artistas nuevos consistentes (p >= 0.80); nunca toca `reglas_fijas`.
+    pub actualizar_artistas: bool,
+    /// Re-aplica el catalogo sobre un informe JSONL ya calculado (sin inferencia).
+    pub reaplicar: Option<PathBuf>,
 }
 
 pub const USAGE: &str = "gatomix_genero_lote --dir <carpeta> [--out <carpeta>] [--model-dir <carpeta>]\n\
   [--dry-run] [--umbral 0.40] [--revisar \"Genero A,Genero B\"] [--limit N] [--spread]\n\
   [--match <texto>] [--threads 2]\n\
   [--exportar-embeddings <archivo.jsonl> [--posiciones 0.12,0.22,...]]\n\
+  [--artistas <artistas_genero.json> [--log-artistas <log.tsv>] [--actualizar-artistas]\n\
+   [--reaplicar-informe <genero_solo_lectura.jsonl>]]\n\
   [--write --autorizado-gabriel (--backup <carpeta> | --no-backup)]\n\
 Por defecto solo lectura: clasifica con CLAP2-XS int8 + cabecita y escribe el\n\
 informe (JSONL, TSV, resumen) en --out. Nunca mueve ni borra archivos.\n\
@@ -79,6 +93,10 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
         revisar: Vec::new(),
         exportar: None,
         posiciones: Vec::new(),
+        artistas: None,
+        log_artistas: None,
+        actualizar_artistas: false,
+        reaplicar: None,
     };
     let mut posiciones: Option<Vec<f64>> = None;
     let mut have_dir = false;
@@ -141,6 +159,10 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                 }
                 posiciones = Some(clap2_genre::posiciones_union(&[&v]));
             }
+            "--artistas" => o.artistas = Some(PathBuf::from(val("--artistas")?)),
+            "--log-artistas" => o.log_artistas = Some(PathBuf::from(val("--log-artistas")?)),
+            "--actualizar-artistas" => o.actualizar_artistas = true,
+            "--reaplicar-informe" => o.reaplicar = Some(PathBuf::from(val("--reaplicar-informe")?)),
             "--help" | "-h" => return Err(String::new()),
             other => return Err(format!("argumento desconocido: {other}")),
         }
@@ -157,6 +179,15 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
     }
     if o.exportar.is_some() && o.write {
         return Err("--exportar-embeddings es solo lectura: no se combina con --write".into());
+    }
+    if o.artistas.is_none() && (o.log_artistas.is_some() || o.actualizar_artistas || o.reaplicar.is_some()) {
+        return Err("--log-artistas, --actualizar-artistas y --reaplicar-informe exigen --artistas".into());
+    }
+    if o.artistas.is_some() && o.exportar.is_some() {
+        return Err("--artistas no se combina con --exportar-embeddings".into());
+    }
+    if o.reaplicar.is_some() && (o.write || o.exportar.is_some()) {
+        return Err("--reaplicar-informe es solo lectura: no se combina con --write ni --exportar-embeddings".into());
     }
     if o.write {
         if !o.authorized {
@@ -278,6 +309,13 @@ pub struct Row {
     pub secs: f64,
     /// "medido" (solo lectura), "escrito" o "solo_txxx" (modo --write).
     pub accion: String,
+    /// Catalogo de artistas (t519u): artista normalizado, quien decidio el genero
+    /// ("audio" / "artista_fijo" / "artista_respaldo"; vacio si no se uso catalogo)
+    /// y la prediccion original del audio.
+    pub artista: String,
+    pub fuente: String,
+    pub genero_audio: String,
+    pub p_audio: f32,
 }
 
 fn esc(s: &str) -> String {
@@ -301,7 +339,7 @@ impl Row {
         let s = |v: &str| format!("\"{}\"", esc(v));
         let comp = self.companeros.iter().map(|c| s(c)).collect::<Vec<_>>().join(",");
         format!(
-            "{{\"path\":{},\"carpeta\":{},\"size\":{},\"mtime_ms\":{},\"ok\":{},\"error\":{},\"genero\":{},\"p\":{},\"genero2\":{},\"p2\":{},\"nivel\":{},\"destino\":{},\"tcon_actual\":{},\"companeros\":[{}],\"segundos\":{:.3},\"accion\":{}}}",
+            "{{\"path\":{},\"carpeta\":{},\"size\":{},\"mtime_ms\":{},\"ok\":{},\"error\":{},\"genero\":{},\"p\":{},\"genero2\":{},\"p2\":{},\"nivel\":{},\"destino\":{},\"tcon_actual\":{},\"companeros\":[{}],\"segundos\":{:.3},\"accion\":{},\"artista\":{},\"fuente\":{},\"genero_audio\":{},\"p_audio\":{}}}",
             s(&self.path),
             s(&self.carpeta),
             self.size,
@@ -317,7 +355,11 @@ impl Row {
             s(&self.tcon_actual),
             comp,
             self.secs,
-            s(&self.accion)
+            s(&self.accion),
+            s(&self.artista),
+            s(&self.fuente),
+            s(&self.genero_audio),
+            self.p_audio
         )
     }
 
@@ -346,6 +388,10 @@ impl Row {
                 .unwrap_or_default(),
             secs: n("segundos").unwrap_or(0.0),
             accion: st("accion").unwrap_or_default(),
+            artista: st("artista").unwrap_or_default(),
+            fuente: st("fuente").unwrap_or_default(),
+            genero_audio: st("genero_audio").unwrap_or_default(),
+            p_audio: n("p_audio").unwrap_or(0.0) as f32,
         })
     }
 
@@ -515,6 +561,10 @@ pub fn new_row(path: &Path, root: &Path) -> Row {
         companeros: companions(path),
         secs: 0.0,
         accion: "medido".into(),
+        artista: String::new(),
+        fuente: String::new(),
+        genero_audio: String::new(),
+        p_audio: 0.0,
     }
 }
 
@@ -529,7 +579,124 @@ pub fn fill_guess(row: &mut Row, g: &Guess, generos: &[String], nivel: &str, o: 
     row.ok = true;
 }
 
+/// t519u: pasa la prediccion del audio por el catalogo de artistas. `p` y
+/// `genero2` siguen siendo los del audio; si el catalogo cambia el genero, el
+/// destino es la carpeta de ese genero (salvo `--revisar`).
+pub fn aplicar_catalogo(row: &mut Row, cat: &Catalogo, artista_raw: &str, o: &Opts) {
+    let mut artista_raw = artista_raw.to_string();
+    if ag::clave_artista(&artista_raw).is_empty() {
+        // sin tag ni " - ": ultimo recurso, artista conocido al inicio del nombre
+        if let Some(k) = cat.artista_por_prefijo(&row.file_name()) {
+            artista_raw = k;
+        }
+    }
+    let artista_raw = artista_raw.as_str();
+    row.artista = ag::clave_artista(artista_raw);
+    row.genero_audio = row.genero.clone();
+    row.p_audio = row.p;
+    let (g, fuente) = cat.resolver(artista_raw, &row.genero_audio, row.p_audio);
+    row.fuente = fuente.to_string();
+    if fuente != ag::FUENTE_AUDIO {
+        row.genero = g;
+        row.destino = dest_folder(&row.genero, 1.0, o.umbral, &o.revisar).to_string();
+    }
+}
+
+/// Vuelve a la prediccion del audio (para re-aplicar otro catalogo).
+fn restaurar_audio(row: &mut Row, o: &Opts) {
+    if !row.fuente.is_empty() {
+        row.genero = row.genero_audio.clone();
+        row.destino = dest_folder(&row.genero, row.p, o.umbral, &o.revisar).to_string();
+    }
+}
+
+/// Re-aplica el catalogo a filas ya calculadas (sin inferencia). `leer` da el
+/// artista bruto de cada archivo (TPE1 o nombre). Las filas con error pasan intactas.
+pub fn reaplicar_filas(rows: Vec<Row>, cat: &Catalogo, o: &Opts, leer: &dyn Fn(&Path) -> String) -> Vec<Row> {
+    rows.into_iter()
+        .map(|mut r| {
+            if r.ok {
+                restaurar_audio(&mut r, o);
+                let art = leer(Path::new(&r.path));
+                aplicar_catalogo(&mut r, cat, &art, o);
+            }
+            r
+        })
+        .collect()
+}
+
+/// Canciones con artista y prediccion de audio, para proponer artistas nuevos.
+pub fn observaciones(rows: &[Row]) -> Vec<Observacion> {
+    rows.iter()
+        .filter(|r| r.ok && !r.fuente.is_empty() && !r.artista.is_empty())
+        .map(|r| Observacion { artista: r.artista.clone(), genero: r.genero_audio.clone(), p: r.p_audio, archivo: r.file_name() })
+        .collect()
+}
+
+/// Canciones donde el catalogo cambio el genero del audio.
+pub fn intervenciones(rows: &[Row]) -> Vec<Intervencion> {
+    rows.iter()
+        .filter(|r| r.ok && (r.fuente == ag::FUENTE_FIJO || r.fuente == ag::FUENTE_RESPALDO))
+        .map(|r| Intervencion {
+            archivo: r.file_name(),
+            artista: r.artista.clone(),
+            genero_audio: r.genero_audio.clone(),
+            p_audio: r.p_audio,
+            genero_final: r.genero.clone(),
+            fuente: r.fuente.clone(),
+        })
+        .collect()
+}
+
+/// Cierre de una corrida con catalogo: resumen, `--log-artistas` y `--actualizar-artistas`.
+pub fn cierre_artistas(o: &Opts, mut cat: Catalogo, rows: &[Row]) {
+    let props = cat.proponer(&observaciones(rows));
+    let inter = intervenciones(rows);
+    let fijo = inter.iter().filter(|i| i.fuente == ag::FUENTE_FIJO).count();
+    let (pa, pm, po) = props.iter().fold((0, 0, 0), |(a, m, x), p| match p.accion {
+        ag::Accion::AgregarArtista(_) => (a + 1, m, x),
+        ag::Accion::AgregarMultigenero => (a, m + 1, x),
+        ag::Accion::Observado => (a, m, x + 1),
+    });
+    println!(
+        "catalogo de artistas: {} canciones cambiadas ({} artista_fijo, {} artista_respaldo); propuestas: {} artistas, {} multigenero, {} observados",
+        inter.len(),
+        fijo,
+        inter.len() - fijo,
+        pa,
+        pm,
+        po
+    );
+    if let Some(l) = &o.log_artistas {
+        if let Some(parent) = l.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = fs::create_dir_all(parent);
+        }
+        match fs::write(l, ag::log_tsv(&props, &inter)) {
+            Ok(_) => println!("log de artistas: {}", l.display()),
+            Err(e) => eprintln!("gatomix_genero_lote: no se pudo escribir {}: {e}", l.display()),
+        }
+    }
+    if o.actualizar_artistas {
+        if let Some(p) = &o.artistas {
+            let (a, m) = cat.aplicar(&props);
+            if a + m == 0 {
+                println!("--actualizar-artistas: sin artistas nuevos que agregar");
+            } else {
+                match cat.guardar(p) {
+                    Ok(_) => println!("--actualizar-artistas: +{a} artistas, +{m} multigenero en {}", p.display()),
+                    Err(e) => eprintln!("gatomix_genero_lote: {e}"),
+                }
+            }
+        }
+    }
+}
+
 pub fn process_file(path: &Path, engine: &Clap2Genre, o: &Opts) -> Row {
+    process_file_con(path, engine, o, None)
+}
+
+/// Igual que `process_file`, con el catalogo de artistas aplicado ANTES de escribir etiquetas.
+pub fn process_file_con(path: &Path, engine: &Clap2Genre, o: &Opts, cat: Option<&Catalogo>) -> Row {
     let t0 = Instant::now();
     let mut row = new_row(path, &o.dir);
     match engine.classify_path(path) {
@@ -537,6 +704,9 @@ pub fn process_file(path: &Path, engine: &Clap2Genre, o: &Opts) -> Row {
         Ok(g) => {
             let nivel = engine.head.nivel(g.p);
             fill_guess(&mut row, &g, &engine.head.generos, nivel, o);
+            if let Some(c) = cat {
+                aplicar_catalogo(&mut row, c, &ag::leer_artista(path), o);
+            }
             if o.write {
                 let version = format!("clap2-xs-int8;cabecita v{}", engine.head.version);
                 let tcon = (row.destino != POR_CLASIFICAR).then(|| clap2_genre::tcon_label(&row.genero)).flatten();
@@ -573,12 +743,17 @@ fn cell(s: &str) -> String {
 
 pub fn tsv_text(rows: &[Row]) -> String {
     let col = collisions(rows);
+    let con_cat = rows.iter().any(|r| !r.fuente.is_empty());
     let mut s = String::from(
-        "archivo\tcarpeta_actual\tgenero\tp\tgenero2\tp2\tnivel\tcarpeta_destino\ttcon_actual\tn_companeros\tcompaneros\tcolision\tsegundos\taccion\terror\r\n",
+        "archivo\tcarpeta_actual\tgenero\tp\tgenero2\tp2\tnivel\tcarpeta_destino\ttcon_actual\tn_companeros\tcompaneros\tcolision\tsegundos\taccion\terror",
     );
+    if con_cat {
+        s.push_str("\tartista\tfuente\tgenero_audio\tp_audio");
+    }
+    s.push_str("\r\n");
     for (i, r) in rows.iter().enumerate() {
         s.push_str(&format!(
-            "{}\t{}\t{}\t{:.4}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.2}\t{}\t{}\r\n",
+            "{}\t{}\t{}\t{:.4}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.2}\t{}\t{}",
             cell(&r.file_name()),
             cell(&r.carpeta),
             cell(&r.genero),
@@ -595,6 +770,10 @@ pub fn tsv_text(rows: &[Row]) -> String {
             r.accion,
             cell(r.error.as_deref().unwrap_or(""))
         ));
+        if con_cat {
+            s.push_str(&format!("\t{}\t{}\t{}\t{:.4}", cell(&r.artista), r.fuente, cell(&r.genero_audio), r.p_audio));
+        }
+        s.push_str("\r\n");
     }
     s
 }
@@ -609,6 +788,8 @@ pub struct Summary {
     pub escritos: usize,
     pub por_destino: Vec<(String, usize)>,
     pub por_nivel: Vec<(String, usize)>,
+    /// Cuantas canciones decidio cada fuente (solo con catalogo de artistas).
+    pub por_fuente: Vec<(String, usize)>,
     pub avg_secs: f64,
 }
 
@@ -616,6 +797,7 @@ pub fn summarize(rows: &[Row]) -> Summary {
     let mut s = Summary { total: rows.len(), ..Default::default() };
     let mut dest: HashMap<String, usize> = HashMap::new();
     let mut niv: HashMap<String, usize> = HashMap::new();
+    let mut fue: HashMap<String, usize> = HashMap::new();
     let mut secs = 0.0;
     for r in rows {
         if !r.ok {
@@ -625,6 +807,9 @@ pub fn summarize(rows: &[Row]) -> Summary {
         secs += r.secs;
         *dest.entry(r.destino.clone()).or_default() += 1;
         *niv.entry(r.nivel.clone()).or_default() += 1;
+        if !r.fuente.is_empty() {
+            *fue.entry(r.fuente.clone()).or_default() += 1;
+        }
         if r.destino == POR_CLASIFICAR {
             s.por_clasificar += 1;
         }
@@ -642,6 +827,9 @@ pub fn summarize(rows: &[Row]) -> Summary {
     n.sort();
     s.por_destino = d;
     s.por_nivel = n;
+    let mut f: Vec<(String, usize)> = fue.into_iter().collect();
+    f.sort();
+    s.por_fuente = f;
     let ok = s.total - s.errors;
     s.avg_secs = if ok > 0 { secs / ok as f64 } else { 0.0 };
     s
@@ -658,6 +846,12 @@ pub fn format_summary(title: &str, s: &Summary) -> String {
     t.push_str("  por nivel de confianza:\n");
     for (k, v) in &s.por_nivel {
         t.push_str(&format!("    {k}: {v}\n"));
+    }
+    if !s.por_fuente.is_empty() {
+        t.push_str("  por fuente del genero (catalogo de artistas):\n");
+        for (k, v) in &s.por_fuente {
+            t.push_str(&format!("    {k}: {v}\n"));
+        }
     }
     t
 }
@@ -799,6 +993,30 @@ fn run_export(o: &Opts, engine: &Clap2Genre, out: &Path) -> i32 {
     if errores > 0 { 1 } else { 0 }
 }
 
+/// `--reaplicar-informe`: aplica el catalogo sobre un informe JSONL ya calculado
+/// (sin modelo ni inferencia). Escribe `genero_reaplicado_artistas.{jsonl,tsv}` en `--out`.
+fn run_reaplicar(o: &Opts, cat: &Catalogo, informe: &Path) -> i32 {
+    let rows = latest_rows(load_rows(informe));
+    if rows.is_empty() {
+        eprintln!("gatomix_genero_lote: el informe {} no tiene filas", informe.display());
+        return 4;
+    }
+    if let Err(e) = fs::create_dir_all(&o.out) {
+        eprintln!("gatomix_genero_lote: no se pudo crear --out {}: {e}", o.out.display());
+        return 4;
+    }
+    let rows = reaplicar_filas(rows, cat, o, &|p| ag::leer_artista(p));
+    let jsonl = o.out.join("genero_reaplicado_artistas.jsonl");
+    let tsv = o.out.join("genero_reaplicado_artistas.tsv");
+    let _ = fs::write(&jsonl, rows.iter().map(|r| r.to_json() + "\n").collect::<String>());
+    let _ = fs::write(&tsv, tsv_text(&rows));
+    let text = format_summary("== RESUMEN del informe reaplicado con catalogo de artistas ==", &summarize(&rows));
+    println!("{text}Informe: {}\nTSV: {}", jsonl.display(), tsv.display());
+    let _ = fs::write(o.out.join("resumen_genero_reaplicado_artistas.txt"), &text);
+    cierre_artistas(o, cat.clone(), &rows);
+    0
+}
+
 pub fn run(args: Vec<String>) -> i32 {
     let o = match parse_args(&args) {
         Ok(o) => o,
@@ -813,6 +1031,25 @@ pub fn run(args: Vec<String>) -> i32 {
     if !o.dir.is_dir() {
         eprintln!("gatomix_genero_lote: no existe --dir {}", o.dir.display());
         return 4;
+    }
+    let catalogo: Option<Catalogo> = match &o.artistas {
+        None => None,
+        Some(p) => {
+            if p.starts_with(&o.dir) || o.log_artistas.as_ref().map(|l| l.starts_with(&o.dir)).unwrap_or(false) {
+                eprintln!("gatomix_genero_lote: --artistas y --log-artistas no pueden ir dentro de --dir (solo lectura)");
+                return 2;
+            }
+            match Catalogo::cargar(p) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    eprintln!("gatomix_genero_lote: {e}");
+                    return 3;
+                }
+            }
+        }
+    };
+    if let (Some(inf), Some(c)) = (&o.reaplicar, &catalogo) {
+        return run_reaplicar(&o, c, inf);
     }
     if std::env::var_os("RTEN_NUM_THREADS").is_none() {
         std::env::set_var("RTEN_NUM_THREADS", o.threads.to_string());
@@ -841,8 +1078,9 @@ pub fn run(args: Vec<String>) -> i32 {
         return 4;
     }
     let mode = if o.write { "escritura" } else { "solo_lectura" };
-    let jsonl = o.out.join(format!("genero_{mode}.jsonl"));
-    let tsv = o.out.join(format!("genero_{mode}.tsv"));
+    let suf = if catalogo.is_some() { "_artistas" } else { "" };
+    let jsonl = o.out.join(format!("genero_{mode}{suf}.jsonl"));
+    let tsv = o.out.join(format!("genero_{mode}{suf}.tsv"));
     let all = list_mp3(&o.dir);
     let done: HashSet<(String, u64, i64)> = load_rows(&jsonl).into_iter().filter(|r| r.ok).map(|r| r.key()).collect();
     let candidates: Vec<PathBuf> = all
@@ -866,14 +1104,15 @@ pub fn run(args: Vec<String>) -> i32 {
     let skipped = candidates.len() - pending.len();
     let todo = pick(pending, o.limit, o.spread);
     println!(
-        "gatomix_genero_lote [{mode}] dir={} mp3={} (sin _K) saltados_por_reanudacion={} a_procesar={} umbral={:.2} modelo={} cabecita=v{}",
+        "gatomix_genero_lote [{mode}] dir={} mp3={} (sin _K) saltados_por_reanudacion={} a_procesar={} umbral={:.2} modelo={} cabecita=v{}{}",
         o.dir.display(),
         all.len(),
         skipped,
         todo.len(),
         o.umbral,
         mdir.display(),
-        engine.head.version
+        engine.head.version,
+        o.artistas.as_ref().map(|p| format!(" artistas={}", p.display())).unwrap_or_default()
     );
     let mut out_f = match fs::OpenOptions::new().create(true).append(true).open(&jsonl) {
         Ok(f) => f,
@@ -885,7 +1124,7 @@ pub fn run(args: Vec<String>) -> i32 {
     let t_all = Instant::now();
     let mut this_run: Vec<Row> = Vec::new();
     for (i, p) in todo.iter().enumerate() {
-        let r = process_file(p, &engine, &o);
+        let r = process_file_con(p, &engine, &o, catalogo.as_ref());
         println!(
             "[{}/{}] {} p={:.3} ({}) -> {} | 2o {} {:.3} | {:.1}s {}{}  {}\\{}",
             i + 1,
@@ -902,6 +1141,9 @@ pub fn run(args: Vec<String>) -> i32 {
             r.carpeta,
             r.file_name()
         );
+        if r.fuente == ag::FUENTE_FIJO || r.fuente == ag::FUENTE_RESPALDO {
+            println!("    catalogo: {} (audio {} p={:.3}) -> {}  artista={}", r.fuente, r.genero_audio, r.p_audio, r.genero, r.artista);
+        }
         let _ = writeln!(out_f, "{}", r.to_json());
         let _ = out_f.flush();
         this_run.push(r);
@@ -914,7 +1156,10 @@ pub fn run(args: Vec<String>) -> i32 {
     text.push_str(&format_summary("== ACUMULADO en el informe ==", &summarize(&all_rows)));
     text.push_str(&format!("Informe: {}\nTSV: {}\n", jsonl.display(), tsv.display()));
     println!("\n{text}");
-    let _ = fs::write(o.out.join(format!("resumen_genero_{mode}_{stamp}.txt")), &text);
+    let _ = fs::write(o.out.join(format!("resumen_genero_{mode}{suf}_{stamp}.txt")), &text);
+    if let Some(c) = catalogo {
+        cierre_artistas(&o, c, &all_rows);
+    }
     0
 }
 
@@ -1060,6 +1305,10 @@ mod tests {
             companeros: a(comp),
             secs: 1.0,
             accion: "medido".into(),
+            artista: String::new(),
+            fuente: String::new(),
+            genero_audio: String::new(),
+            p_audio: 0.0,
         }
     }
 
@@ -1107,6 +1356,227 @@ mod tests {
         assert_eq!((r.genero.as_str(), r.genero2.as_str(), r.destino.as_str()), ("Salsa", "Cumbia", POR_CLASIFICAR));
         fill_guess(&mut r, &Guess::from_probs(vec![0.1, 0.2, 0.7]), &gen, "alto", &o);
         assert_eq!((r.genero.as_str(), r.destino.as_str(), r.nivel.as_str()), ("Rock EN", "Rock Ingles", "alto"));
+    }
+
+
+    fn cat_t() -> Catalogo {
+        Catalogo::from_json(
+            r#"{"version":1,"umbral_respaldo":0.6,"reglas_fijas":{"Bronco":"Balada ES"},"artistas":{"Tito Gomez":"Salsa"},"multigenero":["Marc Anthony"]}"#,
+        )
+        .unwrap()
+    }
+
+    fn fila_audio(path: &str, g: &str, p: f32, dest: &str) -> Row {
+        let mut r = row(path, dest, &[]);
+        r.genero = g.into();
+        r.p = p;
+        r
+    }
+
+    #[test]
+    fn genero_lote_artistas_flags_y_compatibilidad() {
+        let o = opts();
+        assert!(o.artistas.is_none() && o.log_artistas.is_none() && !o.actualizar_artistas && o.reaplicar.is_none());
+        let o = parse_args(&a(&["--dir", "X", "--artistas", "A.json", "--log-artistas", "L.tsv", "--actualizar-artistas"])).unwrap();
+        assert_eq!(o.artistas, Some(PathBuf::from("A.json")));
+        assert_eq!(o.log_artistas, Some(PathBuf::from("L.tsv")));
+        assert!(o.actualizar_artistas && o.reaplicar.is_none() && !o.write);
+        let o = parse_args(&a(&["--dir", "X", "--artistas", "A.json", "--reaplicar-informe", "I.jsonl"])).unwrap();
+        assert_eq!(o.reaplicar, Some(PathBuf::from("I.jsonl")));
+        for bad in [
+            &["--dir", "X", "--log-artistas", "L.tsv"][..],
+            &["--dir", "X", "--actualizar-artistas"],
+            &["--dir", "X", "--reaplicar-informe", "I.jsonl"],
+            &["--dir", "X", "--artistas"],
+            &["--dir", "X", "--artistas", "A.json", "--exportar-embeddings", "E.jsonl"],
+            &["--dir", "X", "--artistas", "A.json", "--reaplicar-informe", "I.jsonl", "--write", "--autorizado-gabriel", "--no-backup"],
+        ] {
+            assert!(parse_args(&a(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn genero_lote_catalogo_cambia_genero_destino_y_fuente() {
+        let (o, c) = (opts(), cat_t());
+        // regla fija: gana aunque el audio dude (p < umbral -> iba a Por clasificar)
+        let mut r = fila_audio("Bronco - Adoro.mp3", "Cumbia", 0.33, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "Bronco", &o);
+        assert_eq!((r.genero.as_str(), r.destino.as_str(), r.fuente.as_str()), ("Balada ES", "Baladas Espanol", "artista_fijo"));
+        assert_eq!((r.genero_audio.as_str(), r.artista.as_str()), ("Cumbia", "bronco"));
+        assert!((r.p - 0.33).abs() < 1e-6 && (r.p_audio - 0.33).abs() < 1e-6); // p sigue siendo la del audio
+        // respaldo (p < 0.60) aunque supere el umbral de destino 0.40
+        let mut r = fila_audio("Tito Gomez - Volver.mp3", "Cumbia", 0.45, "Cumbias");
+        aplicar_catalogo(&mut r, &c, "Tito Gomez", &o);
+        assert_eq!((r.genero.as_str(), r.destino.as_str(), r.fuente.as_str()), ("Salsa", "Salsa", "artista_respaldo"));
+        // audio seguro: no se toca
+        let mut r = fila_audio("Tito Gomez - Dejala.mp3", "Cumbia", 0.90, "Cumbias");
+        aplicar_catalogo(&mut r, &c, "Tito Gomez", &o);
+        assert_eq!((r.genero.as_str(), r.destino.as_str(), r.fuente.as_str()), ("Cumbia", "Cumbias", "audio"));
+        // multigenero y artista desconocido o vacio: audio (y el destino por umbral sigue igual)
+        let mut r = fila_audio("Marc Anthony - X.mp3", "Merengue", 0.3, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "Marc Anthony", &o);
+        assert_eq!((r.genero.as_str(), r.destino.as_str(), r.fuente.as_str()), ("Merengue", POR_CLASIFICAR, "audio"));
+        let mut r = fila_audio("Dame Veneno.mp3", "Merengue", 0.3, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "", &o);
+        assert_eq!((r.fuente.as_str(), r.artista.as_str()), ("audio", ""));
+        // --revisar sigue mandando: el catalogo no salta esa regla
+        let mut o2 = opts();
+        o2.revisar = a(&["Balada ES"]);
+        let mut r = fila_audio("Bronco - Adoro.mp3", "Cumbia", 0.33, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "Bronco", &o2);
+        assert_eq!((r.genero.as_str(), r.destino.as_str()), ("Balada ES", POR_CLASIFICAR));
+    }
+
+    #[test]
+    fn genero_lote_tsv_con_catalogo_agrega_columnas_y_sin_catalogo_queda_igual() {
+        let sin = row("a.mp3", "Salsa", &[]);
+        let t = tsv_text(&[sin.clone()]);
+        assert!(!t.lines().next().unwrap().contains("fuente"));
+        assert_eq!(t.lines().nth(1).unwrap().matches('\t').count(), 14); // igual que antes
+        let mut con = row("Bronco - Adoro.mp3", "Baladas Espanol", &[]);
+        con.artista = "bronco".into();
+        con.fuente = "artista_fijo".into();
+        con.genero_audio = "Cumbia".into();
+        con.p_audio = 0.3266;
+        let t = tsv_text(&[con, sin]);
+        let l: Vec<&str> = t.lines().collect();
+        assert!(l[0].ends_with("\taccion\terror\tartista\tfuente\tgenero_audio\tp_audio"), "{}", l[0]);
+        assert!(l[1].ends_with("\tbronco\tartista_fijo\tCumbia\t0.3266"), "{}", l[1]);
+        assert!(l.iter().all(|x| x.matches('\t').count() == 18), "{t}");
+    }
+
+    #[test]
+    fn genero_lote_fila_json_guarda_fuente_y_acepta_informes_viejos() {
+        let mut r = row("C:\\R\\Bronco - Adoro.mp3", "Baladas Espanol", &[]);
+        r.artista = "bronco".into();
+        r.fuente = "artista_fijo".into();
+        r.genero_audio = "Cumbia".into();
+        r.p_audio = 0.3266;
+        let back = Row::from_json(&r.to_json()).unwrap();
+        assert_eq!((back.artista.as_str(), back.fuente.as_str(), back.genero_audio.as_str()), ("bronco", "artista_fijo", "Cumbia"));
+        assert!((back.p_audio - 0.3266).abs() < 1e-6);
+        // una linea de un informe anterior (sin los campos nuevos) sigue leyendose
+        let vieja = r#"{"path":"a.mp3","carpeta":"","size":1,"mtime_ms":1,"ok":true,"error":null,"genero":"Salsa","p":0.9,"genero2":"Cumbia","p2":0.05,"nivel":"alto","destino":"Salsa","tcon_actual":"","companeros":[],"segundos":1.0,"accion":"medido"}"#;
+        let v = Row::from_json(vieja).unwrap();
+        assert_eq!((v.artista.as_str(), v.fuente.as_str(), v.genero_audio.as_str(), v.p_audio), ("", "", "", 0.0));
+    }
+
+    #[test]
+    fn genero_lote_reaplicar_filas_sin_inferencia() {
+        let (o, c) = (opts(), cat_t());
+        let r1 = fila_audio("R/Bronco - Adoro.mp3", "Cumbia", 0.33, POR_CLASIFICAR);
+        let r2 = fila_audio("R/Tito - Volver.mp3", "Cumbia", 0.45, "Cumbias");
+        let r3 = fila_audio("R/Otro.mp3", "Salsa", 0.90, "Salsa");
+        let mut e = row("R/e.mp3", "", &[]);
+        e.ok = false;
+        let leer = |p: &Path| match p.file_name().unwrap().to_str().unwrap() {
+            "Bronco - Adoro.mp3" => "Bronco".to_string(),
+            "Tito - Volver.mp3" => "Tito Gomez".to_string(),
+            _ => String::new(),
+        };
+        let out = reaplicar_filas(vec![r1, r2, r3, e], &c, &o, &leer);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out.iter().map(|r| r.fuente.as_str()).collect::<Vec<_>>(), vec!["artista_fijo", "artista_respaldo", "audio", ""]);
+        assert_eq!((out[0].genero.as_str(), out[0].destino.as_str()), ("Balada ES", "Baladas Espanol"));
+        assert_eq!((out[1].genero.as_str(), out[1].destino.as_str()), ("Salsa", "Salsa"));
+        assert!(!out[3].ok && out[3].fuente.is_empty()); // los errores pasan intactos
+        // aplicar otra vez es lo mismo; con un catalogo vacio se vuelve al audio
+        assert_eq!(reaplicar_filas(out.clone(), &c, &o, &leer), out);
+        let back = reaplicar_filas(out, &Catalogo::vacio(), &o, &leer);
+        assert_eq!((back[0].genero.as_str(), back[0].destino.as_str(), back[0].fuente.as_str()), ("Cumbia", POR_CLASIFICAR, "audio"));
+        assert_eq!((back[1].genero.as_str(), back[1].destino.as_str()), ("Cumbia", "Cumbias"));
+    }
+
+    #[test]
+    fn genero_lote_observaciones_intervenciones_y_resumen_por_fuente() {
+        let (o, c) = (opts(), cat_t());
+        let leer = |p: &Path| {
+            let n = p.file_name().unwrap().to_str().unwrap();
+            n.split(" - ").next().unwrap().to_string()
+        };
+        let rows = reaplicar_filas(
+            vec![
+                fila_audio("R/Bronco - Adoro.mp3", "Cumbia", 0.33, POR_CLASIFICAR),
+                fila_audio("R/Tito Gomez - Volver.mp3", "Cumbia", 0.45, "Cumbias"),
+                fila_audio("R/Willie Colon - Idilio.mp3", "Salsa", 0.95, "Salsa"),
+                fila_audio("R/Willie Colon - Calle Luna.mp3", "Salsa", 0.90, "Salsa"),
+            ],
+            &c,
+            &o,
+            &leer,
+        );
+        let obs = observaciones(&rows);
+        assert_eq!(obs.len(), 4);
+        assert_eq!((obs[0].artista.as_str(), obs[0].genero.as_str(), obs[0].archivo.as_str()), ("bronco", "Cumbia", "Bronco - Adoro.mp3"));
+        assert!((obs[0].p - 0.33).abs() < 1e-6); // la del audio, no la del catalogo
+        let inter = intervenciones(&rows);
+        assert_eq!(inter.len(), 2);
+        assert_eq!((inter[0].fuente.as_str(), inter[0].genero_final.as_str(), inter[0].genero_audio.as_str()), ("artista_fijo", "Balada ES", "Cumbia"));
+        assert_eq!(inter[1].fuente, "artista_respaldo");
+        let props = c.proponer(&obs);
+        assert_eq!(props.len(), 1); // Willie Colon: 2 canciones Salsa >= 0.80
+        assert_eq!(props[0].accion, crate::artistas_genero::Accion::AgregarArtista("Salsa".into()));
+        let s = summarize(&rows);
+        assert_eq!(s.por_fuente, vec![("artista_fijo".to_string(), 1), ("artista_respaldo".to_string(), 1), ("audio".to_string(), 2)]);
+        assert!(format_summary("T", &s).contains("artista_fijo: 1"));
+        assert!(!format_summary("T", &summarize(&[row("a.mp3", "Salsa", &[])])).contains("catalogo"));
+    }
+
+    #[test]
+    fn genero_lote_catalogo_json_en_disco_y_log_de_artistas() {
+        let p = tmp_file("catalogo");
+        let d = p.parent().unwrap().to_path_buf();
+        let cj = d.join("artistas_genero.json");
+        let lg = d.join("log").join("artistas.tsv");
+        cat_t().guardar(&cj).unwrap();
+        let o = parse_args(&a(&["--dir", "X", "--artistas", cj.to_str().unwrap(), "--log-artistas", lg.to_str().unwrap(), "--actualizar-artistas"])).unwrap();
+        let rows = reaplicar_filas(
+            vec![
+                fila_audio("R/Willie Colon - Idilio.mp3", "Salsa", 0.95, "Salsa"),
+                fila_audio("R/Willie Colon - Calle Luna.mp3", "Salsa", 0.90, "Salsa"),
+                fila_audio("R/Selena - A.mp3", "Cumbia", 0.90, "Cumbias"),
+                fila_audio("R/Selena - B.mp3", "Pop Latino", 0.90, "Pop Latino"),
+                fila_audio("R/Bronco - Adoro.mp3", "Cumbia", 0.33, POR_CLASIFICAR),
+            ],
+            &Catalogo::cargar(&cj).unwrap(),
+            &o,
+            &|p: &Path| p.file_name().unwrap().to_str().unwrap().split(" - ").next().unwrap().to_string(),
+        );
+        cierre_artistas(&o, Catalogo::cargar(&cj).unwrap(), &rows);
+        let log = fs::read_to_string(&lg).unwrap();
+        assert!(log.contains("agregar_artista\twillie colon\tSalsa"), "{log}");
+        assert!(log.contains("agregar_multigenero\tselena"), "{log}");
+        assert!(log.contains("intervencion_artista_fijo\tbronco"), "{log}");
+        let nuevo = Catalogo::cargar(&cj).unwrap();
+        assert_eq!(nuevo.artistas.get("willie colon").map(|s| s.as_str()), Some("Salsa"));
+        assert!(nuevo.multigenero.contains("selena"));
+        assert_eq!(nuevo.reglas_fijas, cat_t().reglas_fijas); // reglas_fijas intactas
+        // sin --actualizar-artistas el JSON no cambia
+        let o2 = parse_args(&a(&["--dir", "X", "--artistas", cj.to_str().unwrap()])).unwrap();
+        let antes = fs::read_to_string(&cj).unwrap();
+        cierre_artistas(&o2, Catalogo::cargar(&cj).unwrap(), &rows);
+        assert_eq!(fs::read_to_string(&cj).unwrap(), antes);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn genero_lote_catalogo_artista_por_prefijo_cuando_no_hay_tag_ni_guion() {
+        let (o, c) = (opts(), cat_t());
+        // sin artista (tag "Unknown" y sin " - "): se reconoce por el inicio del nombre
+        let mut r = fila_audio("R/Vallenatos/Bronco Pastillas De Amnesia.mp3", "Vallenato", 0.37, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "", &o);
+        assert_eq!((r.genero.as_str(), r.destino.as_str(), r.fuente.as_str()), ("Balada ES", "Baladas Espanol", "artista_fijo"));
+        assert_eq!(r.artista, "bronco");
+        let mut r = fila_audio("R/Salsa/Tito Gomez Volver.mp3", "Cumbia", 0.45, "Cumbias");
+        aplicar_catalogo(&mut r, &c, "", &o);
+        assert_eq!((r.genero.as_str(), r.fuente.as_str()), ("Salsa", "artista_respaldo"));
+        // cancion cualquiera sigue sin artista; y si el tag trae artista no se usa el prefijo
+        let mut r = fila_audio("R/Dame Veneno.mp3", "Merengue", 0.3, POR_CLASIFICAR);
+        aplicar_catalogo(&mut r, &c, "", &o);
+        assert_eq!((r.fuente.as_str(), r.artista.as_str()), ("audio", ""));
+        let mut r = fila_audio("R/Bronco Algo.mp3", "Cumbia", 0.9, "Cumbias");
+        aplicar_catalogo(&mut r, &c, "Otro Artista", &o);
+        assert_eq!((r.fuente.as_str(), r.artista.as_str()), ("audio", "otro artista"));
     }
 
     fn tmp_file(name: &str) -> PathBuf {
