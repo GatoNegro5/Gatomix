@@ -25,6 +25,7 @@ class RadioHostPorts {
     required this.runReset,
     required this.onAddSongs,
     required this.onDiscView,
+    this.onSimilarStation,
   });
 
   /// Estacion que suena (`vibeHub.activeStation`); null = tu biblioteca.
@@ -60,4 +61,8 @@ class RadioHostPorts {
 
   /// Vista disco (liveDjPlaylistViewProvider).
   final VoidCallback onDiscView;
+
+  /// Similitud C7: "Estacion desde esta cancion" (vibeHub.playSimilarStation);
+  /// devuelve el aviso. null = la opcion no se muestra.
+  final Future<String> Function(String seedPath)? onSimilarStation;
 }

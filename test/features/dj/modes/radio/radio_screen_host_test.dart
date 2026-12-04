@@ -270,6 +270,31 @@ void main() {
     await drain(t);
   });
 
+  testWidgets('menu ⋮: Estación desde esta canción usa la que suena', (
+    WidgetTester t,
+  ) async {
+    final List<String> seeds = <String>[];
+    debugSimilarTo = (String s, int n, List<String> ex) async {
+      seeds.add(s);
+      return const <String>[];
+    };
+    addTearDown(() => debugSimilarTo = null);
+    await pumpAt(t, const Size(1024, 461), os: TargetOs.android);
+    await t.tap(find.byKey(const Key('radio-more')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Estación desde esta canción'));
+    for (int i = 0; i < 6; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump();
+    }
+    expect(seeds, <String>['$root${_sep}Eurythmics - Sweet Dreams.mp3']);
+    expect(find.textContaining('huella'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await drain(t);
+  });
+
   testWidgets('Windows (escritorio) en Radio: layout de siempre', (
     WidgetTester t,
   ) async {

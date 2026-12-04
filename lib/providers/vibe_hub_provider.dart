@@ -15,8 +15,9 @@ import '../core/fiesta_dance_store.dart';
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
-import '../core/livedj_order.dart' show harmonicDnaOf;
+import '../core/livedj_order.dart' show camelotCompatible, harmonicDnaOf;
 import '../core/station_key.dart' show stationKeyOf;
+import '../core/similitud/similitud_service.dart';
 import '../core/queue_bpm.dart'
     show memoryBpm, preloadQueueBpmAsync, preloadQueueBpmFromStore;
 import '../core/mode_session.dart';
@@ -70,6 +71,17 @@ Future<void> Function(List<String> paths)? debugStationAppend;
 /// 3.2.44 Solo pruebas: Por carpetas sin Live DJ real.
 @visibleForTesting
 Future<void> Function(StationPlan plan)? debugFolderPlay;
+
+/// Similitud C7: estacion "desde esta cancion" (clave propia en las sesiones).
+const String kSimilarStationKey = 'similar';
+
+/// Canciones parecidas con que arranca la estacion.
+const int kSimilarStationSize = 40;
+
+/// Solo pruebas: parecidas sin almacen real (semilla, cuantas, excluidas).
+@visibleForTesting
+Future<List<String>> Function(String seed, int n, List<String> exclude)?
+debugSimilarTo;
 
 /// 3.2.44 Solo pruebas: archivo de la sesion Por carpetas.
 @visibleForTesting
@@ -466,6 +478,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// 3.1.67: sube con cada estacion elegida; un auto-arranque del curador
   /// viejo no pisa una eleccion nueva.
   int _playEpoch = 0;
+
+  /// Similitud C7: semilla de la estacion parecida (solo en memoria).
+  String? _similarSeed;
 
   /// Lee las categorias de la raiz (sin bloquear la UI: listado async).
   Future<void> refresh() async {
@@ -1002,6 +1017,150 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _loading = false;
       state = state.copyWith(busy: false);
     }
+  }
+
+  /// Similitud C7 (Gabriel pt569u): "Estacion desde esta cancion". Las
+  /// parecidas salen del servicio de similitud y la cola se arma con
+  /// [planStation] y [_startPlan] de siempre (la semilla suena primero; si
+  /// ya suena musica, Live DJ no corta). Devuelve el aviso para la vista.
+  Future<String> playSimilarStation(String seedPath) async {
+    _stationTrace('ESTACION parecida a $seedPath busy=${state.busy}');
+    if (state.busy) return 'La Radio está ocupada; prueba en un momento';
+    if (isKaraokeAudioPath(seedPath)) {
+      return 'Las pistas de karaoke no arman estaciones';
+    }
+    state = state.copyWith(busy: true, clearMessage: true);
+    _loading = true;
+    ++_playEpoch;
+    try {
+      await _lists.store.load();
+      final Future<void> frozen = freezeActive();
+      final bool fake = debugSimilarTo != null;
+      List<String> hits = await _similarPaths(
+        seedPath,
+        kSimilarStationSize,
+        <String>[seedPath],
+      );
+      if (!fake) {
+        hits = <String>[
+          for (final String p in hits)
+            if (File(p).existsSync()) p,
+        ];
+      }
+      if (hits.isEmpty) {
+        await frozen;
+        const String msg =
+            'Esta canción aún no tiene su huella de sonido: importa el '
+            'paquete o espera a que el teléfono la calcule';
+        state = state.copyWith(message: msg);
+        return msg;
+      }
+      if (!fake) await _warmStation(<String>[seedPath, ...hits]);
+      final StationPlan plan = planStation(
+        <String>[seedPath, ...hits],
+        GenreSession(currentTrackPath: seedPath),
+        rng: debugStationRng,
+        exists: fake ? null : (String p) => File(p).existsSync(),
+        bpmOf: memoryBpm,
+        keyOf: stationKeyOf,
+        dnaOf: harmonicDnaOf,
+      );
+      _similarSeed = seedPath;
+      await _startPlan(kSimilarStationKey, const <String>[], plan);
+      await frozen;
+      final String name = seedPath
+          .split(RegExp(r'[\\/]'))
+          .last
+          .replaceFirst(RegExp(r'\.[^.]+$'), '');
+      final String msg =
+          'Estación desde $name: ${hits.length} canciones parecidas';
+      state = state.copyWith(activeStation: kSimilarStationKey, message: msg);
+      return msg;
+    } catch (e) {
+      final String msg = 'No se pudo armar la estación: $e';
+      state = state.copyWith(message: msg);
+      return msg;
+    } finally {
+      _loading = false;
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  /// Parecidas a [seed] sin [exclude] (BPM y Camelot de siempre; lo que
+  /// falte lo pone el paquete).
+  Future<List<String>> _similarPaths(
+    String seed,
+    int n,
+    List<String> exclude,
+  ) async {
+    final Future<List<String>> Function(String, int, List<String>)? hook =
+        debugSimilarTo;
+    if (hook != null) return hook(seed, n, exclude);
+    final SimilitudService s = await SimilitudService.shared();
+    return s.similarTo(
+      seed,
+      n: n,
+      exclude: exclude,
+      bpmOf: memoryBpm,
+      camelotOf: stationKeyOf,
+      keyCompatible: camelotCompatible,
+      artistOf: stationArtistKey,
+    );
+  }
+
+  /// Relleno de la estacion parecida: mas parecidas a la semilla (o a la que
+  /// suena, si la app se reinicio), sin lo sonado ni la cola, en el orden de
+  /// relleno de siempre ([stationRefillOrder]).
+  Future<int> _refillSimilar(String key, GenreSession s, StationLive l) async {
+    final String? seed = _similarSeed ?? l.current;
+    if (seed == null) return 0;
+    final GenreSessionDoc d = _stationsDoc;
+    final int want = kStationRefillBatch;
+    List<String> pick = await _similarPaths(seed, want * kStationRefillPool, <String>[
+      seed,
+      ?l.current,
+      ...l.queue,
+      ...s.playedPaths,
+    ]);
+    final bool fake = debugSimilarTo != null;
+    if (!fake) {
+      pick = <String>[
+        for (final String p in pick)
+          if (File(p).existsSync()) p,
+      ];
+    }
+    if (pick.isEmpty) return 0;
+    final String? after = l.queue.isNotEmpty ? l.queue.last : l.current;
+    if (!fake && debugStationCollect == null) {
+      await _warmStation(<String>[?after, ...pick]);
+    }
+    pick = stationRefillOrder(
+      pick,
+      debugStationRng ?? Random(),
+      after: after,
+      count: want,
+      bpmOf: memoryBpm,
+      keyOf: stationKeyOf,
+      dnaOf: harmonicDnaOf,
+    );
+    if (pick.isEmpty || d.active != key) return 0;
+    final Future<void> Function(List<String>)? hook = debugStationAppend;
+    if (hook != null) {
+      await hook(pick);
+    } else {
+      final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
+      dj.addAllTracks(<File>[for (final String p in pick) File(p)]);
+      final LiveDjState now = ref.read(liveDjProvider);
+      if (!now.isPlaying && now.currentTrackPath == null) {
+        await dj.togglePlayPause();
+      }
+    }
+    final GenreSession cur = d.stations[key] ?? s;
+    d.stations[key] = cur.copyWith(
+      remainingQueuePaths: <String>[...l.queue, ...pick],
+    );
+    await _saveStations(key);
+    return pick.length;
   }
 
   /// 3.2.28: calienta BPM (sin leer TBPM en el UI isolate) y ADN de [win]
@@ -1751,6 +1910,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (l.queue.length > kStationRefillAt) return 0;
     _refilling = true;
     try {
+      if (key == kSimilarStationKey) return await _refillSimilar(key, s, l);
       final List<String> subs = s.subGenresChecked.isEmpty
           ? <String>[if (key.startsWith('g:')) key.substring(2)]
           : s.subGenresChecked;

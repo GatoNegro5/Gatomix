@@ -90,6 +90,7 @@ class RadioScreenActions {
     required this.onInternet,
     required this.onAddSongs,
     required this.onDiscView,
+    this.onSimilarStation,
   });
 
   final VoidCallback onTogglePlay;
@@ -109,6 +110,9 @@ class RadioScreenActions {
   final ValueChanged<bool> onInternet;
   final VoidCallback onAddSongs;
   final VoidCallback onDiscView;
+
+  /// Similitud C7: estacion desde la cancion que suena (null = sin opcion).
+  final VoidCallback? onSimilarStation;
 }
 
 /// Piezas de la pantalla Dj que se reusan tal cual (menu ☰, segmentado de
@@ -229,6 +233,8 @@ class RadioScreen extends StatelessWidget {
             actions.onAddSongs();
           case 'disc':
             actions.onDiscView();
+          case 'similar':
+            actions.onSimilarStation?.call();
         }
       },
       itemBuilder: (BuildContext _) => <PopupMenuEntry<String>>[
@@ -249,6 +255,9 @@ class RadioScreen extends StatelessWidget {
             'Busca y suma canciones a mano'),
         _item('disc', Icons.album, 'Vista disco',
             'La canción a pantalla completa'),
+        if (actions.onSimilarStation != null)
+          _item('similar', Icons.auto_awesome, 'Estación desde esta canción',
+              'Canciones que suenan parecido a la que está sonando'),
       ],
     );
   }

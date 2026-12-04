@@ -1819,6 +1819,8 @@ class LiveDjRadioHost extends ConsumerWidget {
             ),
             onDiscView: () =>
                 ref.read(liveDjPlaylistViewProvider.notifier).state = true,
+            onSimilarStation: (String p) =>
+                ref.read(vibeHubProvider.notifier).playSimilarStation(p),
           ),
         ),
       ),

@@ -97,6 +97,10 @@ class RadioModeView extends ConsumerWidget {
       saveEnabled: s.queue.isNotEmpty,
     );
 
+    // Similitud C7: estacion desde la cancion que suena.
+    final Future<String> Function(String)? goSimilar = ports.onSimilarStation;
+    final String? seedNow = s.currentTrackPath;
+
     final RadioScreenActions actions = RadioScreenActions(
       onTogglePlay: dj.togglePlayPause,
       onSkip: () => dj.forceNext(),
@@ -113,6 +117,16 @@ class RadioModeView extends ConsumerWidget {
       onInternet: ports.onInternet,
       onAddSongs: ports.onAddSongs,
       onDiscView: ports.onDiscView,
+      onSimilarStation: goSimilar == null || seedNow == null
+          ? null
+          : () async {
+              final String msg = await goSimilar(seedNow);
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(
+                  context,
+                )?.showSnackBar(SnackBar(content: Text(msg)));
+              }
+            },
     );
 
     final RadioScreenSlots slots = RadioScreenSlots(
