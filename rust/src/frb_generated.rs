@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2084344161;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1247684078;
 
 // Section: executor
 
@@ -162,6 +162,78 @@ fn wire__crate__api__core_dsp__check_watermark_impl(
                     })()
                     .await,
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__similitud__clap2_embed_track_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "clap2_embed_track",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_recortes = <u32>::sse_decode(&mut deserializer);
+            let api_model_dir = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::similitud::clap2_embed_track(
+                        api_path,
+                        api_recortes,
+                        api_model_dir,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__similitud__clap2_posiciones_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "clap2_posiciones",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_recortes = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::similitud::clap2_posiciones(api_recortes)?;
+                    Ok(output_ok)
+                })())
             }
         },
     )
@@ -1512,6 +1584,30 @@ impl SseDecode for Vec<String> {
     }
 }
 
+impl SseDecode for Vec<f32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<f32>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<f64>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1593,6 +1689,22 @@ impl SseDecode for Option<u64> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::api::similitud::SimClips {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_posiciones = <Vec<f64>>::sse_decode(deserializer);
+        let mut var_rmsDb = <Vec<f32>>::sse_decode(deserializer);
+        let mut var_emb = <Vec<f32>>::sse_decode(deserializer);
+        let mut var_dim = <u32>::sse_decode(deserializer);
+        return crate::api::similitud::SimClips {
+            posiciones: var_posiciones,
+            rms_db: var_rmsDb,
+            emb: var_emb,
+            dim: var_dim,
+        };
     }
 }
 
@@ -1687,78 +1799,80 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         3 => wire__crate__api__core_dsp__beat_grid_impl(port, ptr, rust_vec_len, data_len),
         4 => wire__crate__api__core_dsp__check_watermark_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__core_dsp__clear_watermark_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__core_dsp__decode_mono_pcm_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__core_dsp__encode_to_mp3_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__core_dsp__exact_duration_ms_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__core_dsp__get_audio_duration_ms_impl(
+        5 => wire__crate__api__similitud__clap2_embed_track_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__similitud__clap2_posiciones_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__core_dsp__clear_watermark_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__core_dsp__decode_mono_pcm_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__core_dsp__encode_to_mp3_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__core_dsp__exact_duration_ms_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__core_dsp__get_audio_duration_ms_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        10 => wire__crate__api__core_dsp__init_app_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__core_dsp__inject_watermark_impl(port, ptr, rust_vec_len, data_len),
-        12 => {
+        12 => wire__crate__api__core_dsp__init_app_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__core_dsp__inject_watermark_impl(port, ptr, rust_vec_len, data_len),
+        14 => {
             wire__crate__api__core_dsp__is_master_recording_impl(port, ptr, rust_vec_len, data_len)
         }
-        13 => wire__crate__api__core_dsp__karaoke_cancel_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__core_dsp__karaoke_progress_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__core_dsp__karaoke_separate_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__core_dsp__karaoke_separate_with_impl(
+        15 => wire__crate__api__core_dsp__karaoke_cancel_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__core_dsp__karaoke_progress_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__core_dsp__karaoke_separate_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__core_dsp__karaoke_separate_with_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => {
+        19 => {
             wire__crate__api__core_dsp__len_mismatch_value_impl(port, ptr, rust_vec_len, data_len)
         }
-        18 => wire__crate__api__core_dsp__master_arm_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__core_dsp__master_cancel_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__core_dsp__master_priority_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__core_dsp__master_rewrite_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__core_dsp__normalize_lufs_impl(port, ptr, rust_vec_len, data_len),
-        23 => {
+        20 => wire__crate__api__core_dsp__master_arm_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__core_dsp__master_cancel_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__core_dsp__master_priority_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__core_dsp__master_rewrite_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__core_dsp__normalize_lufs_impl(port, ptr, rust_vec_len, data_len),
+        25 => {
             wire__crate__api__core_dsp__outro_energy_end_ms_impl(port, ptr, rust_vec_len, data_len)
         }
-        24 => wire__crate__api__core_dsp__process_auto_trim_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__core_dsp__process_full_pipeline_impl(
+        26 => wire__crate__api__core_dsp__process_auto_trim_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__core_dsp__process_full_pipeline_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__core_metadata__process_metadata_impl(
+        28 => wire__crate__api__core_metadata__process_metadata_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__core_dsp__read_audio_genre_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__core_dsp__read_gmx_marks_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__core_dsp__read_master_tags_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__core_dsp__read_track_meta_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__core_dsp__rewrite_tlen_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__core_dsp__set_gmx_mark_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__core_dsp__start_master_recording_impl(
+        29 => wire__crate__api__core_dsp__read_audio_genre_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__core_dsp__read_gmx_marks_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__core_dsp__read_master_tags_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__core_dsp__read_track_meta_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__core_dsp__rewrite_tlen_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__core_dsp__set_gmx_mark_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__core_dsp__start_master_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__core_dsp__stop_master_recording_impl(
+        36 => wire__crate__api__core_dsp__stop_master_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        35 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
-        37 => {
+        37 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
+        39 => {
             wire__crate__api__core_dsp__track_meta_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        38 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
+        40 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
             port,
             ptr,
             rust_vec_len,
@@ -1893,6 +2007,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::MasterTags>
     for crate::api::core_dsp::MasterTags
 {
     fn into_into_dart(self) -> crate::api::core_dsp::MasterTags {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::similitud::SimClips {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.posiciones.into_into_dart().into_dart(),
+            self.rms_db.into_into_dart().into_dart(),
+            self.emb.into_into_dart().into_dart(),
+            self.dim.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::similitud::SimClips
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::similitud::SimClips>
+    for crate::api::similitud::SimClips
+{
+    fn into_into_dart(self) -> crate::api::similitud::SimClips {
         self
     }
 }
@@ -2044,6 +2181,26 @@ impl SseEncode for Vec<String> {
     }
 }
 
+impl SseEncode for Vec<f32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <f32>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <f64>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2100,6 +2257,16 @@ impl SseEncode for Option<u64> {
         if let Some(value) = self {
             <u64>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::similitud::SimClips {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<f64>>::sse_encode(self.posiciones, serializer);
+        <Vec<f32>>::sse_encode(self.rms_db, serializer);
+        <Vec<f32>>::sse_encode(self.emb, serializer);
+        <u32>::sse_encode(self.dim, serializer);
     }
 }
 

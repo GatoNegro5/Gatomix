@@ -153,6 +153,7 @@ const Map<String, String> moduloDeArchivo = <String, String>{
   // ffi
   'src/rust/api/core_dsp.dart': 'ffi',
   'src/rust/api/core_metadata.dart': 'ffi',
+  'src/rust/api/similitud.dart': 'ffi',
   'src/rust/api/whisper_lrc.dart': 'ffi',
   'src/rust/frb_generated.dart': 'ffi',
   'src/rust/frb_generated.io.dart': 'ffi',
