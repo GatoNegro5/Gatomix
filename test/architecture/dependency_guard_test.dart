@@ -50,6 +50,7 @@ const Map<String, String> moduloDeArchivo = <String, String>{
   'providers/pipeline_provider.dart': 'core/jobs',
   // core/library
   'core/audio_path.dart': 'core/library',
+  'core/beat_this_model_assets.dart': 'core/library',
   'core/bpm_backfill_worker.dart': 'core/library',
   'core/brand_paths.dart': 'core/library',
   'core/gatomix_store.dart': 'core/library',
@@ -161,6 +162,7 @@ const Map<String, String> moduloDeArchivo = <String, String>{
   'core/fiesta_dance_store.dart': 'fiesta',
   'ui/fiesta_review_dialog.dart': 'fiesta',
   // karaoke
+  'core/scnet_model_assets.dart': 'karaoke',
   'services/karaoke_engine.dart': 'karaoke',
   'ui/workspaces/karaoke_workspace.dart': 'karaoke',
   // laboratorio
