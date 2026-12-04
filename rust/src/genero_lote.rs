@@ -215,7 +215,6 @@ pub fn folder_for(genero: &str) -> &'static str {
         "Balada EN" => "Baladas Ingles",
         "Balada ES" => "Baladas Espanol",
         "Cumbia" => "Cumbias",
-        "Fiesta (mezcla)" => "Fiesta",
         "Merengue" => "Merengues",
         "Nacional (Ecuador)" => "Nacional",
         "Pop Latino" => "Pop Latino",
@@ -1175,6 +1174,18 @@ mod tests {
     }
     fn opts() -> Opts {
         parse_args(&a(&["--dir", "X"])).unwrap()
+    }
+
+    /// t534u: ningun genero del clasificador manda a una carpeta `Fiesta`.
+    #[test]
+    fn genero_lote_sin_carpeta_fiesta() {
+        assert_eq!(folder_for("Fiesta (mezcla)"), POR_CLASIFICAR);
+        assert_eq!(folder_for("Fiesta"), POR_CLASIFICAR);
+        for g in ["80s Dance/Disco/Synth", "Bachata", "Balada EN", "Balada ES", "Cumbia", "Merengue", "Nacional (Ecuador)",
+            "Pop Latino", "Reggaeton", "Rock EN", "Rock ES", "Salsa", "Vallenato"] {
+            assert_ne!(folder_for(g), POR_CLASIFICAR, "{g}");
+            assert!(!folder_for(g).to_lowercase().contains("fiesta"), "{g}");
+        }
     }
 
     #[test]

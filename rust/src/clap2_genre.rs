@@ -441,6 +441,10 @@ impl Head {
         {
             return Err("cabecita con dimensiones o valores invalidos".into());
         }
+        // `Fiesta` es un uso, no un genero musical: nunca es clase de la cabecita.
+        if generos.iter().any(|g| g.to_lowercase().contains("fiesta")) {
+            return Err("cabecita: la clase Fiesta no existe".into());
+        }
         Ok(Head { version, generos, w, b, alto, medio, model_sha256, posiciones, agregado, rms_descartar_db })
     }
 
@@ -558,7 +562,6 @@ pub fn tcon_label(genero: &str) -> Option<&'static str> {
         "Balada EN" => "Balada Inglés",
         "Balada ES" => "Balada Español",
         "Cumbia" => "Cumbia",
-        "Fiesta (mezcla)" => "Fiesta",
         "Merengue" => "Merengue",
         "Nacional (Ecuador)" => "Nacional",
         "Pop Latino" => "Pop Latino",
@@ -1027,14 +1030,34 @@ mod tests {
     }
 
     #[test]
-    fn clap2_genre_tcon_canonico_para_los_14_generos() {
-        let g = ["80s Dance/Disco/Synth", "Bachata", "Balada EN", "Balada ES", "Cumbia", "Fiesta (mezcla)", "Merengue",
+    fn clap2_genre_tcon_canonico_para_los_13_generos() {
+        let g = ["80s Dance/Disco/Synth", "Bachata", "Balada EN", "Balada ES", "Cumbia", "Merengue",
             "Nacional (Ecuador)", "Pop Latino", "Reggaeton", "Rock EN", "Rock ES", "Salsa", "Vallenato"];
         for x in g {
             assert!(tcon_label(x).is_some(), "{x}");
         }
         assert_eq!(tcon_label("Balada ES"), Some("Balada Español"));
         assert_eq!(tcon_label("otro"), None);
+    }
+
+    /// t534u (2026-12-04): `Fiesta` es un uso, no un genero musical: la
+    /// cabecita nunca la trae, `tcon_label` no la conoce y el top-1 no puede
+    /// ser Fiesta.
+    #[test]
+    fn clap2_genre_sin_clase_fiesta() {
+        let h = |gen: &str| format!(r#"{{"version":3,"umbrales":{{"alto":0.5,"medio":0.4}},"generos":{gen},"b":[0,0],"W":[[1],[0]]}}"#);
+        assert!(Head::from_json(&h(r#"["Salsa","Fiesta (mezcla)"]"#)).is_err(), "cabecita con Fiesta debe rechazarse");
+        assert!(Head::from_json(&h(r#"["Salsa","fiesta"]"#)).is_err(), "Fiesta en cualquier grafia");
+        assert!(Head::from_json(&h(r#"["Salsa","Cumbia"]"#)).is_ok());
+        assert_eq!(tcon_label("Fiesta (mezcla)"), None);
+        assert_eq!(tcon_label("Fiesta"), None);
+        // Cabecita real (si esta la carpeta del modelo): sin Fiesta y su top-1 nunca es Fiesta.
+        if let Some(d) = find_model_dir(None) {
+            let m = Clap2Genre::load(&d).expect("carga");
+            assert!(!m.head.generos.iter().any(|g| g.to_lowercase().contains("fiesta")), "{:?}", m.head.generos);
+            let g = m.classify_pcm(&senal(48000, 30 * 48000), 48000).unwrap();
+            assert!(!m.head.generos[g.best].to_lowercase().contains("fiesta"));
+        }
     }
 
     /// Modelo real (solo si esta la carpeta: GMX_CLAP2_DIR o assets/models/clap2).
@@ -1045,7 +1068,7 @@ mod tests {
             return;
         };
         let m = Clap2Genre::load(&d).expect("carga");
-        assert_eq!(m.head.generos.len(), 14);
+        assert_eq!(m.head.generos.len(), 13);
         let x = resample(&senal(48000, 480_000), 48000, SR);
         let e = m.embed(&x).unwrap();
         assert_eq!(e.len(), EMB_DIM);
