@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'package:gatomix/src/rust/frb_generated.dart';
 import 'package:gatomix/core/beat_this_model_assets.dart';
+import 'package:gatomix/core/similitud/clap2_model_assets.dart';
 import 'package:gatomix/core/brand_paths.dart' show migrateBrandCache;
 import 'package:gatomix/core/audio/dj_audio_handler.dart';
 import 'package:gatomix/djiphone/iphone_library.dart';
@@ -83,6 +84,8 @@ Future<void> main() async {
     await RustLib.init();
     // 3.2.55: modelo Beat This! del BPM (extraccion en segundo plano).
     await BeatThisModelAssets.start();
+    // Similitud (Radio): CLAP2-XS para Android/iPhone; escritorio nada. Nunca lanza.
+    await Clap2ModelAssets.start();
     MediaKit.ensureInitialized();
     runApp(const ProviderScope(child: DjIphoneApp()));
   } catch (e) {
