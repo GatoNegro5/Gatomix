@@ -46,6 +46,10 @@ class Clap2ModelAssets {
   @visibleForTesting
   static Future<bool>? extraction;
 
+  /// Similitud C8: cierto cuando el modelo quedo extraido (false en
+  /// escritorio o si fallo).
+  static Future<bool> get ready => extraction ?? Future<bool>.value(false);
+
   static bool _needsExtraction(TargetOs os) =>
       os == TargetOs.android || os == TargetOs.ios;
 

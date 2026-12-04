@@ -21,6 +21,7 @@ import 'providers/pipeline_provider.dart';
 import 'core/audio/dj_audio_handler.dart';
 import 'core/beat_this_model_assets.dart';
 import 'core/similitud/clap2_model_assets.dart';
+import 'core/similitud/similitud_boot.dart';
 import 'core/brand_paths.dart' show migrateBrandCache;
 import 'core/hal/platform_strategy.dart';
 import 'core/platform/platform_registry.dart';
@@ -122,6 +123,9 @@ Future<void> main([List<String> args = const []]) async {
     await BeatThisModelAssets.start();
     // Similitud (Radio): CLAP2-XS para Android/iPhone; escritorio nada. Nunca lanza.
     await Clap2ModelAssets.start();
+    // Similitud C8: vectores en segundo plano (solo Android; importa el
+    // paquete si esta y calcula de a una lo que falte). Nunca bloquea.
+    startSimilitudWorker();
 
     // 🛠️ BINDING 3: Inicialización del Motor de Reproducción de Audio (libmpv)
     MediaKit.ensureInitialized();

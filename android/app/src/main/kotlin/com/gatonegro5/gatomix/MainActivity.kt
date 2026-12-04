@@ -1,6 +1,7 @@
 package com.gatonegro5.gatomix
 
 import android.content.Context
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -123,6 +124,13 @@ class MainActivity : AudioServiceActivity() {
                         }
                         val h = pm.getThermalHeadroom(10)
                         if (h.isNaN()) result.success(null) else result.success(h.toDouble())
+                    }
+                    // Similitud C8: bateria para pausar el calculo en segundo plano.
+                    "battery" -> {
+                        val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                        val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                        val charging = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && bm.isCharging
+                        result.success(mapOf("level" to level, "charging" to charging))
                     }
                     else -> result.notImplemented()
                 }
