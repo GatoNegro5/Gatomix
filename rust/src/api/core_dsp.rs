@@ -3444,6 +3444,7 @@ fn write_measured_duration(tag: &mut Tag, audio_ms: u64) {
 /// 3.2.55 (BPM lote): lo que el motor mide en un MP3 sin escribir nada.
 /// `refresh_analysis_tags` y el programa de lote (`bpm_lote`) usan esta misma
 /// sonda: un solo motor.
+#[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct BpmProbe {
     /// Motor de GatoMix sin arbitro (`entry_tbpm`).
     pub measured: f64,
@@ -3458,6 +3459,7 @@ pub(crate) struct BpmProbe {
 }
 
 /// Lo que un MP3 ya trae escrito sobre su BPM (solo lectura).
+#[flutter_rust_bridge::frb(ignore)]
 pub(crate) struct BpmStored {
     pub tag: Tag,
     pub old: f64,

@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `is_special_text`, `join_tokens_into_words`, `json_num`, `json_str`, `lrc_stamp`, `lrc_text`, `model_label`, `parse_wav_pcm16_mono16k`, `secs_to_ms_trunc`, `transcribe_impl`, `words_json`
+// These functions are ignored because they are not marked as `pub`: `is_special_text`, `join_tokens_into_words`, `json_num`, `json_str`, `lrc_stamp`, `lrc_text`, `model_label`, `parse_wav_pcm16_mono16k`, `secs_to_ms_trunc`, `transcribe_impl`, `whisper_threads_for`, `whisper_threads`, `words_json`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `RawToken`, `TimedWordOut`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
