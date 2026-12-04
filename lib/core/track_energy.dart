@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm;
+import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm, getAudioDurationMs;
 
 import 'audio_path.dart';
 import 'bpm_backfill_worker.dart' show fillTrackDnaIfStale;
@@ -300,20 +300,61 @@ String? camelotFromPcm(Uint8List pcm, int sampleRate) {
   return camelotFromChroma(ch);
 }
 
+/// En tests: duracion en segundos, sin consultar Rust.
+double? Function(String path)? debugCamelotDurationSec;
+
+/// En tests: reemplaza decodeMonoPcm para inspeccionar el segundo de arranque.
+Future<Uint8List> Function({
+  required String inputPath,
+  required int startSecs,
+  required int lengthSecs,
+  required int targetRate,
+})? debugCamelotPcm;
+
+void debugResetCamelotDetect() {
+  debugCamelotDurationSec = null;
+  debugCamelotPcm = null;
+}
+
 Future<String?> detectCamelotFromAudio(
   String path, {
   double durationSec = 0,
 }) async {
   try {
-    final int start = durationSec > 60
-        ? (durationSec * kCamelotStartFrac).round()
+    double dur = durationSec;
+    if (dur <= 0) {
+      final double? Function(String path)? durHook = debugCamelotDurationSec;
+      if (durHook != null) {
+        dur = durHook(path) ?? 0;
+      } else {
+        try {
+          final BigInt ms = await getAudioDurationMs(inputPath: path);
+          if (ms > BigInt.zero) dur = ms.toDouble() / 1000.0;
+        } catch (_) {}
+      }
+    }
+    final int start = dur > 60
+        ? (dur * kCamelotStartFrac).round()
         : 0;
-    final Uint8List pcm = await decodeMonoPcm(
-      inputPath: path,
-      startSecs: start,
-      lengthSecs: kCamelotSecs,
-      targetRate: kCamelotPcmRate,
-    );
+    final Future<Uint8List> Function({
+      required String inputPath,
+      required int startSecs,
+      required int lengthSecs,
+      required int targetRate,
+    })? hook = debugCamelotPcm;
+    final Uint8List pcm = hook != null
+        ? await hook(
+            inputPath: path,
+            startSecs: start,
+            lengthSecs: kCamelotSecs,
+            targetRate: kCamelotPcmRate,
+          )
+        : await decodeMonoPcm(
+            inputPath: path,
+            startSecs: start,
+            lengthSecs: kCamelotSecs,
+            targetRate: kCamelotPcmRate,
+          );
     // 3.2.47: el mismo PCM da el pulso de Fiesta (sin otra decodificacion).
     noteDancePcm(path, pcm, kCamelotPcmRate);
     return camelotFromPcm(pcm, kCamelotPcmRate);
