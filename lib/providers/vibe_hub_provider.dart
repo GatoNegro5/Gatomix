@@ -15,7 +15,8 @@ import '../core/fiesta_dance_store.dart';
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
-import '../core/livedj_order.dart' show camelotFromPath, harmonicDnaOf;
+import '../core/livedj_order.dart' show harmonicDnaOf;
+import '../core/station_key.dart' show stationKeyOf;
 import '../core/queue_bpm.dart'
     show memoryBpm, preloadQueueBpmAsync, preloadQueueBpmFromStore;
 import '../core/mode_session.dart';
@@ -980,7 +981,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
             : (String p) => File(p).existsSync(),
         // 3.2.28: energia pareja (BPM en memoria, Camelot del nombre, ADN).
         bpmOf: memoryBpm,
-        keyOf: camelotFromPath,
+        keyOf: stationKeyOf,
         dnaOf: harmonicDnaOf,
       );
       await _startPlan(key, subGenres, plan);
@@ -1792,7 +1793,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         after: after,
         count: want,
         bpmOf: memoryBpm,
-        keyOf: camelotFromPath,
+        keyOf: stationKeyOf,
         dnaOf: harmonicDnaOf,
       );
       if (pick.isEmpty || d.active != key) return 0;

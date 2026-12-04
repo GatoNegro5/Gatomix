@@ -55,6 +55,7 @@ const Map<String, String> moduloDeArchivo = <String, String>{
   'core/gatomix_store.dart': 'core/library',
   'core/id3_names.dart': 'core/library',
   'core/library_guard.dart': 'core/library',
+  'core/station_key.dart': 'core/library',
   'core/track_energy.dart': 'core/library',
   'core/track_file_name.dart': 'core/library',
   'core/track_name_clean.dart': 'core/library',

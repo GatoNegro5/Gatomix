@@ -283,7 +283,7 @@ void main() {
       expect(s, contains('warmHarmonicDna(win),'));
       expect(s, contains('.timeout(kDnaWarmWait'));
       expect(s, contains('bpmOf: memoryBpm,'));
-      expect(s, contains('keyOf: camelotFromPath,'));
+      expect(s, contains('keyOf: stationKeyOf,'));
       expect(s, contains('dnaOf: harmonicDnaOf,'));
     });
 
