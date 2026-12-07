@@ -8,9 +8,9 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.55 SOLO Android** (2026-12-07, app-release.apk + gatomix-tv.apk; BPM Beat This!, karaoke SCNet, motor de genero CLAP2, tonalidad del DNA, similitud C2-C8 con "Estacion desde esta cancion"; Windows, macOS e iPhone siguen en v3.2.50). Anterior: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
-- 2026-12-02: BPM 3.2.55 publicado en v3.2.55 solo Android: se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en CI y en dispositivo real.
-- 2026-12-02: Karaoke `_K` publicado en v3.2.55 solo Android: SCNet estandar int8 sobre `rten` 0.24 reemplaza por completo a UVR HQ_3 (`ort` en escritorio, `tract` en movil); modelo empaquetado en las 4 plataformas, sin descargas. La UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI y en dispositivo real.
+- Ultima release: **v3.2.56 SOLO Android** (2026-12-07, app-release.apk + gatomix-tv.apk; mismo contenido que 3.2.55 mas la prueba de similitud portable en Linux). Tag `v3.2.55` (`2f6490b`, run 47756440802) SIN release (CI rojo: 1 prueba solo en Linux). Anterior: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
+- 2026-12-02: BPM 3.2.55 publicado en v3.2.56 solo Android (el tag v3.2.55 quedo sin release: CI rojo): se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en dispositivo real.
+- 2026-12-02: Karaoke `_K` publicado en v3.2.56 solo Android (el tag v3.2.55 quedo sin release: CI rojo): SCNet estandar int8 sobre `rten` 0.24 reemplaza por completo a UVR HQ_3 (`ort` en escritorio, `tract` en movil); modelo empaquetado en las 4 plataformas, sin descargas. La UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en dispositivo real.
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -25,8 +25,8 @@ Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguien
 - Origen Internet/Biblioteca en la cola de Radio (chips, contador, tooltip corto), v3.2.49.
 - Cola por BPM sin pares 2:1 / 1:2 (`stationSmartShuffle` en `genre_stations.dart`), v3.2.49.
 - DIF-45: silencio con CPU al 100% tras cambiar Radio -> Fiesta en una transicion. Causa NO confirmada; el trace mostraba el cruce completo y la entrante "sonando" sin audio. Si vuelve: capturar `%TEMP%\gatomix_livedj_trace.txt` y CPU antes de cerrar la app.
-- BPM 3.2.55 (2026-12-02): arbitro Beat This! final0 int8 empaquetado para las 4 plataformas; commit local. Pendiente validacion en CI y en dispositivo real, y autorizacion de push/tag.
-- Karaoke `_K` SCNet (2026-12-02): motor Rust + modelo empaquetado en commits locales; UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI (ya sin `ort-sys`) y en dispositivo real, y autorizacion de push/tag.
+- BPM 3.2.55 (2026-12-02): arbitro Beat This! final0 int8 empaquetado para las 4 plataformas; publicado en v3.2.56 solo Android (tag v3.2.55 sin release por CI rojo). Pendiente validacion en dispositivo real.
+- Karaoke `_K` SCNet (2026-12-02): motor Rust + modelo empaquetado; publicado en v3.2.56 solo Android (tag v3.2.55 sin release por CI rojo). UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en dispositivo real.
 - Reordenar la cola (pedido de Gabriel): no hecho.
 - 241 temas por masterizar y el tema de Hollies: pendientes.
 
@@ -1246,8 +1246,16 @@ Plataformas (Win | Mac | Android | iPhone): .
 - 3.2.55 (pubspec `3.2.55+30255`, 2026-12-07): Pedido: Gabriel (pt660u "puedes crear una nueva version... que tenemos Ok"): publicar lo aprobado desde v3.2.54 como release solo Android ([solo-android] en el commit del tag).
   Contenido: `072b552` BPM Beat This!; SCNet `_K` (`4604d6e`, `46695e3`); motor de genero CLAP2 (`eb08580`..`a7591ab`); tonalidad del DNA (`52b5a2e`, `6229817`); similitud C2-C8 y "Estacion desde esta cancion" (`00a3e72`..`5b35cc3`); docs de metodo (`59b571e`).
   Cambio previo al tag: `b806b8f` test(estaciones) `station_key_dna_test` cuenta 4 usos de `keyOf: stationKeyOf,` (C7 `9dd3e3b` sumo los suyos; la prueba esperaba 2); solo la prueba, sin tocar codigo de la app (lesson CI v3.1.88).
-  Prueba: congeladas (4 archivos) y 67 archivos de prueba (cambiados desde v3.2.54 y relacionados) en lotes de 2, todos verdes en Windows tras el ajuste. El CI corre `flutter test` y `cargo test` completos en Linux.
+  Prueba local: congeladas (4 archivos) y 67 archivos de prueba en lotes de 2, todos verdes en Windows. El tag `v3.2.55` (`2f6490b`) se empujo y NO se movio ni se borro. CI run 47756440802 (Linux): 1154 pasan, 1 falla, 11 se omiten. Falla: `similitud_service_test` "parecidas..." excluía `/M/B.mp3` y en Linux `audioPathKey` no iguala `/m/B.mp3`. Sin release ni APK.
   Plataformas (Win | Mac | Android | iPhone): Win no | Mac no | Android si | iPhone no.
   Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, FRB sin regenerar en este paso, sonido de las mezclas, `test/freeze/`.
   Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: medio (muchos cambios acumulados; modelos CLAP2/SCNet/Beat This! empaquetados; sin prueba en dispositivo). `install_mac.sh` sigue dando 404 hasta un release completo (aceptado).
+- 3.2.56 (pubspec `3.2.56+30256`, 2026-12-07): Pedido: Gabriel (pt660u, misma autorizacion de publicar; el tag v3.2.55 se deja intacto). Publicar el mismo contenido que 3.2.55 como release solo Android, con la prueba de similitud portable.
+  Cambio: `64eaafd` test(similitud) `similitud_service_test` usa `/m/B.mp3` en `exclude` (misma mayuscula que la ruta guardada). Solo la prueba, sin tocar codigo de la app.
+  Revision de otras pruebas tocadas desde v3.2.54 (similitud, radio, station, karaoke, bpm): no habia mas exclusiones ni rutas que dependieran de mayusculas de Windows. `radio_screen_host_test` carga fuentes de `%WINDIR%\Fonts` solo si el archivo existe (en Linux se salta). `radio_up_next_test` usa literales `C:/M/...` como texto, no abre esos archivos (no cambio desde v3.2.54). Varias pruebas normalizan con `Platform.pathSeparator` o `replaceAll('\\', '/')`.
+  Prueba: congeladas (4) + `similitud_service_test` en lotes de 2, verdes en Windows. El CI corre `flutter test` y `cargo test` completos en Linux.
+  Plataformas (Win | Mac | Android | iPhone): Win no | Mac no | Android si | iPhone no.
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, FRB sin regenerar, sonido de las mezclas, `test/freeze/`, tag `v3.2.55`.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: medio (mismo contenido acumulado que 3.2.55; sin prueba en dispositivo). `install_mac.sh` sigue dando 404 hasta un release completo (aceptado).
