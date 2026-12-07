@@ -8,9 +8,9 @@ Revisado 4-nov-2026 contra git y código. "(no verificable)" = no se pudo compro
 Para retomar GatoMix sin mas contexto. La tabla de abajo y las secciones siguientes son historicas; manda esta seccion y el LOG CAMBIO (al final).
 
 **1. Estado actual**
-- Ultima release: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
-- 2026-12-02: BPM 3.2.55 en commit local (sin push ni tag; pubspec sigue `3.2.54+30254`): se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en CI y en dispositivo real.
-- 2026-12-02: Karaoke `_K` en commits locales (sin push ni tag): SCNet estandar int8 sobre `rten` 0.24 reemplaza por completo a UVR HQ_3 (`ort` en escritorio, `tract` en movil); modelo empaquetado en las 4 plataformas, sin descargas. La UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI y en dispositivo real.
+- Ultima release: **v3.2.55 SOLO Android** (2026-12-07, app-release.apk + gatomix-tv.apk; BPM Beat This!, karaoke SCNet, motor de genero CLAP2, tonalidad del DNA, similitud C2-C8 con "Estacion desde esta cancion"; Windows, macOS e iPhone siguen en v3.2.50). Anterior: **v3.2.54 SOLO Android** (app-release.apk + gatomix-tv.apk; DIF-52 Automix y Fiesta en telefono con portada vertical medida + DIF-51 punto de mezcla A/B/B2). Tags `v3.2.53` (`7adf7f2`, CI fallo) y `v3.2.51` (`948ae4b`, CI fallo) SIN release. Windows, macOS e iPhone siguen en v3.2.50.
+- 2026-12-02: BPM 3.2.55 publicado en v3.2.55 solo Android: se retira la regla 3.1.10 y entra el arbitro Beat This! final0 int8 en las 4 plataformas. Pendiente validacion en CI y en dispositivo real.
+- 2026-12-02: Karaoke `_K` publicado en v3.2.55 solo Android: SCNet estandar int8 sobre `rten` 0.24 reemplaza por completo a UVR HQ_3 (`ort` en escritorio, `tract` en movil); modelo empaquetado en las 4 plataformas, sin descargas. La UI de karaoke sigue desactivada (DIF-50). Pendiente validacion en CI y en dispositivo real.
 - Rama de trabajo: `v3029` en `C:\GatoMix` (laptop) y `origin` = github.com/GatoNegro5/Gatomix.
 - Renombrado hecho: paquete `package:gatomix`, exe `gatomix.exe`; el instalador conserva `AppId=GatoMix` (actualiza en sitio) y borra el `difogo.exe` viejo. Datos del usuario sin cambio (`%LOCALAPPDATA%\GatoMix`). `C:\DiFogo` fue BORRADA (29/11, con OK de Gabriel).
 - v3.2.48: tag `v3.2.48` en `83d19c7` SIN release (CI cancelado). El seguro anti-silencio y el cambio de modo diferido (DIF-45) se revirtieron en `775bf6a`; recuperables desde `83d19c7` si Gabriel lo pide.
@@ -1243,3 +1243,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   Cada cambio: rojo -> verde; congeladas (4) y guardia verdes; `dart analyze` sin problemas en lo tocado.
   Se conserva: automix_provider, livedj_provider, genre_stations.dart, bpm_exact.rs, clap2_genre.rs, stationSmartShuffle, stationRefillOrder, el sonido de las mezclas, `test/freeze/`. Se mueve/elimina: nada.
   Futuro (pt569u): Automix y Fiesta con esta cola. Pendiente aparte: pasar BPM/Camelot del paquete a GatomixStore.
+- 3.2.55 (pubspec `3.2.55+30255`, 2026-12-07): Pedido: Gabriel (pt660u "puedes crear una nueva version... que tenemos Ok"): publicar lo aprobado desde v3.2.54 como release solo Android ([solo-android] en el commit del tag).
+  Contenido: `072b552` BPM Beat This!; SCNet `_K` (`4604d6e`, `46695e3`); motor de genero CLAP2 (`eb08580`..`a7591ab`); tonalidad del DNA (`52b5a2e`, `6229817`); similitud C2-C8 y "Estacion desde esta cancion" (`00a3e72`..`5b35cc3`); docs de metodo (`59b571e`).
+  Cambio previo al tag: `b806b8f` test(estaciones) `station_key_dna_test` cuenta 4 usos de `keyOf: stationKeyOf,` (C7 `9dd3e3b` sumo los suyos; la prueba esperaba 2); solo la prueba, sin tocar codigo de la app (lesson CI v3.1.88).
+  Prueba: congeladas (4 archivos) y 67 archivos de prueba (cambiados desde v3.2.54 y relacionados) en lotes de 2, todos verdes en Windows tras el ajuste. El CI corre `flutter test` y `cargo test` completos en Linux.
+  Plataformas (Win | Mac | Android | iPhone): Win no | Mac no | Android si | iPhone no.
+  Se conserva: applicationId/namespace, PRODUCT_BUNDLE_IDENTIFIER, nombres de artefactos, FRB sin regenerar en este paso, sonido de las mezclas, `test/freeze/`.
+  Se mueve/compacta: nada. Se elimina: NADA.
+  Riesgo: medio (muchos cambios acumulados; modelos CLAP2/SCNet/Beat This! empaquetados; sin prueba en dispositivo). `install_mac.sh` sigue dando 404 hasta un release completo (aceptado).
