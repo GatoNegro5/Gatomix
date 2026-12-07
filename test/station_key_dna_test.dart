@@ -142,6 +142,7 @@ void main() {
       '(misma prioridad que Automix), no solo el nombre', () {
     final String s = _src('lib/providers/vibe_hub_provider.dart');
     expect(s, isNot(contains('keyOf: camelotFromPath,')));
-    expect('keyOf: stationKeyOf,'.allMatches(s).length, 2);
+    // 4 usos desde C7 (la estacion parecida suma los suyos); eran 2.
+    expect('keyOf: stationKeyOf,'.allMatches(s).length, 4);
   });
 }
