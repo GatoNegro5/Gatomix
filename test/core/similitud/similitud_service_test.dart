@@ -54,8 +54,9 @@ void main() {
         ..put(e('D', _v(<int, double>{3: 1})));
       expect(s.similarTo('/m/A.mp3', n: 3).first, '/m/B.mp3');
       expect(s.similarTo('/m/A.mp3', n: 3), isNot(contains('/m/A.mp3')));
+      // Misma mayuscula que la ruta guardada: en Linux audioPathKey no iguala /M y /m.
       expect(
-        s.similarTo('/m/A.mp3', exclude: <String>['/M/B.mp3']),
+        s.similarTo('/m/A.mp3', exclude: <String>['/m/B.mp3']),
         isNot(contains('/m/B.mp3')),
       );
       expect(s.similarTo('/m/nada.mp3'), isEmpty);
