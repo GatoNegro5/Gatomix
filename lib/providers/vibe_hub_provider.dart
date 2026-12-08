@@ -184,6 +184,12 @@ Future<void> Function()? debugStationToggle;
 @visibleForTesting
 void Function(List<String> paths)? debugDiscoveryDrop;
 
+/// 3.2.57 Solo pruebas: bajo `flutter test` el vigilante de la cola de Live DJ
+/// (nuevas de DESCUBRE fuera de Radio) esta apagado, para no crear el motor
+/// real; las pruebas que lo ejercitan lo encienden con un Live DJ falso.
+@visibleForTesting
+bool debugDescubreQueueWatch = false;
+
 /// 3.1.72 Radio Descubrimiento: 1 tema nuevo cada [kDiscoveryEvery] pistas
 /// de la cola (2 locales y 1 nueva).
 const int kDiscoveryEvery = 3;
@@ -419,6 +425,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           fiesta = false;
         }
       } catch (_) {}
+    }
+    // 3.2.57: fuera de Radio la cola de Live DJ no guarda nuevas de DESCUBRE.
+    // Se registra en un microtask: el motor de Live DJ no se crea dentro del
+    // build del Hub. Bajo `flutter test` solo si la prueba lo enciende.
+    if (!Platform.environment.containsKey('FLUTTER_TEST') ||
+        debugDescubreQueueWatch) {
+      scheduleMicrotask(_watchDescubreQueue);
     }
     return VibeHubState(
       checked: checked,
@@ -1775,9 +1788,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         : s.subGenresChecked;
     final String? cur = s.currentTrackPath;
     if (!state.busy && cur != null && File(cur).existsSync()) {
+      // 3.2.57: fuera de Radio la cola guardada no trae nuevas de DESCUBRE.
+      final Set<String> noNew = _descubreKeysOutsideRadio();
       final List<String> queue = <String>[
         for (final String p in s.remainingQueuePaths)
-          if (stationPathKey(p) != stationPathKey(cur) && File(p).existsSync())
+          if (stationPathKey(p) != stationPathKey(cur) &&
+              !noNew.contains(_descubreKey(p)) &&
+              File(p).existsSync())
             p,
       ];
       state = state.copyWith(busy: true, clearMessage: true);
@@ -2498,7 +2515,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           ? 'Radio Descubrimiento: temas nuevos entre los tuyos'
           : 'Radio Descubrimiento apagada: solo tu biblioteca',
     );
-    if (!on) return 0;
+    if (!on) {
+      // 3.2.57: al salir de Radio las nuevas ya puestas salen de la cola.
+      _dropDescubreFromQueueIfNotRadio();
+      return 0;
+    }
     if (debugStationPlay == null && ref.read(liveDjProvider).radioOn) {
       await ref.read(liveDjProvider.notifier).toggleRadio();
     }
@@ -2552,6 +2573,78 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       if (_discoveryUsed.contains(f.path)) return false;
     }
     return true;
+  }
+
+  // ---- 3.2.57 Descubre solo suena en Radio (Automix y Fiesta, nunca) ----
+
+  bool _dropBusy = false;
+  bool _dropQueued = false;
+
+  /// Ruta comparable (igual que isDescubrePending).
+  String _descubreKey(String p) => p.replaceAll('\\', '/').toLowerCase();
+
+  /// Rutas de las nuevas de DESCUBRE pendientes en el curador.
+  Set<String> _pendingDescubreKeys() => <String>{
+    for (final CuratorEntry e in ref.read(curatorProvider).pending)
+      if (e.file.isNotEmpty) _descubreKey(e.file),
+  };
+
+  /// El modo de Dj guardado es Radio (se lee del archivo, no de djUiProvider:
+  /// ese provider ya lee este Hub).
+  bool _savedModeIsRadio() => readDjUi(djUiPath()).mode == DjMode.radio;
+
+  /// Nuevas pendientes que NO pueden sonar ahora: todas fuera de Radio, ninguna
+  /// en Radio.
+  Set<String> _descubreKeysOutsideRadio() {
+    final Set<String> keys = _pendingDescubreKeys();
+    if (keys.isEmpty || _savedModeIsRadio()) return const <String>{};
+    return keys;
+  }
+
+  /// Saca de la cola de Live DJ las nuevas de DESCUBRE cuando el modo de Dj
+  /// guardado no es Radio (API publica dropTracksLive: la que suena y la
+  /// entrante de un cruce no se tocan). Solo actua si hay una en la cola.
+  /// Devuelve cuantas salieron.
+  int _dropDescubreFromQueueIfNotRadio() {
+    if (_dropBusy) return 0;
+    final Set<String> pending = _pendingDescubreKeys();
+    if (pending.isEmpty) return 0;
+    final List<String> drop = <String>[
+      for (final String p in _live().queue)
+        if (pending.contains(_descubreKey(p))) p,
+    ];
+    if (drop.isEmpty || _savedModeIsRadio()) return 0;
+    _dropBusy = true;
+    try {
+      _discoveryUsed.removeAll(drop);
+      if (debugStationPlay != null) return 0;
+      return ref.read(liveDjProvider.notifier).dropTracksLive(drop);
+    } finally {
+      _dropBusy = false;
+    }
+  }
+
+  /// Vigila la cola de Live DJ: cada cambio (cola restaurada al abrir, otra
+  /// lista, una nueva que entra) se revisa una vez, fuera del cambio mismo
+  /// (microtask), y la baja no se vuelve a llamar a si misma.
+  void _watchDescubreQueue() {
+    bool alive = true;
+    ref.onDispose(() => alive = false);
+    void queueDrop() {
+      if (_dropQueued) return;
+      _dropQueued = true;
+      scheduleMicrotask(() {
+        _dropQueued = false;
+        if (alive) _dropDescubreFromQueueIfNotRadio();
+      });
+    }
+
+    ref.listen<List<File>>(
+      liveDjProvider.select((LiveDjState s) => s.queue),
+      (List<File>? _, List<File> _) => queueDrop(),
+    );
+    // La cola ya pudo restaurarse antes de vigilar.
+    queueDrop();
   }
 
   /// 3.1.72: intercala en la cola de Live DJ los temas nuevos del curador de
