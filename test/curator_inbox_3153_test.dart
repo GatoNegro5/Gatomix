@@ -84,6 +84,10 @@ void main() {
     debugVibeRootOverride = root;
     debugVibeStatePath = '${tmp.path}${sep}state.json';
     debugDisableCuratorWorker = true;
+    // 3.2.57: el curador solo baja en Radio; esta prueba simula Radio guardada.
+    final String djUiSaved = '${tmp.path}${sep}_dj_ui.json';
+    File(djUiSaved).writeAsStringSync('{"schema":1,"mode":"radio"}');
+    debugCuratorDjUiPath = djUiSaved;
     debugCuratorRegister = (String p, String g) async =>
         registered.add('$g|$p');
     queries.clear();
@@ -91,6 +95,7 @@ void main() {
   });
 
   tearDown(() {
+    debugCuratorDjUiPath = null;
     debugVibeRootOverride = null;
     debugVibeStatePath = null;
     debugCuratorService = null;

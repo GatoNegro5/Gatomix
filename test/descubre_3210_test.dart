@@ -107,6 +107,10 @@ void main() {
     debugCuratorInboxDir = inbox;
     debugCuratorListsPaths = <String>[lists];
     debugDisableCuratorWorker = true;
+    // 3.2.57: el curador solo baja en Radio; esta prueba simula Radio guardada.
+    final String djUiSaved = '${tmp.path}${_sep}_dj_ui.json';
+    File(djUiSaved).writeAsStringSync('{"schema":1,"mode":"radio"}');
+    debugCuratorDjUiPath = djUiSaved;
     debugCuratorRegister = (String p, String g) async {};
     lyricJobs.clear();
     _playedFolders.clear();
@@ -123,6 +127,7 @@ void main() {
   });
 
   tearDown(() {
+    debugCuratorDjUiPath = null;
     debugVibeRootOverride = null;
     debugVibeStatePath = null;
     debugVibeHubStatePath = null;

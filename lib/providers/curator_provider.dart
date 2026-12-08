@@ -13,7 +13,7 @@ import '../core/genre_stations.dart'
 import '../core/library_guard.dart' show libraryWriteBlocked;
 import '../core/lyric_files.dart' show lrcPathForAudio;
 import '../core/mode_session.dart'
-    show automixStatePath, liveDjStatePath, sessionDir;
+    show automixStateName, automixStatePath, liveDjStatePath, readModeDoc, sessionDir;
 import '../core/persistent_lists.dart';
 import '../core/radio_one_click.dart';
 import '../services/smart_discovery_service.dart';
@@ -33,6 +33,16 @@ SmartDiscoveryService? debugCuratorService;
 /// Solo pruebas: registro en la base local sin Isar.
 @visibleForTesting
 Future<void> Function(String path, String genre)? debugCuratorRegister;
+
+/// 3.2.57 Solo pruebas: _dj_ui.json en %TEMP% (modo de Dj guardado).
+/// Bajo `flutter test` sin esto no hay disco (igual que `djUiPath`).
+@visibleForTesting
+String? debugCuratorDjUiPath;
+
+/// 3.2.57 Solo pruebas: archivo de estado del Hub (`automix.json`) en
+/// %TEMP%, de donde se lee `vibeHub.internet`.
+@visibleForTesting
+String? debugCuratorHubStatePath;
 
 /// Solo pruebas: no programar el worker diario.
 @visibleForTesting
@@ -208,6 +218,46 @@ class CuratorState {
   );
 }
 
+/// 3.2.57: `_dj_ui.json` (modo de Dj guardado). Copia de `djUiPath` de
+/// `dj_ui_provider.dart` sin importarlo (guardia de dependencias): bajo
+/// `flutter test` no hay disco salvo la ruta de pruebas.
+String? _curatorSavedDjUiPath() {
+  final String? dbg = debugCuratorDjUiPath;
+  if (dbg != null) return dbg;
+  if (Platform.environment['FLUTTER_TEST'] == 'true') return null;
+  try {
+    return '${sessionDir()}${Platform.pathSeparator}_dj_ui.json';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 3.2.57: archivo de estado del Hub (`automix.json`), el mismo que usa
+/// `VibeHubNotifier` para guardar `vibeHub.internet`. Sin migracion: solo
+/// se lee.
+String? _curatorHubStatePath() {
+  final String? dbg = debugCuratorHubStatePath;
+  if (dbg != null) return dbg;
+  try {
+    return '${sessionDir()}${Platform.pathSeparator}$automixStateName';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 3.2.57 (Gabriel pt676u): solo RADIO baja canciones nuevas de internet.
+/// Cierto solo si el modo de Dj guardado es Radio y "Nuevas de internet"
+/// (`vibeHub.internet`) no esta apagada.
+bool _curatorDownloadAllowed() {
+  final String? ui = _curatorSavedDjUiPath();
+  if (ui == null) return false;
+  if (readModeDoc(ui)['mode'] != 'radio') return false;
+  final String? hub = _curatorHubStatePath();
+  if (hub == null) return true;
+  final Object? v = readModeDoc(hub)['vibeHub'];
+  return !(v is Map && v['internet'] == false);
+}
+
 class CuratorNotifier extends Notifier<CuratorState> {
   late SmartDiscoveryService _service;
   late CuratorInboxStore _store;
@@ -293,6 +343,8 @@ class CuratorNotifier extends Notifier<CuratorState> {
       state = state.copyWith(message: 'La bandeja de $g ya esta llena.');
       return 0;
     }
+    // 3.2.57: fuera de Radio (o con "Nuevas de internet" apagada) no se baja.
+    if (!_curatorDownloadAllowed()) return 0;
     state = state.copyWith(busy: true);
     try {
       final DiscoveryDedupController dedup = ref.read(discoveryDedupProvider);
