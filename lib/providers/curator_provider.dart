@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/brand_paths.dart'
-    show migrateBrandFile, kDiscoveryDiscardsName, kOldDiscoveryDiscardsName;
+    show descubreDir, migrateBrandFile, kDiscoveryDiscardsName, kOldDiscoveryDiscardsName;
 import '../core/discovery_dedup_controller.dart';
 import '../core/folder_router.dart' show routeIntoRegenial;
 import '../core/genre_stations.dart'
@@ -102,8 +102,9 @@ final discoveryDedupProvider = Provider<DiscoveryDedupController>(
 Future<void> ensureDiscoveryLibrary(
   DiscoveryDedupController d, {
   String? descubre,
-}) => d.ensureLibrary(
-  () => listLibraryAudioAsync(<String>[
+  bool excludeInbox = false,
+}) => d.ensureLibrary(() async {
+  final List<String> all = await listLibraryAudioAsync(<String>[
     vibeMusicRoot(),
     // 3.2.44: toda la carpeta de Musica (ReGenial incluido): el curador
     // nunca baja lo que ya existe en ella.
@@ -112,8 +113,19 @@ Future<void> ensureDiscoveryLibrary(
       radioFallbackRoot(),
     if (descubre != null && (!_inTemp(vibeMusicRoot()) || _inTemp(descubre)))
       descubre,
-  ]),
-);
+  ]);
+  // 3.2.58: [excludeInbox] deja fuera la bandeja (`Musica/DESCUBRE`): para
+  // saber que pendientes ya estan en la biblioteca, sus propios archivos no
+  // cuentan (el anti-duplicados normal si la incluye: lo que espera en ella
+  // tampoco se vuelve a bajar).
+  final String? inbox = descubre ?? descubreDir();
+  if (!excludeInbox || inbox == null) return all;
+  final String pre = '${inbox.replaceAll('\\', '/').toLowerCase()}/';
+  return <String>[
+    for (final String p in all)
+      if (!p.replaceAll('\\', '/').toLowerCase().startsWith(pre)) p,
+  ];
+});
 
 /// Solo pruebas: archivos `persistent_lists.json` donde inyectar.
 @visibleForTesting
@@ -193,6 +205,7 @@ class CuratorState {
     this.lastRun = const <String, String>{},
     this.busy = false,
     this.message,
+    this.libraryDuplicates = const <String, String>{},
   });
 
   final List<CuratorEntry> entries;
@@ -200,9 +213,21 @@ class CuratorState {
   final bool busy;
   final String? message;
 
-  List<CuratorEntry> get pending => <CuratorEntry>[
+  /// 3.2.58: pendientes cuyo tema ya esta en la biblioteca (id -> ruta de la
+  /// biblioteca). No se borran: solo dejan de verse en Revisar y de entrar a
+  /// la cola de la Radio (ver [CuratorNotifier.findLibraryDuplicates]).
+  final Map<String, String> libraryDuplicates;
+
+  /// Todos los pendientes, tambien los repetidos de la biblioteca.
+  List<CuratorEntry> get allPending => <CuratorEntry>[
     for (final CuratorEntry e in entries)
       if (e.status == CuratorStatus.pending) e,
+  ];
+
+  /// Lo que hay por revisar: pendientes que NO estan ya en la biblioteca.
+  List<CuratorEntry> get pending => <CuratorEntry>[
+    for (final CuratorEntry e in allPending)
+      if (!libraryDuplicates.containsKey(e.id)) e,
   ];
 
   CuratorState copyWith({
@@ -210,11 +235,13 @@ class CuratorState {
     Map<String, String>? lastRun,
     bool? busy,
     String? message,
+    Map<String, String>? libraryDuplicates,
   }) => CuratorState(
     entries: entries ?? this.entries,
     lastRun: lastRun ?? this.lastRun,
     busy: busy ?? this.busy,
     message: message,
+    libraryDuplicates: libraryDuplicates ?? this.libraryDuplicates,
   );
 }
 
@@ -274,7 +301,40 @@ class CuratorNotifier extends Notifier<CuratorState> {
       for (final CuratorEntry e in d.entries)
         if (e.status != CuratorStatus.pending || File(e.file).existsSync()) e,
     ];
+    // 3.2.58: en la app real, al abrir se revisa la bandeja contra Musica.
+    if (Platform.environment['FLUTTER_TEST'] != 'true') {
+      scheduleMicrotask(
+        () => unawaited(
+          findLibraryDuplicates().then((_) {}).catchError((Object _) {}),
+        ),
+      );
+    }
     return CuratorState(entries: entries, lastRun: d.lastRun);
+  }
+
+  /// 3.2.58 (Gabriel pt687u): "hay varias canciones en por revisar que ya
+  /// tengo en la carpeta". Compara cada pendiente con la biblioteca (Musica
+  /// completa sin DESCUBRE) por artista y titulo y devuelve
+  /// `ruta en DESCUBRE -> ruta en la biblioteca`. Los repetidos dejan de
+  /// salir en Revisar y en la cola de la Radio; NO se borra ni se mueve nada.
+  Future<Map<String, String>> findLibraryDuplicates() async {
+    final DiscoveryDedupController lib = DiscoveryDedupController();
+    await ensureDiscoveryLibrary(
+      lib,
+      descubre: _service.inboxDir,
+      excludeInbox: true,
+    );
+    final Map<String, String> byPath = <String, String>{};
+    final Map<String, String> byId = <String, String>{};
+    for (final CuratorEntry e in state.allPending) {
+      if (e.file.isEmpty) continue;
+      final String? hit = lib.libraryMatch(filename: e.file);
+      if (hit == null || hit.isEmpty) continue;
+      byPath[e.file] = hit;
+      byId[e.id] = hit;
+    }
+    state = state.copyWith(message: state.message, libraryDuplicates: byId);
+    return byPath;
   }
 
   void _persist(CuratorState s) {
@@ -338,7 +398,7 @@ class CuratorNotifier extends Notifier<CuratorState> {
     if (state.busy) return 0;
     final int room =
         kDiscoveryMaxPending -
-        state.pending.where((CuratorEntry e) => e.genre == g).length;
+        state.allPending.where((CuratorEntry e) => e.genre == g).length;
     if (room <= 0) {
       state = state.copyWith(message: 'La bandeja de $g ya esta llena.');
       return 0;
@@ -350,14 +410,15 @@ class CuratorNotifier extends Notifier<CuratorState> {
       final DiscoveryDedupController dedup = ref.read(discoveryDedupProvider);
       await ensureDiscoveryLibrary(dedup, descubre: _service.inboxDir);
       // 3.2.10: tampoco lo que ya espera en DESCUBRE (pendientes).
-      final Set<String> waiting = <String>{
-        for (final CuratorEntry e in state.pending)
-          normalizeTrackFingerprint(filename: e.file),
-      }..remove('');
+      // 3.2.58: con la misma lectura artista/titulo que la biblioteca.
+      final DiscoveryDedupController waiting = DiscoveryDedupController();
+      for (final CuratorEntry e in state.allPending) {
+        waiting.addLibraryPath(e.file);
+      }
       final List<CuratorEntry> got = await _service.discover(
         skipTitle: (String title) =>
             dedup.blocksCandidate(filename: title) ||
-            waiting.contains(normalizeTrackFingerprint(filename: title)),
+            waiting.blocksCandidate(filename: title),
         genre: g,
         count: count < room ? count : room,
         // 3.2.44: tampoco los ids de la lista negra (eliminados).

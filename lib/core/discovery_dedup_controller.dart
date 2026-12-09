@@ -178,6 +178,123 @@ String discoveryIdKey(String raw) {
   return m != null ? m.group(1)! : t;
 }
 
+/// 3.2.58: lectura "artistas / titulo" de un nombre de cancion. La huella de
+/// arriba exige que TODAS las palabras coincidan; esta, en cambio, compara
+/// el titulo y los artistas por separado, asi un tema sin artista, con un
+/// artista de mas, con feat., acentos, sufijos de video, numero de pista u
+/// orden `Titulo - Artista` se reconoce como el que ya esta en la carpeta.
+class TrackNameKey {
+  const TrackNameKey(this.artists, this.title);
+
+  /// Nombres de artista normalizados (vacio: el nombre no trae artista).
+  final Set<String> artists;
+
+  /// Titulo normalizado (palabras en orden, sin feat., sin anos).
+  final String title;
+
+  int get titleWords => title.isEmpty ? 0 : title.split(' ').length;
+}
+
+final RegExp _nkTrackNo = RegExp(
+  r'^\s*(?:\d{1,3}\s*[-._)]\s+|\d{1,3}[._)]\s*|0\d\s+)',
+);
+final RegExp _nkHashtag = RegExp(r'#\S+');
+final RegExp _nkPartSplit = RegExp(r'\s+[-\u2013\u2014\u2015|]\s+');
+final RegExp _nkFeat = RegExp(r'\b(?:feat|ft|featuring)\b\.?');
+final RegExp _nkFeatInside = RegExp(r'\b(?:feat|ft|featuring|with)\b');
+final RegExp _nkArtistSplit = RegExp(
+  r'\s*(?:,|&|\+|/|;)\s*|\s+(?:x|y|and|con|with|vs\.?)\s+',
+);
+
+String _nkWords(String s) => <String>[
+  for (final String w in s.split(_fpNonWord))
+    if (w.isNotEmpty && !_fpYear.hasMatch(w)) w,
+].join(' ');
+
+/// Titulo (sin lo que siga a feat.) y artistas de una parte del nombre.
+({String title, Set<String> artists}) _nkPart(String part) {
+  final List<String> bits = part.split(_nkFeat);
+  final Set<String> artists = <String>{};
+  for (final String b in bits) {
+    for (final String a in b.split(_nkArtistSplit)) {
+      final String w = _nkWords(a);
+      if (w.isNotEmpty) artists.add(w);
+    }
+  }
+  return (title: _nkWords(bits.first), artists: artists);
+}
+
+/// Lecturas posibles de [name] (nombre o ruta). Si trae `A - B` se prueban
+/// las dos (artista - titulo y titulo - artista).
+List<TrackNameKey> trackNameKeys(String name) {
+  String s = name.replaceAll('\\', '/');
+  final int slash = s.lastIndexOf('/');
+  if (slash >= 0) s = s.substring(slash + 1);
+  s = s.trim();
+  while (_fpExt.hasMatch(s)) {
+    s = s.replaceFirst(_fpExt, '');
+  }
+  s = s.replaceFirst(_fpKaraoke, '');
+  s = _fpFold(s);
+  s = s.replaceFirst(_nkTrackNo, '');
+  s = s.replaceFirst(_fpLeadBpm, '').replaceFirst(_fpLeadCamelot, '');
+  s = s.replaceAll(_nkHashtag, ' ');
+  s = s.replaceAllMapped(_fpBracket, (Match m) {
+    final String inner = (m.group(1) ?? '').trim();
+    if (inner.isEmpty ||
+        _fpBareNumber.hasMatch(inner) ||
+        _fpBpm.hasMatch(inner) ||
+        _fpCamelot.hasMatch(inner) ||
+        _fpJunkInside.hasMatch(inner) ||
+        _nkFeatInside.hasMatch(inner)) {
+      return ' ';
+    }
+    return ' $inner ';
+  });
+  s = s.replaceAll(_fpJunkOutside, ' ');
+  final List<({String title, Set<String> artists})> parts =
+      <({String title, Set<String> artists})>[
+        for (final String p in s.split(_nkPartSplit))
+          if (_nkWords(p).isNotEmpty) _nkPart(p),
+      ];
+  if (parts.isEmpty) return const <TrackNameKey>[];
+  if (parts.length == 1) {
+    return <TrackNameKey>[TrackNameKey(const <String>{}, parts[0].title)];
+  }
+  return <TrackNameKey>[
+    TrackNameKey(parts[0].artists, parts[1].title),
+    if (parts.length > 2)
+      TrackNameKey(parts[0].artists, <String>[
+        for (final ({String title, Set<String> artists}) p in parts.skip(1))
+          p.title,
+      ].join(' ')),
+    if (parts.length == 2) TrackNameKey(parts[1].artists, parts[0].title),
+  ];
+}
+
+bool _nkSameArtist(String a, String b) {
+  if (a == b) return true;
+  final Set<String> ta = a.split(' ').toSet();
+  final Set<String> tb = b.split(' ').toSet();
+  final Set<String> small = ta.length <= tb.length ? ta : tb;
+  final Set<String> big = identical(small, ta) ? tb : ta;
+  return small.length >= 2 && big.containsAll(small);
+}
+
+/// 3.2.58: mismo titulo y artista compatible (alguno en comun, o uno de los
+/// dos sin artista y el titulo de 2 palabras o mas).
+bool trackKeysMatch(TrackNameKey a, TrackNameKey b) {
+  if (a.title.isEmpty || a.title != b.title) return false;
+  if (a.artists.isEmpty || b.artists.isEmpty) {
+    return a.titleWords >= 2 || (a.artists.isEmpty && b.artists.isEmpty);
+  }
+  for (final String x in a.artists) {
+    for (final String y in b.artists) {
+      if (_nkSameArtist(x, y)) return true;
+    }
+  }
+  return false;
+}
 class DiscoveryDedupController {
   DiscoveryDedupController({this.discardPath});
 
@@ -185,6 +302,11 @@ class DiscoveryDedupController {
   final String? discardPath;
 
   final Set<String> _library = <String>{};
+
+  /// 3.2.58: ruta de la biblioteca por huella y por titulo (con sus artistas).
+  final Map<String, String> _fpPath = <String, String>{};
+  final Map<String, List<({Set<String> artists, String path})>> _byTitle =
+      <String, List<({Set<String> artists, String path})>>{};
   final Set<String> _discarded = <String>{};
 
   /// 3.2.44: ids de video (o URL) de las canciones eliminadas de DESCUBRE:
@@ -218,17 +340,63 @@ class DiscoveryDedupController {
     String artist = '',
     String title = '',
     String filename = '',
-  }) => isBlocked(
-    normalizeTrackFingerprint(artist: artist, title: title, filename: filename),
-  );
+  }) =>
+      isBlocked(
+        normalizeTrackFingerprint(
+          artist: artist,
+          title: title,
+          filename: filename,
+        ),
+      ) ||
+      libraryMatch(artist: artist, title: title, filename: filename) != null;
 
-  void addLibraryPath(String path) {
-    final String f = normalizeTrackFingerprint(filename: path);
-    if (f.isNotEmpty) _library.add(f);
+  /// 3.2.58: ruta de la biblioteca que ya tiene esta cancion (misma huella o
+  /// mismo titulo con artista compatible), o null si no esta.
+  String? libraryMatch({
+    String artist = '',
+    String title = '',
+    String filename = '',
+  }) {
+    final String fp = normalizeTrackFingerprint(
+      artist: artist,
+      title: title,
+      filename: filename,
+    );
+    if (fp.isNotEmpty && _library.contains(fp)) return _fpPath[fp] ?? '';
+    final String name = artist.trim().isNotEmpty || title.trim().isNotEmpty
+        ? '${artist.trim()} - ${title.trim()}'
+        : filename;
+    for (final TrackNameKey k in trackNameKeys(name)) {
+      final List<({Set<String> artists, String path})>? hits = _byTitle[k.title];
+      if (hits == null) continue;
+      for (final ({Set<String> artists, String path}) h in hits) {
+        if (trackKeysMatch(k, TrackNameKey(h.artists, k.title))) return h.path;
+      }
+    }
+    return null;
   }
 
+  void _indexPath(String path) {
+    final String f = normalizeTrackFingerprint(filename: path);
+    if (f.isNotEmpty) {
+      _library.add(f);
+      _fpPath.putIfAbsent(f, () => path);
+    }
+    for (final TrackNameKey k in trackNameKeys(path)) {
+      if (k.title.isEmpty) continue;
+      (_byTitle[k.title] ??= <({Set<String> artists, String path})>[]).add((
+        artists: k.artists,
+        path: path,
+      ));
+    }
+  }
+
+  void addLibraryPath(String path) => _indexPath(path);
+
   Future<void> addLibraryPaths(List<String> paths) async {
-    _library.addAll(await trackFingerprintsAsync(paths));
+    for (final String p in paths) {
+      _indexPath(p);
+    }
   }
 
   /// Arma una sola vez el indice de la biblioteca con [loader] (listado

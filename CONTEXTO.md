@@ -1376,3 +1376,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido sin tocar.
   - Riesgo: bajo.
+- 2026-12-09 Arreglo B (DESCUBRE repetido de la biblioteca, Gabriel pt687u): "hay varias canciones en por revisar que ya tengo en la carpeta".
+  - Causa: `lib/core/discovery_dedup_controller.dart` (`normalizeTrackFingerprint`, bolsa de palabras) solo bloqueaba si TODAS las palabras coincidian: `Fear of the Dark` (sin artista) no igualaba `Iron Maiden - Fear Of The Dark` ni `Marshmello, Manuel Turizo - El Merengue` igualaba `Manuel Turizo - El Merengue`; ademas los pendientes viejos (bajados antes de la regla 2026-11-29) nunca se revisaban contra Musica.
+  - Cambio: `trackNameKeys`/`trackKeysMatch` (titulo y artistas por separado; sin artista, artistas extra, feat., acentos, sufijos de video, numero de pista, #etiquetas, orden Titulo - Artista; un Remix es otra version) en el anti-duplicados (`blocksCandidate`, `libraryMatch`); `curator_provider.dart` `findLibraryDuplicates` oculta de Revisar y de la cola de Radio (`CuratorState.pending`) los pendientes que ya estan en Musica; `discover` compara tambien los ya pendientes con la misma lectura. No se borra ni mueve ningun archivo.
+  - Prueba: `test/features/descubre/descubre_duplicados_biblioteca_test.dart` (rojo +2 -5, verde +7).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3210, 3187, 3153, 3244, 3246).
+  - No cubierto: el anti-duplicados normal sigue incluyendo DESCUBRE en su indice (3210 lo exige), por eso `_dedupRadio` bloquea pendientes ya presentes al armar el indice; los repetidos ya bajados siguen en disco hasta que Gabriel decida.
+  - Plataformas: todas (logica de core/curador). Se conserva: livedj_provider, sonido, menu, sidebar sin tocar.
+  - Riesgo: bajo (solo bloquea de mas ante duda de artista; titulo de 1 palabra sin artista no bloquea).
