@@ -1,6 +1,7 @@
 package com.gatonegro5.gatomix
 
 import android.content.Context
+import android.content.Intent
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -103,6 +104,15 @@ private fun audioMap(a: AudioStream, title: String): Map<String, Any> {
 
 class MainActivity : AudioServiceActivity() {
     private var progressSink: EventChannel.EventSink? = null
+
+    override fun onStart() {
+        super.onStart()
+        // 3.2.58: guardian del cierre desde Recientes (CloseWatchService).
+        try {
+            startService(Intent(this, CloseWatchService::class.java))
+        } catch (_: Throwable) {
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

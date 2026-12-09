@@ -49,6 +49,12 @@
             </intent-filter>
         </service>
 
+        <!-- 3.2.58: guardian del cierre desde Recientes (termina el proceso). -->
+        <service
+            android:name=".CloseWatchService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
         <!-- Receptor de botones de audífonos y notificaciones -->
         <receiver
             android:name="androidx.media.session.MediaButtonReceiver"
