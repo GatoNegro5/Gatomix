@@ -1392,3 +1392,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: solo Android; Windows/macOS/iPhone sin cambio.
   - Se conserva: Home/Atras no quitan la tarea, la musica sigue en segundo plano; sonido sin tocar; automix/livedj_provider sin tocar.
   - Riesgo: bajo-medio; cerrar desde Recientes ahora siempre termina el proceso (igual que Android sin servicio de medios). Una descarga en curso al cerrar se corta.
+- 2026-12-09 Arreglo Por carpetas (Gabriel t688u: "Sin subcarpetas: reproduce esta carpeta" en Fiesta o Automix; solo Radio debe hacer eso).
+  - Causa: ReGenial (raiz) SI lista sus subcarpetas en los 3 modos (comprobado con tu carpeta real: 17 y 3 en 80s Espanol). El aviso salia porque `folderBrowse` (carpeta abierta de Por carpetas, `vibe_hub_provider.dart` `setFolderBrowse`) es una sola y se guarda para todos los modos: una hoja sin subcarpetas abierta desde Radio (Salsa, Fiesta...) llegaba a Fiesta/Automix y `folder_listen_view.dart` (FolderListenPanel, `data: list.isEmpty`) y `vibe_hub_android_picker.dart` (`_foldersView`) dibujaban el aviso propio de Radio.
+  - Cambio: `folder_listen_view.dart` nuevo `folderListDir` (puro); en Fiesta/Automix una hoja lista las carpetas de su madre (con pista "Esta carpeta no tiene subcarpetas. Otras en X") y, si de verdad no hay ninguna, otro texto; Radio igual que antes. `vibe_hub_provider.dart` nuevo `hubRadioModeProvider` (carpetas no importa a dj: usa el Hub, import ya permitido). `vibe_hub_android_picker.dart` `_foldersView` igual (Android, pantalla completa).
+  - Prueba: `test/features/carpetas/por_carpetas_modos_test.dart` (escritorio rojo +4 -2, Android rojo +1 -2; verde +9).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. dependency_guard + android_station_picker +25; radio_folders_3244 + folder_mode_3238 +12.
+  - Plataformas: Windows y Android (misma logica); macOS/iPhone usan el panel de escritorio. Se conserva: Radio (aviso y Reproducir carpeta), cola, sonido, livedj_provider, menu, sidebar sin tocar.
+  - Riesgo: bajo; en Fiesta/Automix una hoja ya no muestra Reproducir-carpeta como unica opcion vacia, sino las carpetas hermanas.

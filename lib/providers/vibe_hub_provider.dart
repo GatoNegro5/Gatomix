@@ -32,7 +32,8 @@ import '../ui/mobile/music_picker_screen.dart'
 import '../services/smart_discovery_service.dart' show CuratorEntry;
 import '../services/track_tags.dart' show TrackTags;
 import 'curator_provider.dart';
-import 'dj_ui_provider.dart' show DjMode, djUiPath, readDjUi;
+import 'dj_ui_provider.dart'
+    show DjMode, DjUiState, djUiPath, djUiProvider, readDjUi;
 import 'livedj_provider.dart';
 import 'session_provider.dart';
 
@@ -3054,6 +3055,14 @@ List<String> stationRefinedTracks(
   String? root,
 }) {
   final Set<String> want = <String>{
+/// true si el modo Dj activo es Radio. Lo leen las vistas de Por carpetas
+/// (carpetas no importa a dj; el Hub ya lo hace) para que el aviso "Sin
+/// subcarpetas: reproduce esta carpeta" sea solo de Radio.
+final hubRadioModeProvider = Provider<bool>(
+  (Ref ref) =>
+      ref.watch(djUiProvider.select((DjUiState u) => u.mode)) == DjMode.radio,
+);
+
     for (final String s in subs)
       if (isStationSub(key, s) && s != stationFallbackSub(key)) s,
   };

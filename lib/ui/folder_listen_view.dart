@@ -79,6 +79,23 @@ final folderTrackCountProvider = FutureProvider.autoDispose.family<int, String>(
   },
 );
 
+/// Carpeta cuyas subcarpetas se listan. En Radio, la abierta. En Fiesta y
+/// Automix, si la abierta es una hoja (la dejo Radio u otra vista y no tiene
+/// subcarpetas) se listan las de su carpeta madre, para escoger otra en vez de
+/// quedar en un callejon con el aviso de Radio (Gabriel 2026-12-09).
+String folderListDir({
+  required String root,
+  required String dir,
+  required bool radio,
+  required bool leaf,
+}) {
+  if (radio || !leaf || dir == root) return dir;
+  final int cut = dir.lastIndexOf(Platform.pathSeparator);
+  if (cut <= 0) return root;
+  final String parent = dir.substring(0, cut);
+  return parent.length < root.length ? root : parent;
+}
+
 /// Migas de [dir] bajo [root]: (rotulo, ruta).
 List<MapEntry<String, String>> folderCrumbs(String root, String dir) {
   final String sep = Platform.pathSeparator;
@@ -175,9 +192,24 @@ class FolderListenPanel extends ConsumerWidget {
         !Directory(dir).existsSync()) {
       dir = root;
     }
-    final AsyncValue<List<FolderCardInfo>> kids = ref.watch(
+    // Solo Radio reproduce la carpeta abierta aunque no tenga subcarpetas;
+    // Fiesta y Automix siempre muestran carpetas para escoger.
+    final bool radio = ref.watch(hubRadioModeProvider);
+    AsyncValue<List<FolderCardInfo>> kids = ref.watch(
       folderChildrenProvider(dir),
     );
+    String listDir = dir;
+    if (!radio && kids.hasValue) {
+      listDir = folderListDir(
+        root: root,
+        dir: dir,
+        radio: false,
+        leaf: kids.requireValue.isEmpty,
+      );
+      if (listDir != dir) {
+        kids = ref.watch(folderChildrenProvider(listDir));
+      }
+    }
     final int? total = ref.watch(folderTrackCountProvider(dir)).value;
     final List<MapEntry<String, String>> crumbs = folderCrumbs(root, dir);
     final String name = crumbs.last.key;
@@ -232,19 +264,36 @@ class FolderListenPanel extends ConsumerWidget {
               ),
             ),
             data: (List<FolderCardInfo> list) => list.isEmpty
-                ? const Center(
+                ? Center(
                     child: Padding(
-                      padding: EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(12),
                       child: Text(
-                        'Sin subcarpetas: reproduce esta carpeta',
+                        radio
+                            ? 'Sin subcarpetas: reproduce esta carpeta'
+                            : 'No hay carpetas con audio para escoger aquí',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white38, fontSize: 11),
+                        style: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                   )
                 : ListView(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     children: <Widget>[
+                      if (listDir != dir)
+                        Padding(
+                          key: const Key('folder-siblings-hint'),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                          child: Text(
+                            'Esta carpeta no tiene subcarpetas. Otras en ${listDir.split(Platform.pathSeparator).last}:',
+                            style: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
                       for (final FolderCardInfo c in list)
                         ListTile(
                           key: Key('folder-row-${c.name}'),

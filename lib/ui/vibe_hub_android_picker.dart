@@ -534,7 +534,19 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
         !Directory(dir).existsSync()) {
       dir = root;
     }
-    final kids = ref.watch(folderChildrenProvider(dir));
+    // Solo Radio reproduce la carpeta abierta aunque no tenga subcarpetas;
+    // en Fiesta y Automix una hoja deja ver las carpetas de su madre.
+    final bool radio = ref.watch(hubRadioModeProvider);
+    var kids = ref.watch(folderChildrenProvider(dir));
+    if (!radio && kids.hasValue) {
+      final String up = folderListDir(
+        root: root,
+        dir: dir,
+        radio: false,
+        leaf: kids.requireValue.isEmpty,
+      );
+      if (up != dir) kids = ref.watch(folderChildrenProvider(up));
+    }
     final int? total = ref.watch(folderTrackCountProvider(dir)).value;
     final List<MapEntry<String, String>> crumbs = folderCrumbs(root, dir);
     final bool atRoot = dir == root;
@@ -628,13 +640,18 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
               ),
             ),
             data: (list) => list.isEmpty
-                ? const Center(
+                ? Center(
                     child: Padding(
-                      padding: EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(24),
                       child: Text(
-                        'Sin subcarpetas: reproduce esta carpeta',
+                        radio
+                            ? 'Sin subcarpetas: reproduce esta carpeta'
+                            : 'No hay carpetas con audio para escoger aquí',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white60, fontSize: 16),
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                   )
