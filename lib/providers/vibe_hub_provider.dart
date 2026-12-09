@@ -1714,6 +1714,17 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final String? key = d.active;
     final GenreSession? s = key == null ? null : d.stations[key];
     if (key == null || s == null || !_stationTracked(key)) return;
+    // 3.2.58: solo pistas de la estacion (la que sonaba o la que entra
+    // estan en su sesion); otra musica en Live DJ no la contamina.
+    bool inSession(String? p) {
+      if (p == null) return false;
+      final String k = stationPathKey(p);
+      return (s.currentTrackPath != null &&
+              stationPathKey(s.currentTrackPath!) == k) ||
+          s.remainingQueuePaths.any((String q) => stationPathKey(q) == k);
+    }
+
+    if (!inSession(previous) && !inSession(next)) return;
     // 3.2.6: fin sin siguiente (cola vaciada): la anterior queda sonada y
     // las pendientes guardadas se conservan (antes quedaban en cero).
     final String? pk = previous == null ? null : stationPathKey(previous);

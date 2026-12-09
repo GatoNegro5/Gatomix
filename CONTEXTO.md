@@ -1313,3 +1313,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido de la mezcla sin tocar.
   - Riesgo: bajo; el reintento es uno solo y solo con epoch vigente.
+- 2026-12-09 Arreglo extra A (Radio, sesion contaminada): `noteTrackChange` solo anota pistas de la estacion.
+  - Causa: `lib/providers/vibe_hub_provider.dart` `noteTrackChange` guardaba en la estacion activa cualquier cambio de pista de Live DJ (Momento quedo con 77 pistas de Ochenteras); `notePlaybackTick` ya filtraba, este no.
+  - Cambio: si ni la pista que sonaba ni la que entra estan en la sesion (actual o cola guardada), no se guarda nada.
+  - Prueba: `test/features/dj/modes/radio/radio_sesion_propia_test.dart` (rojo +0 -1, verde +1).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3170, 3161, automix_no_descubre, 3206, 3207, 3244, cambio_estacion_en_cruce, 3198, 3231, dependency_guard).
+  - No cubierto: limpiar la sesion ya contaminada en disco (se hace desde la app con Reiniciar lista).
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido sin tocar.
+  - Riesgo: bajo.
