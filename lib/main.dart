@@ -18,6 +18,7 @@ import 'providers/livedj_provider.dart';
 import 'providers/dj_ui_provider.dart';
 import 'providers/pipeline_provider.dart';
 
+import 'core/audio/app_close.dart';
 import 'core/audio/dj_audio_handler.dart';
 import 'core/beat_this_model_assets.dart';
 import 'core/similitud/clap2_model_assets.dart';
@@ -239,29 +240,24 @@ class _MobileAudioLifecycleState extends ConsumerState<_MobileAudioLifecycle>
     super.dispose();
   }
 
+  /// 3.2.58: cerrar GatoMix (deslizarla en Recientes, solo Android). Primero
+  /// se calla la musica, luego se guarda y al final se baja el servicio; cada
+  /// paso con tope (antes la musica seguia y salia "GatoMix no responde").
   Future<void> _silenceEngines() async {
-    try {
-      ref.read(routerProvider.notifier).persistRoute();
-    } catch (_) {}
-    try {
-      await ref.read(automixProvider.notifier).persistSession();
-    } catch (_) {}
-    try {
-      await ref.read(liveDjProvider.notifier).persistSession();
-    } catch (_) {}
-    try {
-      // 3.2.30: modo y Letras de Dj.
-      ref.read(djUiProvider.notifier).persist();
-    } catch (_) {}
-    try {
-      await ref.read(automixProvider.notifier).parkIdleDecks(force: true);
-    } catch (_) {}
-    try {
-      await ref.read(liveDjProvider.notifier).parkIdleDecks(force: true);
-    } catch (_) {}
-    try {
-      await globalAudioHandler.stop();
-    } catch (_) {}
+    await runAppCloseSequence(
+      silence: <Future<void> Function()>[
+        () => ref.read(automixProvider.notifier).parkIdleDecks(force: true),
+        () => ref.read(liveDjProvider.notifier).parkIdleDecks(force: true),
+      ],
+      persist: <Future<void> Function()>[
+        () async => ref.read(routerProvider.notifier).persistRoute(),
+        () => ref.read(automixProvider.notifier).persistSession(),
+        () => ref.read(liveDjProvider.notifier).persistSession(),
+        // 3.2.30: modo y Letras de Dj.
+        () async => ref.read(djUiProvider.notifier).persist(),
+      ],
+      stopService: () => globalAudioHandler.stop(),
+    );
   }
 
   /// 3.1.49: ruta y las 2 sesiones (Automix y Live DJ), en las 4 plataformas.

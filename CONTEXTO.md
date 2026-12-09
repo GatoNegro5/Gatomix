@@ -1349,3 +1349,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido sin tocar.
   - Riesgo: bajo; el Timer solo existe con una estacion pendiente.
+- 2026-12-09 Arreglo cierre A (Android, cerrar GatoMix deslizandola en Recientes): la musica se calla primero y ningun paso colgado deja el servicio arriba.
+  - Falla (Gabriel 15:08): "Puse cerrar GatoMix y se cierra pero sigue tocando la cancion... GatoMix no responde (Esperar o Aceptar)".
+  - Causa: `lib/main.dart` `_silenceEngines` (gancho `onAppDismissed` de `DjAudioHandler.onTaskRemoved`) guardaba ruta y las 2 sesiones ANTES de parar los decks y bajaba el servicio al final, todo en serie y sin tope: mientras guardaba seguia sonando y si un paso se colgaba la musica y el servicio de medios quedaban vivos.
+  - Cambio: nuevo `lib/core/audio/app_close.dart` `runAppCloseSequence` (1 callar ambos motores en paralelo con parkIdleDecks(force), 2 guardar, 3 `globalAudioHandler.stop()`; cada paso con tope `kAppCloseStepBudget` 900 ms y los errores no frenan al siguiente). `_silenceEngines` la usa. `dj_audio_handler.dart` NO se toca (congelado en mix_engine_freeze: el primer intento ahi se revirtio).
+  - Prueba: `test/core/audio/app_close_sequence_test.dart` (rojo: sin app_close no compila; con app_close y main.dart viejo +4 -1; verde +5).
+  - Congeladas: mix_engine + radio_queue +33; fiesta_filter + menu_sidebar +13. Relacionadas: android_focus_bt_3196 + difogo_rebrand_3157 +11, dependency_guard +5.
+  - Plataformas: Android (onTaskRemoved solo existe en Android); Windows sin cambio de comportamiento.
+  - Se conserva: automix/livedj_provider sin tocar; sonido sin tocar; Home/Atras siguen sonando en segundo plano.
+  - Riesgo: bajo; solo el camino de cierre desde Recientes.
