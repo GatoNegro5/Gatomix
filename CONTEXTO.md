@@ -1322,3 +1322,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido sin tocar.
   - Riesgo: bajo.
+- 2026-12-09 Arreglo extra B (Radio, Seguir escuchando): `resumeActive` solo sigue con pistas de la estacion.
+  - Causa: `lib/providers/vibe_hub_provider.dart` `resumeActive` (3.2.44) seguia la pista y la cola guardadas sin mirar si eran de la estacion; una sesion contaminada (Momento con pistas de Ochenteras) seguia sonando Ochenteras.
+  - Cambio: nuevo `_stationOwns(key, checked)`: pista de la estacion (todos sus sub-generos y las sueltas del filtro guardado) o de la carpeta DESCUBRE. Si la pista guardada no es de la estacion se arma la estacion como siempre (`playStation`, que ya filtra con `planStation`); de la cola salen las ajenas. Estacion parecida o sin pistas en la biblioteca: sin filtro (como antes).
+  - Prueba: `radio_sesion_propia_test.dart` +2 (rojo +1 -2, verde +3). `test/radio_folders_3244_test.dart` "reanudar (de DESCUBRE)": la cola de ejemplo llevaba una pista de Salsa dentro de Ochenteras; ahora lleva una de Punk (mismo fin: DESCUBRE, segundo, orden, la que no existe sale).
+  - Rutas que ya no existen (80s Dance): ya salian al reanudar (`File.existsSync` en `resumeActive` y `exists` de `planStation`); la sesion en disco se reescribe limpia al cargar. Sin cambio aparte.
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde.
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido sin tocar.
+  - Riesgo: bajo; lee la estacion una vez al reanudar.

@@ -99,4 +99,63 @@ void main() {
       expect(mine.playedPaths, contains(cur));
     },
   );
+
+  String nueva(int i) =>
+      '$root${_s}Actualidad Espanol${_s}Pop Latino${_s}Nueva $i.mp3';
+
+  Future<void> saved(GenreSession s) => GenreSessionDoc(
+    active: 'momento',
+    stations: <String, GenreSession>{'momento': s},
+  ).write('${tmp.path}${_s}sessions.json');
+
+  test('resumeActive: no sigue una pista de otra estacion guardada', () async {
+    final String descubre = '${tmp.path}${_s}Music${_s}DESCUBRE${_s}Nueva.mp3';
+    _mp3(descubre);
+    await saved(
+      GenreSession(
+        subGenresChecked: stationAllSubs('momento'),
+        currentTrackPath: och(1),
+        positionMs: 5000,
+        remainingQueuePaths: <String>[och(2), nueva(0), descubre, nueva(1)],
+      ),
+    );
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.refresh();
+    expect(await hub.resumeActive(), greaterThan(0));
+    await hub.stationsSettled;
+    final StationPlan p = plays.last;
+    final List<String> all = <String>[
+      if (p.currentTrackPath != null) p.currentTrackPath!,
+      ...p.queue,
+    ];
+    expect(all.where((String x) => x.contains('80s Ingles')), isEmpty);
+    expect(p.currentTrackPath, isNot(och(1)));
+    expect(c.read(vibeHubProvider).activeStation, 'momento');
+  });
+
+  test('resumeActive: la pista propia sigue igual; fuera lo ajeno', () async {
+    final String descubre = '${tmp.path}${_s}Music${_s}DESCUBRE${_s}Nueva.mp3';
+    _mp3(descubre);
+    await saved(
+      GenreSession(
+        subGenresChecked: stationAllSubs('momento'),
+        currentTrackPath: nueva(2),
+        positionMs: 5000,
+        remainingQueuePaths: <String>[nueva(3), och(0), descubre],
+      ),
+    );
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.refresh();
+    expect(await hub.resumeActive(), 3);
+    await hub.stationsSettled;
+    final StationPlan p = plays.last;
+    expect(p.currentTrackPath, nueva(2));
+    expect(p.positionMs, 5000);
+    expect(p.resumed, isTrue);
+    expect(p.queue, <String>[nueva(3), descubre]);
+  });
 }

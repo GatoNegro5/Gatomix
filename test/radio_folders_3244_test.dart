@@ -139,8 +139,10 @@ void main() {
     'reanudar: la pista guardada (de DESCUBRE), su segundo y la cola',
     () async {
       final String cur = '$descubre${_s}Daft Punk - Something About Us.mp3';
-      final String q1 = '$root${_s}Salsa${_s}Salsa 0.mp3';
-      final String gone = '$root${_s}Salsa${_s}no-existe.mp3';
+      // 3.2.58: la cola guardada solo sigue con pistas de la estacion (antes
+      // aqui iba una de Salsa); la que ya no existe sale igual.
+      final String q1 = '$root${_s}80s Ingles${_s}New Wave y Punk${_s}Punk 0.mp3';
+      final String gone = '$root${_s}80s Ingles${_s}Pop 80s${_s}no-existe.mp3';
       final String q2 = '$root${_s}80s Ingles${_s}Pop 80s${_s}Pop 1.mp3';
       await GenreSessionDoc(
         active: 'ochenteras',

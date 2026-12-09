@@ -8,7 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/audio_path.dart' show isKaraokeAudioPath;
 import '../core/discovery_dedup_controller.dart';
 import '../core/brand_paths.dart'
-    show migrateBrandFile, kGenreSessionsName, kOldGenreSessionsName;
+    show
+        migrateBrandFile,
+        kDescubreName,
+        kGenreSessionsName,
+        kOldGenreSessionsName;
 import '../core/dj_trace.dart' show djTrace;
 import '../core/fiesta_dance.dart';
 import '../core/fiesta_dance_store.dart';
@@ -1894,13 +1898,19 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         ? <String>[if (key.startsWith('g:')) key.substring(2)]
         : s.subGenresChecked;
     final String? cur = s.currentTrackPath;
-    if (!state.busy && cur != null && File(cur).existsSync()) {
+    // 3.2.58: solo pistas de la estacion (toda la estacion, no el filtro) o
+    // nuevas de DESCUBRE; una sesion contaminada no sigue con otra musica.
+    final bool Function(String) own = state.busy || cur == null
+        ? (String p) => true
+        : await _stationOwns(key, subs);
+    if (!state.busy && cur != null && File(cur).existsSync() && own(cur)) {
       // 3.2.57: fuera de Radio la cola guardada no trae nuevas de DESCUBRE.
       final Set<String> noNew = _descubreKeysOutsideRadio();
       final List<String> queue = <String>[
         for (final String p in s.remainingQueuePaths)
           if (stationPathKey(p) != stationPathKey(cur) &&
               !noNew.contains(_descubreKey(p)) &&
+              own(p) &&
               File(p).existsSync())
             p,
       ];
@@ -2427,6 +2437,33 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// tambien las de carpetas generales (`Rock Mix/`, bucket Todas de
   /// `Rock/Todas`) cuyo sub-genero real por artista/diccionario esta en
   /// visto. Sin repetir. Con "Todas" en visto o sin filtro, como siempre.
+  /// 3.2.58: la pista es de la estacion [key] (cualquier sub-genero, o las
+  /// sueltas del filtro [checked]) o es una nueva de DESCUBRE. Sin pistas en
+  /// la biblioteca (o la estacion parecida) no se filtra nada.
+  Future<bool Function(String)> _stationOwns(
+    String key,
+    List<String> checked,
+  ) async {
+    if (key == kSimilarStationKey) return (String p) => true;
+    final List<String> subs = key.startsWith('g:')
+        ? <String>[key.substring(2)]
+        : stationAllSubs(key);
+    if (subs.isEmpty) return (String p) => true;
+    final Set<String> pool = <String>{
+      for (final String p in await _stationPool(key, subs)) stationPathKey(p),
+      if (checked.isNotEmpty)
+        for (final String p in await _stationPool(key, checked))
+          stationPathKey(p),
+    };
+    if (pool.isEmpty) return (String p) => true;
+    final String descubre = kDescubreName.toLowerCase();
+    return (String p) =>
+        pool.contains(stationPathKey(p)) ||
+        p
+            .split(RegExp(r'[\\/]'))
+            .any((String seg) => seg.toLowerCase() == descubre);
+  }
+
   Future<List<String>> _stationPool(String key, List<String> subs) async {
     final List<String> own = await _stationFolders(key, subs);
     final List<String> base = _withVirtual(
