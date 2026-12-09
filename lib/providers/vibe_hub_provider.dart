@@ -2908,6 +2908,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           } catch (_) {}
         }
       }
+      // 3.2.58: apagada en Radio = cero nuevas en la cola (tambien las que
+      // este Hub no puso: cola restaurada, Seguir escuchando...).
+      _dropDescubreFromQueueIfNotRadio();
       return 0;
     }
     return state.discoveryOn ? pumpDiscovery() : 0;
@@ -2947,11 +2950,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// ese provider ya lee este Hub).
   bool _savedModeIsRadio() => readDjUi(djUiPath()).mode == DjMode.radio;
 
-  /// Nuevas pendientes que NO pueden sonar ahora: todas fuera de Radio, ninguna
-  /// en Radio.
+  /// 3.2.58: las nuevas pueden sonar solo en Radio y con "Nuevas de internet"
+  /// encendida.
+  bool _descubreAllowedNow() => _savedModeIsRadio() && state.radioInternet;
+
+  /// Nuevas pendientes que NO pueden sonar ahora: todas fuera de Radio o con
+  /// "Nuevas de internet" apagada; en Radio encendida, ninguna.
   Set<String> _descubreKeysOutsideRadio() {
     final Set<String> keys = _pendingDescubreKeys();
-    if (keys.isEmpty || _savedModeIsRadio()) return const <String>{};
+    if (keys.isEmpty || _descubreAllowedNow()) return const <String>{};
     return keys;
   }
 
@@ -2967,7 +2974,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       for (final String p in _live().queue)
         if (pending.contains(_descubreKey(p))) p,
     ];
-    if (drop.isEmpty || _savedModeIsRadio()) return 0;
+    if (drop.isEmpty || _descubreAllowedNow()) return 0;
     _dropBusy = true;
     try {
       _discoveryUsed.removeAll(drop);

@@ -1415,3 +1415,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   - No cubierto: sin artista en el nombre y titulo de 2+ palabras se considera repetida de cualquier artista (no se puede saber).
   - Plataformas: todas (core). Se conserva: livedj_provider, sonido, cola sin tocar.
   - Riesgo: bajo.
+- 2026-12-09 Arreglo E (Radio con "Nuevas de internet" apagada = cero nuevas, Gabriel 2026-12-09).
+  - Causa: `lib/providers/vibe_hub_provider.dart` el vigilante y el filtro de Seguir escuchando (3.2.57) solo sacaban las nuevas de DESCUBRE fuera de Radio; en Radio con la casilla apagada (`radioInternet=false`) las nuevas ya puestas, las restauradas y las de la sesion guardada seguian sonando (solo se sacaban las que este Hub habia puesto en la sesion).
+  - Cambio: `_descubreAllowedNow()` (modo guardado Radio Y casilla encendida) gobierna `_descubreKeysOutsideRadio` y `_dropDescubreFromQueueIfNotRadio`; `setRadioInternet(false)` revisa la cola al apagar.
+  - Prueba: `test/features/dj/modes/radio/radio_nuevas_internet_apagado_test.dart` (rojo +1 -2, verde +3).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (automix_no_descubre, 3246, radio_descubre_por_genero, radio_no_repite, radio_sesion_propia).
+  - Se conserva: DIF-44 (casilla `vibeHub.internet`, persistida, por defecto encendida) se reutiliza tal cual; livedj_provider, sonido, cola sin tocar (solo la API publica `dropTracksLive`).
+  - Plataformas: todas (logica del Hub). Riesgo: bajo.
