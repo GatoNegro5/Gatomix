@@ -311,9 +311,9 @@ class LiveDjFolderPanel extends ConsumerWidget {
                             );
                       },
                 icon: Icon(Icons.playlist_add_check, size: isMobile ? 14 : 16),
-                // 3.2.29: Sets por carpeta: no corta lo que suena.
+                // 3.2.29: no corta lo que suena (2026-12-09: carpeta completa).
                 label: Text(
-                  "Poner set (8)",
+                  "Poner carpeta completa",
                   style: TextStyle(fontSize: isMobile ? 10 : 11),
                 ),
                 style: ElevatedButton.styleFrom(

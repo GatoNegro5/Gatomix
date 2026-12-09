@@ -23,7 +23,7 @@ const Map<DjMode, String> kDjModeHelp = <DjMode, String>{
   DjMode.radio:
       'RADIO: tu género con temas nuevos del curador (Radio Descubrimiento).',
   DjMode.fiesta:
-      'FIESTA: sets de 8 por género y rotación automática, sin repetir.',
+      'FIESTA: cola completa con los géneros intercalados, sin repetir.',
 };
 
 const String kDjLyricsLabel = 'Letras';

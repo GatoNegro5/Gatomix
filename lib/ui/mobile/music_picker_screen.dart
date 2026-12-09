@@ -154,9 +154,9 @@ List<String> musicPickerCrates({
 }
 
 /// 3.2.29: boton de carpeta (antes "+ Mezclar todo"): la cancion que suena
-/// termina con su mezcla y siguen las proximas 8 de la carpeta (Sets por
-/// carpeta); parado, arranca la carpeta.
-const String kFolderSetLabel = 'Poner este set (8) a continuación';
+/// termina con su mezcla y sigue la carpeta COMPLETA (2026-12-09: sin sets
+/// de 8); parado, arranca la carpeta.
+const String kFolderSetLabel = 'Poner carpeta completa a continuación';
 
 /// 3.1.38: biblioteca limpia para el crate "Musica" (total y Mezclar todo):
 /// sin pistas dentro de Descargas, DjPlaylists ni LAB.

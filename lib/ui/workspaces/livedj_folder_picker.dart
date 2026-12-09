@@ -72,8 +72,8 @@ class LiveDjFolderPicker extends ConsumerWidget {
               icon: const Icon(Icons.playlist_add_check, size: 16),
               label: Text(
                 picked.isEmpty
-                    ? 'Poner set (8)'
-                    : 'Poner set (8) · ${picked.length}',
+                    ? 'Poner carpeta completa'
+                    : 'Poner carpeta completa · ${picked.length}',
                 style: const TextStyle(fontSize: 11),
               ),
               style: ElevatedButton.styleFrom(

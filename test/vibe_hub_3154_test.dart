@@ -84,12 +84,12 @@ void main() {
     expect(find.byType(LiveDjFolderPicker), findsNothing);
     // 3.1.62: Salsa y Merengue van dentro de la estacion Tropical.
     expect(find.text('Tropical'), findsOneWidget);
-    expect(find.text('Poner set (8)'), findsNothing);
+    expect(find.text('Poner carpeta completa'), findsNothing);
     expect(find.byType(LiveDjCartridgePanel), findsNothing);
     await tester.tap(find.byKey(const Key('livedj-view-toggle')));
     await tester.pump();
     expect(find.byType(VibeHubView), findsNothing);
-    expect(find.text('Poner set (8)'), findsOneWidget);
+    expect(find.text('Poner carpeta completa'), findsOneWidget);
     expect(find.byType(LiveDjFolderPicker), findsOneWidget);
     await tester.tap(find.byKey(const Key('livedj-view-toggle')));
     await tester.pump();

@@ -356,8 +356,8 @@ class VibeHubState {
   final String? folderBrowse;
 
   /// 3.2.29 Modo Fiesta: una estacion con 2 o mas generos (Bailables,
-  /// Tropical...) suena por sets de [kFolderSetSize] de un genero y rota
-  /// sola al siguiente, cada genero con su cursor persistente sin repetir.
+  /// Tropical...) suena con su cola COMPLETA y los generos intercalados
+  /// (2026-12-09: sin sets de 8), con su lista persistente sin repetir.
   /// Se guarda en el estado del modo (`vibeHub.fiesta`).
   final bool fiestaMode;
 
@@ -1101,7 +1101,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         _autoStartFromCurator(key, subGenres, epoch);
         return 0;
       }
-      // 3.2.29 Modo Fiesta: 2 o mas generos -> sets de 8 por genero.
+      // 3.2.29 Modo Fiesta: 2 o mas generos -> cola completa intercalada
+      // (2026-12-09, Gabriel pt691u: sin sets de 8).
       // 3.2.47: solo lo bailable (puntaje, piso de energia y marcas); la
       // cola, el candado y Automix no cambian.
       if (state.fiestaMode &&
@@ -1144,8 +1145,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           state = state.copyWith(
             activeStation: key,
             message:
-                'Modo Fiesta: ${stationTitleOf(key)} en sets de '
-                '$kFolderSetSize por genero$note',
+                'Modo Fiesta: ${stationTitleOf(key)}, cola completa con '
+                'sus géneros intercalados$note',
           );
           return all.length;
         }
@@ -1391,25 +1392,22 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     } catch (_) {}
   }
 
-  /// 3.2.29: genero del set del Modo Fiesta que suena (para rotar).
-  String? _fiestaSub;
-
-  /// 3.2.29 Modo Fiesta: set de un genero de [key] en Live DJ (sin cortar
-  /// si ya suena musica) y, al acabarse, el del siguiente genero. Cada
-  /// genero usa su lista persistente `fiesta:<estacion>/<genero>`.
+  /// 3.2.29 Modo Fiesta: cola de [key] en Live DJ (sin cortar si ya suena
+  /// musica). 2026-12-09 (Gabriel pt691u): ya no por sets de 8 de un genero;
+  /// es la cola COMPLETA con los generos intercalados ([fiestaQueueFor]) en
+  /// la lista persistente `fiesta:<estacion>/todos`: retoma donde quedo y
+  /// solo al acabarse entera se baraja de nuevo.
   Future<bool> _playFiesta(String key, Map<String, List<String>> groups) async {
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
     final PersistentLists lists = dj.setLists;
     await lists.store.load();
     Future<TrackSet> next(List<String> exclude) async {
-      final TrackSet s = await fiestaSetFor(
+      final TrackSet s = fiestaQueueFor(
         lists,
         key,
         groups,
-        current: _fiestaSub,
         exclude: exclude,
       );
-      if (!s.isEmpty) _fiestaSub = fiestaSubOfKey(s.owner);
       lists.saveSoon();
       return s;
     }
@@ -1430,7 +1428,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     state = state.copyWith(
       fiestaMode: on,
       message: on
-          ? 'Modo Fiesta: sets de $kFolderSetSize por genero, rotacion sola'
+          ? 'Modo Fiesta: cola completa con los géneros intercalados'
           : 'Modo Fiesta apagado: estacion mezclada como siempre',
     );
     await _save();

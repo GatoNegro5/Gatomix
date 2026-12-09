@@ -240,7 +240,6 @@ const Set<String> excepcionesHeredadas = <String>{
   'ui/folder_listen_view.dart -> providers/vibe_hub_provider.dart',
   'ui/workspaces/livedj_folder_picker.dart -> providers/vibe_hub_provider.dart',
   // carpetas -> radio [feature -> feature (§5.1)]
-  'core/folder_sets.dart -> core/gatomix_radio.dart',
   'ui/folder_listen_view.dart -> core/radio_listen.dart',
   // comparte -> karaoke [feature -> feature (§5.1)]
   'ui/workspaces/lan_sync_workspace.dart -> ui/workspaces/karaoke_workspace.dart',

@@ -51,7 +51,7 @@ void main() {
         );
         await tester.pump();
         expect(find.byType(LiveDjFolderPanel), findsNothing);
-        expect(find.text('Poner set (8)'), findsNothing);
+        expect(find.text('Poner carpeta completa'), findsNothing);
         expect(find.byIcon(Icons.album), findsOneWidget);
         // DIF-52: Agregar canciones vive en la fila de la cola.
         expect(find.byKey(const Key('automix-add')), findsOneWidget);

@@ -976,12 +976,12 @@ class RadioDiscoveryButton extends ConsumerWidget {
 const String kFiestaModeLabel = 'Modo Fiesta';
 
 String fiestaModeTooltip(bool on) => on
-    ? 'MODO FIESTA ENCENDIDO: la estación suena en sets de 8 canciones de un '
-          'género (Salsa, Merengue, Cumbia...) y rota sola al siguiente. Cada '
-          'género sigue donde quedó, sin repetir. No corta la canción que suena. '
-          'Toca para apagar.'
+    ? 'MODO FIESTA ENCENDIDO: la estación suena con su cola completa y sus '
+          'géneros (Salsa, Merengue, Cumbia...) intercalados. Sigue donde '
+          'quedó y no repite hasta que suenen todas. No corta la canción que '
+          'suena. Toca para apagar.'
     : 'MODO FIESTA APAGADO: la estación mezcla sus géneros como siempre. Toca '
-          'para que suene por sets de 8 de cada género con rotación automática.';
+          'para que suene con la cola completa y los géneros intercalados.';
 
 /// 3.2.29: interruptor Modo Fiesta (mismo estilo que Radio Descubrimiento).
 class FiestaModeButton extends ConsumerWidget {

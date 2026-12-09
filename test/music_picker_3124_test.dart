@@ -218,7 +218,7 @@ void main() {
       await _settle(tester);
       final Finder salsaMix = find.widgetWithText(
         TextButton,
-        'Poner este set (8) a continuación',
+        'Poner carpeta completa a continuación',
       );
       expect(salsaMix, findsOneWidget);
       expect(tester.getSize(salsaMix).height, greaterThanOrEqualTo(48.0));

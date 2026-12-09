@@ -82,7 +82,7 @@ void main() {
       lw,
       'onPressed:folderFiles.isEmpty',
       // 3.2.29: el boton ahora dice lo que hace.
-      '"Ponerset(8)"',
+      '"Ponercarpetacompleta"',
     );
     expect(load.contains('.playFolderList(dirState.currentPath,'), isTrue);
     expect(load.contains('addAllTracks('), isFalse);
