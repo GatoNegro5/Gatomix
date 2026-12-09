@@ -241,3 +241,125 @@ Future<TrackSet> folderSetFor(
     nextListSet(lists, key, all, buildOrder: order, exclude: exclude),
   );
 }
+
+// ---- 2026-12-09 Por carpetas en Automix y Fiesta: carpetas madre ----
+// Gabriel pt691u: "solo las carpetas Madre Ejm Actualidad Español y debe
+// incluir todas las subcarpetas con visto o con x se excluyen las
+// subcarpetas". Radio no usa esto (sigue con su navegador de carpetas).
+
+String _folderNorm(String p) {
+  String s = p.replaceAll('\\', '/').toLowerCase();
+  while (s.length > 1 && s.endsWith('/')) {
+    s = s.substring(0, s.length - 1);
+  }
+  return s;
+}
+
+String _trimSep(String p) {
+  String s = p;
+  while (s.length > 1 && (s.endsWith('/') || s.endsWith('\\'))) {
+    s = s.substring(0, s.length - 1);
+  }
+  return s;
+}
+
+/// Carpeta madre de [dir]: su carpeta de primer nivel bajo [root] (la ruta
+/// real, con el separador que traiga). Null si [dir] es [root] o no esta
+/// debajo.
+String? motherFolderOf(String root, String dir) {
+  final String r = _trimSep(root);
+  final String d = _trimSep(dir);
+  final String rn = _folderNorm(r);
+  final String dn = _folderNorm(d);
+  if (dn.length <= rn.length || !dn.startsWith('$rn/')) return null;
+  final String rest = d.substring(r.length + 1);
+  final int cut = rest.indexOf(RegExp(r'[\\/]'));
+  return cut < 0 ? d : d.substring(0, r.length + 1 + cut);
+}
+
+/// Subcarpetas excluidas (✗) de [mother] en [excluded] (clave normalizada).
+List<String> motherExcludedOf(
+  Map<String, List<String>> excluded,
+  String mother,
+) => excluded[_folderNorm(mother)] ?? const <String>[];
+
+/// true si [sub] de [mother] esta excluida (✗).
+bool motherSubExcluded(
+  Map<String, List<String>> excluded,
+  String mother,
+  String sub,
+) {
+  final String k = _folderNorm(sub);
+  return motherExcludedOf(
+    excluded,
+    mother,
+  ).any((String s) => _folderNorm(s) == k);
+}
+
+/// Alterna ✓/✗ de [sub] dentro de [mother]. Devuelve el mapa nuevo.
+Map<String, List<String>> motherToggleExcluded(
+  Map<String, List<String>> excluded,
+  String mother,
+  String sub,
+) {
+  final String mk = _folderNorm(mother);
+  final String sk = _folderNorm(sub);
+  final List<String> cur = <String>[...?excluded[mk]];
+  final int at = cur.indexWhere((String s) => _folderNorm(s) == sk);
+  if (at >= 0) {
+    cur.removeAt(at);
+  } else {
+    cur.add(_trimSep(sub));
+  }
+  final Map<String, List<String>> out = <String, List<String>>{
+    for (final MapEntry<String, List<String>> e in excluded.entries)
+      if (e.key != mk) e.key: e.value,
+  };
+  if (cur.isNotEmpty) out[mk] = cur;
+  return out;
+}
+
+/// Canciones de la madre sin las de sus subcarpetas excluidas (todas las
+/// demas, a cualquier profundidad, y las sueltas de la madre).
+List<String> motherFolderTracks(
+  List<String> all,
+  Iterable<String> excludedSubs,
+) {
+  final List<String> ex = <String>[
+    for (final String s in excludedSubs) '${_folderNorm(s)}/',
+  ];
+  if (ex.isEmpty) return List<String>.from(all);
+  return <String>[
+    for (final String p in all)
+      if (!ex.any((String e) => _folderNorm(p).startsWith(e))) p,
+  ];
+}
+
+/// Cola COMPLETA de la madre [key] con [all]: la pista con que arranca
+/// ([current], la retomada con su segundo si nada suena) y el resto. Retoma
+/// donde quedo sin rearmar; agotada, ciclo nuevo con [buildOrder].
+({String? current, int positionMs, List<String> queue}) motherFolderPlan(
+  PersistentLists lists,
+  String key,
+  List<String> all, {
+  Iterable<String> exclude = const <String>[],
+  PersistentBuildOrder buildOrder = folderSetBuildOrder,
+}) {
+  final List<String> q = nextListSet(
+    lists,
+    key,
+    all,
+    buildOrder: buildOrder,
+    exclude: exclude,
+  );
+  if (q.isEmpty) {
+    return (current: null, positionMs: 0, queue: const <String>[]);
+  }
+  final PersistentList? saved = lists.get(key);
+  final String? sc = saved?.currentPath;
+  final int pos =
+      sc != null && persistentPathKey(sc) == persistentPathKey(q.first)
+      ? saved!.positionMs
+      : 0;
+  return (current: q.first, positionMs: pos, queue: q.sublist(1));
+}

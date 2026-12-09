@@ -537,17 +537,27 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
     // Solo Radio reproduce la carpeta abierta aunque no tenga subcarpetas;
     // en Fiesta y Automix una hoja deja ver las carpetas de su madre.
     final bool radio = ref.watch(hubRadioModeProvider);
+    // 2026-12-09 (Gabriel pt691u): Automix y Fiesta ven solo carpetas madre
+    // y, dentro de una, sus subcarpetas con ✓/✗ (cola completa de la madre).
+    dir = folderViewDir(root: root, dir: dir, radio: radio);
+    final bool motherView = !radio && dir != root;
     var kids = ref.watch(folderChildrenProvider(dir));
+    String listDir = dir;
     if (!radio && kids.hasValue) {
-      final String up = folderListDir(
+      listDir = folderListDir(
         root: root,
         dir: dir,
         radio: false,
         leaf: kids.requireValue.isEmpty,
       );
-      if (up != dir) kids = ref.watch(folderChildrenProvider(up));
+      if (listDir != dir) kids = ref.watch(folderChildrenProvider(listDir));
     }
     final int? total = ref.watch(folderTrackCountProvider(dir)).value;
+    final bool subsView = motherView && listDir == dir;
+    bool isOff(String p) => motherView && n.motherSubOff(dir, p);
+    final int? included = total == null || !subsView || !kids.hasValue
+        ? total
+        : motherIncludedCount(total, kids.requireValue, isOff);
     final List<MapEntry<String, String>> crumbs = folderCrumbs(root, dir);
     final bool atRoot = dir == root;
     return Column(
@@ -600,14 +610,23 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
                 onPressed: s.busy || total == 0
                     ? null
                     : () async {
-                        final int got = await n.playFolderShuffle(dir);
+                        final int got = radio
+                            ? await n.playFolderShuffle(dir)
+                            : await n.playMotherFolder(dir);
                         if (got > 0) _close();
                       },
-                icon: const Icon(Icons.shuffle, size: 24),
+                icon: Icon(
+                  radio ? Icons.shuffle : Icons.queue_music,
+                  size: 24,
+                ),
                 label: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    total == null
+                    !radio
+                        ? (included == null
+                              ? 'Escuchar completa'
+                              : 'Escuchar completa (${androidStationCountLabel(included)})')
+                        : total == null
                         ? 'Reproducir esta carpeta en Shuffle'
                         : 'Reproducir esta carpeta (${androidStationCountLabel(total)})',
                     maxLines: 1,
@@ -659,12 +678,22 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                     children: <Widget>[
                       for (final c in list)
-                        _folderRow(
-                          name: c.name,
-                          path: c.path,
-                          count: c.count,
-                          n: n,
-                        ),
+                        if (subsView)
+                          _motherSubRow(
+                            name: c.name,
+                            count: c.count,
+                            off: isOff(c.path),
+                            onTap: () =>
+                                unawaited(n.toggleMotherSub(dir, c.path)),
+                          )
+                        else
+                          _folderRow(
+                            name: c.name,
+                            path: c.path,
+                            count: c.count,
+                            n: n,
+                            mother: !radio,
+                          ),
                     ],
                   ),
           ),
@@ -704,6 +733,7 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
     required String path,
     required int count,
     required VibeHubNotifier n,
+    bool mother = false,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -719,7 +749,9 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
                 child: InkWell(
                   key: Key('android-folder-$name'),
                   onTap: () async {
-                    final int got = await n.playFolderShuffle(path);
+                    final int got = mother
+                        ? await n.playMotherFolder(path)
+                        : await n.playFolderShuffle(path);
                     if (got > 0) _close();
                   },
                   child: ConstrainedBox(
@@ -783,6 +815,77 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Subcarpeta de una madre (Automix y Fiesta): fila grande; tocar alterna
+  /// ✓ (entra a la cola) / ✗ (fuera).
+  Widget _motherSubRow({
+    required String name,
+    required int count,
+    required bool off,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: off ? Colors.white10 : GatoMixTheme.fire.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('android-sub-$name'),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    off ? Icons.cancel : Icons.check_circle,
+                    key: Key(off ? 'android-sub-off-$name' : 'android-sub-on-$name'),
+                    size: 32,
+                    color: off ? Colors.white38 : GatoMixTheme.fire,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: off ? Colors.white38 : Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 17,
+                            decoration: off
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        Text(
+                          off
+                              ? '${androidStationCountLabel(count)} · fuera de la cola'
+                              : '${androidStationCountLabel(count)} · en la cola',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white60,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

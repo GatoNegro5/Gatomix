@@ -2346,6 +2346,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           positionMs: 0,
           queue: q.sublist(1),
           active: true,
+          mother: false,
         ),
       );
       if (!await _startFolder(q.first, 0, q.sublist(1))) {
@@ -2356,6 +2357,177 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     } finally {
       state = state.copyWith(busy: false);
     }
+  }
+
+  // ---- 2026-12-09 Por carpetas en Automix y Fiesta: carpetas madre ----
+
+  /// Pista que suena en Live DJ (null si nada suena).
+  String? _playingNow() {
+    final StationLive Function()? hook = debugStationLive;
+    if (hook != null) return hook().current;
+    final LiveDjState s = ref.read(liveDjProvider);
+    return s.isPlaying ? s.currentTrackPath : null;
+  }
+
+  /// Orden de una lista nueva de carpeta madre (las pruebas fijan la semilla).
+  List<String> _motherOrder(List<String> xs) {
+    final Random? r = debugStationRng;
+    return r == null ? folderSetBuildOrder(xs) : (List<String>.from(xs)..shuffle(r));
+  }
+
+  /// Canciones de [mother] con sus subcarpetas en ✓ (sin las de ✗, sin _K).
+  Future<List<String>> _motherTracks(String mother) async {
+    final List<String> listed = <String>[
+      for (final String p in await listLibraryAudioAsync(<String>[mother]))
+        if (!isKaraokeAudioPath(p) && musicPickerShowsFile(p)) p,
+    ];
+    return motherFolderTracks(
+      listed,
+      motherExcludedOf(_folder.excluded, mother),
+    );
+  }
+
+  /// Subcarpetas en ✗ de [mother] (Por carpetas en Automix y Fiesta).
+  List<String> motherExcluded(String mother) =>
+      motherExcludedOf(_folder.excluded, mother);
+
+  /// ✓/✗ de [sub] dentro de [mother]; se guarda. Si esa madre es la que
+  /// suena, su cola se ajusta sin rearmarse (salen las de ✗, las de ✓ nuevas
+  /// van al final).
+  /// true si la subcarpeta [sub] de [mother] esta en ✗.
+  bool motherSubOff(String mother, String sub) =>
+      motherSubExcluded(_folder.excluded, mother, sub);
+
+  Future<void> toggleMotherSub(String mother, String sub) async {
+    final Map<String, List<String>> next = motherToggleExcluded(
+      _folder.excluded,
+      mother,
+      sub,
+    );
+    // La marca se ve al instante; el guardado sigue detras.
+    final Future<void> saved = _saveFolder(_folder.copyWith(excluded: next));
+    final bool off = motherSubExcluded(next, mother, sub);
+    final String name = sub.split(RegExp(r'[\\/]')).last;
+    state = state.copyWith(
+      message: off ? '$name: fuera de la cola' : '$name: dentro de la cola',
+    );
+    await saved;
+    final String? playingDir = _folder.folder;
+    if (_folderListening &&
+        _folder.mother &&
+        playingDir != null &&
+        persistentFolderKey(playingDir) == persistentFolderKey(mother)) {
+      await playMotherFolder(mother);
+    }
+  }
+
+  /// 2026-12-09 (Gabriel pt691u) Por carpetas en Automix y Fiesta: [mother]
+  /// es una carpeta madre (Actualidad Español, Música del Momento...). Arma
+  /// su cola COMPLETA una sola vez (todas las canciones de sus subcarpetas
+  /// en ✓, barajadas) en su lista `folder:<madre>`. Cambiar a otra madre
+  /// cambia a la cola de esa; volver sigue donde iba sin rearmar. Solo al
+  /// acabarse entera se baraja de nuevo ([_nextMotherCycle]). Con musica
+  /// sonando no corta. Radio sigue con [playFolderShuffle].
+  Future<int> playMotherFolder(String mother) async {
+    if (state.busy) return 0;
+    state = state.copyWith(busy: true, clearMessage: true);
+    try {
+      final List<String> all = await _motherTracks(mother);
+      if (all.isEmpty) {
+        state = state.copyWith(message: 'Sin canciones en esta carpeta');
+        return 0;
+      }
+      await _lists.store.load();
+      await freezeActive();
+      ++_playEpoch;
+      final _FolderUndo undo = _folderUndo();
+      final String key = persistentFolderKey(mother);
+      final String? playing = _playingNow();
+      final String? prevKey = _lists.activeKey;
+      // La que suena queda sonada en la carpeta que deja: al volver no se
+      // repite.
+      if (playing != null &&
+          prevKey != null &&
+          prevKey != key &&
+          prevKey.startsWith('folder:')) {
+        _lists.markPlayed(prevKey, playing);
+      }
+      final ({String? current, int positionMs, List<String> queue}) plan =
+          motherFolderPlan(
+            _lists,
+            key,
+            all,
+            exclude: <String>[?playing],
+            buildOrder: _motherOrder,
+          );
+      final String? first = plan.current;
+      if (first == null) {
+        state = state.copyWith(message: 'Sin canciones en esta carpeta');
+        return 0;
+      }
+      _lists.activeKey = key;
+      _lists.saveSoon();
+      _folderListening = true;
+      _motherCycleFor = null;
+      final int n = 1 + plan.queue.length;
+      final String name = mother.split(RegExp(r'[\\/]')).last;
+      state = state.copyWith(
+        listenTab: kListenTabFolders,
+        clearFolderMessage: true,
+        message: '$name: $n canciones en la cola (completa)',
+      );
+      await _save();
+      await _saveFolder(
+        _folder.copyWith(
+          folder: mother,
+          current: first,
+          positionMs: plan.positionMs,
+          queue: plan.queue,
+          active: true,
+          mother: true,
+        ),
+      );
+      if (!await _startFolder(first, plan.positionMs, plan.queue)) {
+        await _undoFolder(undo);
+        return 0;
+      }
+      return n;
+    } finally {
+      state = state.copyWith(busy: false);
+    }
+  }
+
+  /// Ultima de la cola de la madre sonando: [current] ya cerro la vuelta.
+  String? _motherCycleFor;
+
+  /// La cola de la madre se acabo (suena la ultima): ciclo nuevo con otro
+  /// shuffle ("shuffle 2"), sin la que suena, al final de la cola.
+  Future<int> _nextMotherCycle(String mother, String current) async {
+    final List<String> all = await _motherTracks(mother);
+    if (all.isEmpty) return 0;
+    await _lists.store.load();
+    final String key = persistentFolderKey(mother);
+    final List<String> next = nextListSet(
+      _lists,
+      key,
+      all,
+      buildOrder: _motherOrder,
+      exclude: <String>[current],
+    );
+    if (next.isEmpty || !_folderListening || _folder.folder != mother) {
+      return 0;
+    }
+    _lists.saveSoon();
+    final Future<void> Function(List<String>)? hook = debugStationAppend;
+    if (hook != null) {
+      await hook(next);
+    } else {
+      ref.read(liveDjProvider.notifier).addAllTracks(<File>[
+        for (final String p in next) File(p),
+      ]);
+    }
+    await _saveFolder(_folder.copyWith(queue: next));
+    return next.length;
   }
 
   /// Por carpetas al reabrir: misma carpeta, pista, segundo y cola si los
@@ -2502,6 +2674,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // Otra lista tomo Live DJ (estacion o set): la carpeta queda guardada.
       _leaveFolder();
       return;
+    }
+    // 2026-12-09: madre de Automix/Fiesta con la ultima sonando: la cola se
+    // arma de nuevo (otro shuffle) en vez de detenerse.
+    if (_folder.mother &&
+        queue.isEmpty &&
+        current != null &&
+        _motherCycleFor != current) {
+      _motherCycleFor = current;
+      unawaited(_nextMotherCycle(dir, current).catchError((Object _) => 0));
     }
     if (folderQueueEnded(
       listening: true,

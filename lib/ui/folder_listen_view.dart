@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/audio_path.dart' show isKaraokeAudioPath;
 import '../core/discovery_dedup_controller.dart' show listLibraryAudioAsync;
 import '../core/folder_cards.dart';
+import '../core/folder_sets.dart' show motherFolderOf;
 import '../core/radio_listen.dart';
 import '../providers/theme_provider.dart';
 import '../providers/vibe_hub_provider.dart';
@@ -94,6 +95,32 @@ String folderListDir({
   if (cut <= 0) return root;
   final String parent = dir.substring(0, cut);
   return parent.length < root.length ? root : parent;
+}
+
+/// 2026-12-09 (Gabriel pt691u): en Automix y Fiesta Por carpetas muestra
+/// solo las carpetas madre (primer nivel de ReGenial) y, dentro de una, sus
+/// subcarpetas con ✓/✗; la carpeta abierta se ve desde su madre. Radio
+/// navega libre como siempre.
+String folderViewDir({
+  required String root,
+  required String dir,
+  required bool radio,
+}) {
+  if (radio || dir == root) return dir;
+  return motherFolderOf(root, dir) ?? dir;
+}
+
+/// Canciones que entran de una madre: [total] menos las subcarpetas en ✗.
+int motherIncludedCount(
+  int total,
+  List<FolderCardInfo> subs,
+  bool Function(String path) excluded,
+) {
+  int n = total;
+  for (final FolderCardInfo c in subs) {
+    if (excluded(c.path)) n -= c.count;
+  }
+  return n < 0 ? 0 : n;
 }
 
 /// Migas de [dir] bajo [root]: (rotulo, ruta).
@@ -195,6 +222,9 @@ class FolderListenPanel extends ConsumerWidget {
     // Solo Radio reproduce la carpeta abierta aunque no tenga subcarpetas;
     // Fiesta y Automix siempre muestran carpetas para escoger.
     final bool radio = ref.watch(hubRadioModeProvider);
+    dir = folderViewDir(root: root, dir: dir, radio: radio);
+    // Automix y Fiesta dentro de una madre: subcarpetas con ✓/✗.
+    final bool motherView = !radio && dir != root;
     AsyncValue<List<FolderCardInfo>> kids = ref.watch(
       folderChildrenProvider(dir),
     );
@@ -294,6 +324,15 @@ class FolderListenPanel extends ConsumerWidget {
                             ),
                           ),
                         ),
+                      if (motherView && listDir == dir)
+                        for (final FolderCardInfo c in list)
+                          _MotherSubRow(
+                            info: c,
+                            excluded: n.motherSubOff(dir, c.path),
+                            onTap: () =>
+                                unawaited(n.toggleMotherSub(dir, c.path)),
+                          )
+                      else
                       for (final FolderCardInfo c in list)
                         ListTile(
                           key: Key('folder-row-${c.name}'),
@@ -320,10 +359,26 @@ class FolderListenPanel extends ConsumerWidget {
                               fontSize: 10,
                             ),
                           ),
-                          trailing: const Icon(
-                            Icons.chevron_right,
-                            color: Colors.white38,
-                          ),
+                          trailing: radio
+                              ? const Icon(
+                                  Icons.chevron_right,
+                                  color: Colors.white38,
+                                )
+                              : IconButton(
+                                  key: Key('folder-play-${c.name}'),
+                                  tooltip: 'Escuchar ${c.name} completa',
+                                  icon: const Icon(
+                                    Icons.play_circle_fill,
+                                    color: _neon,
+                                  ),
+                                  onPressed: s.busy
+                                      ? null
+                                      : () async {
+                                          final int got = await n
+                                              .playMotherFolder(c.path);
+                                          if (got > 0) onPlayed?.call();
+                                        },
+                                ),
                           onTap: () => unawaited(n.setFolderBrowse(c.path)),
                         ),
                     ],
@@ -355,6 +410,39 @@ class FolderListenPanel extends ConsumerWidget {
               style: const TextStyle(color: Colors.white54, fontSize: 10),
             ),
           ),
+        if (motherView)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+            child: SizedBox(
+              height: 48,
+              child: ElevatedButton.icon(
+                key: const Key('folder-play-mother'),
+                onPressed: s.busy || total == 0
+                    ? null
+                    : () async {
+                        final int got = await n.playMotherFolder(dir);
+                        if (got > 0) onPlayed?.call();
+                      },
+                icon: const Icon(Icons.queue_music, size: 20),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    total == null
+                        ? 'Escuchar $name completa'
+                        : 'Escuchar $name completa (${listDir == dir && kids.hasValue ? motherIncludedCount(total, kids.requireValue, (String p) => n.motherSubOff(dir, p)) : total})',
+                    maxLines: 1,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _neon,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+            ),
+          )
+        else if (radio)
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           child: SizedBox(
@@ -393,6 +481,50 @@ class FolderListenPanel extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Subcarpeta de una madre (Automix y Fiesta): ✓ entra a la cola, ✗ no.
+class _MotherSubRow extends StatelessWidget {
+  const _MotherSubRow({
+    required this.info,
+    required this.excluded,
+    required this.onTap,
+  });
+
+  final FolderCardInfo info;
+  final bool excluded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      key: Key('folder-sub-${info.name}'),
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      leading: Icon(
+        excluded ? Icons.cancel : Icons.check_circle,
+        key: Key(excluded ? 'folder-sub-off-${info.name}' : 'folder-sub-on-${info.name}'),
+        color: excluded ? GatoMixTheme.fire : _neon,
+        size: 22,
+      ),
+      title: Text(
+        info.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: excluded ? Colors.white38 : Colors.white,
+          fontSize: 13,
+          decoration: excluded ? TextDecoration.lineThrough : null,
+        ),
+      ),
+      subtitle: Text(
+        '${info.count == 1 ? '1 canción' : '${info.count} canciones'}'
+        '${excluded ? ' · fuera' : ''}',
+        style: const TextStyle(color: Colors.white54, fontSize: 10),
+      ),
+      onTap: onTap,
     );
   }
 }

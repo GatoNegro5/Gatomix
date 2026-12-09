@@ -89,6 +89,9 @@ bool folderQueueEnded({
 
 /// Por carpetas: carpeta que suena, carpeta abierta en el navegador, pista,
 /// segundo y cola. [active] es false cuando suena otra cosa (estacion).
+/// 2026-12-09 (Gabriel pt691u): [mother] = suena una carpeta madre de
+/// Automix/Fiesta (cola completa que se baraja de nuevo al acabarse);
+/// [excluded] = subcarpetas en ✗ por carpeta madre (clave normalizada).
 class FolderListenSession {
   const FolderListenSession({
     this.folder,
@@ -97,6 +100,8 @@ class FolderListenSession {
     this.positionMs = 0,
     this.queue = const <String>[],
     this.active = false,
+    this.mother = false,
+    this.excluded = const <String, List<String>>{},
   });
 
   final String? folder;
@@ -105,6 +110,8 @@ class FolderListenSession {
   final int positionMs;
   final List<String> queue;
   final bool active;
+  final bool mother;
+  final Map<String, List<String>> excluded;
 
   FolderListenSession copyWith({
     String? folder,
@@ -115,6 +122,8 @@ class FolderListenSession {
     int? positionMs,
     List<String>? queue,
     bool? active,
+    bool? mother,
+    Map<String, List<String>>? excluded,
   }) => FolderListenSession(
     folder: folder ?? this.folder,
     browse: clearBrowse ? null : (browse ?? this.browse),
@@ -122,6 +131,8 @@ class FolderListenSession {
     positionMs: positionMs ?? this.positionMs,
     queue: queue ?? this.queue,
     active: active ?? this.active,
+    mother: mother ?? this.mother,
+    excluded: excluded ?? this.excluded,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -132,6 +143,8 @@ class FolderListenSession {
     'positionMs': positionMs,
     'queue': queue,
     'active': active,
+    if (mother) 'mother': true,
+    if (excluded.isNotEmpty) 'excluded': excluded,
   };
 
   static FolderListenSession fromJson(Object? raw) {
@@ -139,6 +152,7 @@ class FolderListenSession {
     String? str(Object? v) => v is String && v.isNotEmpty ? v : null;
     final Object? q = raw['queue'];
     final Object? pos = raw['positionMs'];
+    final Object? ex = raw['excluded'];
     return FolderListenSession(
       folder: str(raw['folder']),
       browse: str(raw['browse']),
@@ -150,6 +164,16 @@ class FolderListenSession {
             if (e is String && e.isNotEmpty) e,
       ],
       active: raw['active'] == true,
+      mother: raw['mother'] == true,
+      excluded: <String, List<String>>{
+        if (ex is Map)
+          for (final MapEntry<dynamic, dynamic> e in ex.entries)
+            if (e.key is String && e.value is List)
+              e.key as String: <String>[
+                for (final Object? s in e.value as List)
+                  if (s is String && s.isNotEmpty) s,
+              ],
+      },
     );
   }
 
