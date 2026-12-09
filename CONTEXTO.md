@@ -1399,3 +1399,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. dependency_guard + android_station_picker +25; radio_folders_3244 + folder_mode_3238 +12.
   - Plataformas: Windows y Android (misma logica); macOS/iPhone usan el panel de escritorio. Se conserva: Radio (aviso y Reproducir carpeta), cola, sonido, livedj_provider, menu, sidebar sin tocar.
   - Riesgo: bajo; en Fiesta/Automix una hoja ya no muestra Reproducir-carpeta como unica opcion vacia, sino las carpetas hermanas.
+- 2026-12-09 Arreglo C (DESCUBRE solo en la estacion de su genero, Gabriel pt687u): "si cambio de genero me pone la carpeta por revisar en todas".
+  - Causa: `lib/providers/vibe_hub_provider.dart` tres puertas dejaban pasar nuevas de otro genero: `_fetchFeed` devolvia TODA nueva que aparecia en la bandeja tras `discover` (aunque la trajera otra busqueda: la diaria o otra estacion); `_stationOwns` (Seguir donde quedo) aceptaba cualquier archivo de DESCUBRE aunque su dueno fuera otra estacion; `stationNewArrivals` solo miraba el `stationId` con que se busco (una busqueda "Punk" de Ochenteras trajo Daft Punk). Sumado al cambio rechazado por mezcla en curso (ya arreglado, 3.2.58) que metia las nuevas de la estacion pedida en la cola de la anterior.
+  - Cambio: `stationFreshArrivals` (solo `stationId == estacion`) en `_fetchFeed`; `_stationOwns` rechaza la nueva cuyo dueno es otra estacion; `stationNewArrivals` descarta la que el clasificador por nombre (`TrackGenreClassifier`) reconoce de OTRA estacion. Tambien deja bien colocado `hubRadioModeProvider` (quedo dentro de `stationRefinedTracks` en 4203320).
+  - Prueba: `test/features/dj/modes/radio/radio_descubre_por_genero_test.dart` (rojo +0 -2, verde) y `radio_descubre_fetch_estacion_test.dart` (rojo: no compila `stationFreshArrivals`, verde); juntas +3.
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3246, 3210, automix_no_descubre, radio_no_repite, radio_sesion_propia, radio_folders_3244).
+  - No cubierto: una nueva mal clasificada por el nombre y por la busqueda a la vez (p. ej. Daft Punk como Punk) sigue siendo de esa estacion; ya no se mezcla con las demas.
+  - Plataformas: todas (logica del Hub). Se conserva: livedj_provider, sonido, cola, candado sin tocar.
+  - Riesgo: bajo.

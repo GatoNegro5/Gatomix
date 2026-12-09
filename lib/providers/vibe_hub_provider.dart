@@ -246,9 +246,42 @@ List<String> stationNewArrivals(
   for (final CuratorEntry e in pending) {
     if (e.stationId != station || used.contains(e.file)) continue;
     if (e.file.isEmpty || !ok(e.file) || out.contains(e.file)) continue;
+    // 3.2.58: ademas de la estacion que la busco, el nombre no puede ser de
+    // OTRO genero segun el clasificador (Gabriel pt687u: no mezclar generos).
+    final String? real = _descubreNameStation(e.file);
+    if (real != null && real != station && universalStation(station) != null) {
+      continue;
+    }
     out.add(e.file);
   }
   return out;
+}
+
+/// 3.2.58: estacion a la que el clasificador por nombre (artistas y palabras
+/// clave, sin disco) asigna una nueva de DESCUBRE; null si no la reconoce.
+String? _descubreNameStation(String path) {
+  try {
+    final TrackGenre g = TrackGenreClassifier.classify(path);
+    return g.known ? g.stationId : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 3.2.58: las nuevas de la bandeja que llegaron despues de [before] (ids ya
+/// conocidos) y que el curador busco para la estacion [key]. Una busqueda
+/// ajena (la diaria, otra estacion) que termine en medio no entra a la cola.
+List<String> stationFreshArrivals(
+  Set<String> before,
+  Iterable<CuratorEntry> pending,
+  String key, {
+  bool Function(String path)? exists,
+}) {
+  final bool Function(String) ok = exists ?? (String p) => File(p).existsSync();
+  return <String>[
+    for (final CuratorEntry e in pending)
+      if (!before.contains(e.id) && e.stationId == key && ok(e.file)) e.file,
+  ];
 }
 
 String genreSessionsPath() =>
@@ -1758,10 +1791,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           stationId: key,
           subGenreId: f.sub,
         );
-    return <String>[
-      for (final CuratorEntry e in ref.read(curatorProvider).pending)
-        if (!before.contains(e.id) && File(e.file).existsSync()) e.file,
-    ];
+    return stationFreshArrivals(
+      before,
+      ref.read(curatorProvider).pending,
+      key,
+    );
   }
 
   /// 3.1.64: sub-generos canonicos a carpetas locales (solo interno).
@@ -2583,11 +2617,21 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     };
     if (pool.isEmpty) return (String p) => true;
     final String descubre = kDescubreName.toLowerCase();
-    return (String p) =>
-        pool.contains(stationPathKey(p)) ||
-        p
-            .split(RegExp(r'[\\/]'))
-            .any((String seg) => seg.toLowerCase() == descubre);
+    // 3.2.58: una nueva de DESCUBRE solo es de la estacion si el curador la
+    // busco para ella; la que tiene otro dueno no vuelve a su cola.
+    final Map<String, String?> owner = <String, String?>{
+      for (final CuratorEntry e in ref.read(curatorProvider).allPending)
+        if (e.file.isNotEmpty) _descubreKey(e.file): e.stationId,
+    };
+    return (String p) {
+      if (pool.contains(stationPathKey(p))) return true;
+      final bool inDescubre = p
+          .split(RegExp(r'[\\/]'))
+          .any((String seg) => seg.toLowerCase() == descubre);
+      if (!inDescubre) return false;
+      final String? st = owner[_descubreKey(p)];
+      return st == null || st == key;
+    };
   }
 
   Future<List<String>> _stationPool(String key, List<String> subs) async {
@@ -3013,6 +3057,14 @@ final vibeHubProvider = NotifierProvider<VibeHubNotifier, VibeHubState>(
   VibeHubNotifier.new,
 );
 
+/// true si el modo Dj activo es Radio. Lo leen las vistas de Por carpetas
+/// (carpetas no importa a dj; el Hub ya lo hace) para que el aviso "Sin
+/// subcarpetas: reproduce esta carpeta" sea solo de Radio.
+final hubRadioModeProvider = Provider<bool>(
+  (Ref ref) =>
+      ref.watch(djUiProvider.select((DjUiState u) => u.mode)) == DjMode.radio,
+);
+
 /// 3.2.44: todos los sub-generos de la estacion [key] (estacion completa).
 List<String> stationAllSubs(String key) => <String>[
   for (final StationSub s
@@ -3055,14 +3107,6 @@ List<String> stationRefinedTracks(
   String? root,
 }) {
   final Set<String> want = <String>{
-/// true si el modo Dj activo es Radio. Lo leen las vistas de Por carpetas
-/// (carpetas no importa a dj; el Hub ya lo hace) para que el aviso "Sin
-/// subcarpetas: reproduce esta carpeta" sea solo de Radio.
-final hubRadioModeProvider = Provider<bool>(
-  (Ref ref) =>
-      ref.watch(djUiProvider.select((DjUiState u) => u.mode)) == DjMode.radio,
-);
-
     for (final String s in subs)
       if (isStationSub(key, s) && s != stationFallbackSub(key)) s,
   };
