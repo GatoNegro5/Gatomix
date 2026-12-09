@@ -47,9 +47,7 @@ final RegExp _fpBracket = RegExp(r'[\(\[\{]([^\)\]\}]*)[\)\]\}]');
 final RegExp _fpBareNumber = RegExp(r'^\d{1,4}$');
 final RegExp _fpBpm = RegExp(r'^\d{2,3}(?:[.,]\d+)?\s*bpm$');
 final RegExp _fpCamelot = RegExp(r'^\d{1,2}\s*[ab]$');
-final RegExp _fpJunkInside = RegExp(
-  r'official|oficial|audio|video|lyric|letra|visuali[sz]er|\bhd\b|\bhq\b|\b4k\b|remaster|topic|videoclip',
-);
+
 final RegExp _fpJunkOutside = RegExp(
   r'\b(?:(?:official|oficial)\s+(?:music\s+)?(?:video|audio)|(?:video|audio)\s+oficial|lyric\s+video|con\s+letras?|lyrics?|videoclip|\d{2,3}\s*bpm|hd|hq|4k)\b',
 );
@@ -69,6 +67,31 @@ String _fpFold(String s) {
     t = b.toString();
   }
   return t;
+}
+
+/// 3.2.58: lo que queda de lo que va entre parentesis tras quitar el relleno
+/// de YouTube (official video/audio/version, lyrics, HD...). Si queda algo
+/// (live, acustico, remix, version, cover...) es una VERSION distinta de la
+/// cancion y se conserva; vacio = nada que comparar. `(Official Live Video)`
+/// deja `live`.
+final RegExp _fpJunkWords = RegExp(
+  r'(?:official|oficial)\s+(?:music\s+)?(?:video|audio|version|visuali[sz]er)|(?:video|audio)\s+oficial|lyrics?(?:\s+video)?|letras?|visuali[sz]er|videoclip|remaster(?:ed)?|topic|\bvideo\b|\baudio\b|\bofficial\b|\boficial\b|\bhd\b|\bhq\b|\b4k\b',
+);
+
+String _fpBracketInner(String inner) {
+  if (inner.isEmpty ||
+      _fpBareNumber.hasMatch(inner) ||
+      _fpBpm.hasMatch(inner) ||
+      _fpCamelot.hasMatch(inner)) {
+    return '';
+  }
+  final String rest = inner.replaceAll(_fpJunkWords, ' ').trim();
+  if (rest.isEmpty ||
+      _fpBareNumber.hasMatch(rest) ||
+      _fpYear.hasMatch(rest.replaceAll(' ', ''))) {
+    return '';
+  }
+  return rest;
 }
 
 /// Huella de una cancion para comparar sin importar el formato del nombre.
@@ -96,15 +119,8 @@ String normalizeTrackFingerprint({
   s = s.replaceFirst(_fpLeadBpm, '');
   s = s.replaceFirst(_fpLeadCamelot, '');
   s = s.replaceAllMapped(_fpBracket, (Match m) {
-    final String inner = (m.group(1) ?? '').trim();
-    if (inner.isEmpty ||
-        _fpBareNumber.hasMatch(inner) ||
-        _fpBpm.hasMatch(inner) ||
-        _fpCamelot.hasMatch(inner) ||
-        _fpJunkInside.hasMatch(inner)) {
-      return ' ';
-    }
-    return ' $inner ';
+    final String inner = _fpBracketInner((m.group(1) ?? '').trim());
+    return inner.isEmpty ? ' ' : ' $inner ';
   });
   s = s.replaceAll(_fpJunkOutside, ' ');
   final List<String> words = <String>[
@@ -200,6 +216,9 @@ final RegExp _nkTrackNo = RegExp(
 );
 final RegExp _nkHashtag = RegExp(r'#\S+');
 final RegExp _nkPartSplit = RegExp(r'\s+[-\u2013\u2014\u2015|]\s+');
+final RegExp _nkVersionMark = RegExp(
+  r'\b(?:live|vivo|acustic[oa]?|acoustic|unplugged|remix|rmx|cover|version|versiones|session|sesion|edit|mix|demo|instrumental|karaoke)\b',
+);
 final RegExp _nkFeat = RegExp(r'\b(?:feat|ft|featuring)\b\.?');
 final RegExp _nkFeatInside = RegExp(r'\b(?:feat|ft|featuring|with)\b');
 final RegExp _nkArtistSplit = RegExp(
@@ -240,16 +259,10 @@ List<TrackNameKey> trackNameKeys(String name) {
   s = s.replaceFirst(_fpLeadBpm, '').replaceFirst(_fpLeadCamelot, '');
   s = s.replaceAll(_nkHashtag, ' ');
   s = s.replaceAllMapped(_fpBracket, (Match m) {
-    final String inner = (m.group(1) ?? '').trim();
-    if (inner.isEmpty ||
-        _fpBareNumber.hasMatch(inner) ||
-        _fpBpm.hasMatch(inner) ||
-        _fpCamelot.hasMatch(inner) ||
-        _fpJunkInside.hasMatch(inner) ||
-        _nkFeatInside.hasMatch(inner)) {
-      return ' ';
-    }
-    return ' $inner ';
+    final String raw = (m.group(1) ?? '').trim();
+    if (_nkFeatInside.hasMatch(raw)) return ' ';
+    final String inner = _fpBracketInner(raw);
+    return inner.isEmpty ? ' ' : ' $inner ';
   });
   s = s.replaceAll(_fpJunkOutside, ' ');
   final List<({String title, Set<String> artists})> parts =
@@ -261,25 +274,28 @@ List<TrackNameKey> trackNameKeys(String name) {
   if (parts.length == 1) {
     return <TrackNameKey>[TrackNameKey(const <String>{}, parts[0].title)];
   }
+  final bool plainRest =
+      parts.length == 2 ||
+      !_nkVersionMark.hasMatch(
+        <String>[
+          for (final ({String title, Set<String> artists}) p in parts.skip(2))
+            p.title,
+        ].join(' '),
+      );
   return <TrackNameKey>[
-    TrackNameKey(parts[0].artists, parts[1].title),
+    if (plainRest) TrackNameKey(parts[0].artists, parts[1].title),
     if (parts.length > 2)
       TrackNameKey(parts[0].artists, <String>[
         for (final ({String title, Set<String> artists}) p in parts.skip(1))
           p.title,
       ].join(' ')),
+
     if (parts.length == 2) TrackNameKey(parts[1].artists, parts[0].title),
   ];
 }
 
-bool _nkSameArtist(String a, String b) {
-  if (a == b) return true;
-  final Set<String> ta = a.split(' ').toSet();
-  final Set<String> tb = b.split(' ').toSet();
-  final Set<String> small = ta.length <= tb.length ? ta : tb;
-  final Set<String> big = identical(small, ta) ? tb : ta;
-  return small.length >= 2 && big.containsAll(small);
-}
+bool _nkSameArtist(String a, String b) => a == b;
+
 
 /// 3.2.58: mismo titulo y artista compatible (alguno en comun, o uno de los
 /// dos sin artista y el titulo de 2 palabras o mas).

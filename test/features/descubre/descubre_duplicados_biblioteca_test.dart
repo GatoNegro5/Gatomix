@@ -158,7 +158,7 @@ void main() {
       for (final String n in <String>[
         'Fear of the Dark.mp3',
         'Marshmello, Manuel Turizo - El Merengue.mp3',
-        'Beastie Boys - Sabotage.mp3',
+        'Banda Nueva - Cancion Original.mp3',
       ]) {
         File('$inbox$_sep$n')
           ..createSync(recursive: true)
@@ -172,7 +172,7 @@ void main() {
               'b',
               '$inbox${_sep}Marshmello, Manuel Turizo - El Merengue.mp3',
             ),
-            entry('c', '$inbox${_sep}Beastie Boys - Sabotage.mp3'),
+            entry('c', '$inbox${_sep}Banda Nueva - Cancion Original.mp3'),
           ],
           lastRun: const <String, String>{},
         ),
@@ -237,7 +237,7 @@ void main() {
       // La Radio solo ve lo que sigue pendiente.
       expect(
         stationNewArrivals(pend, 'rock').map((String p) => p.split(_sep).last),
-        <String>['Beastie Boys - Sabotage.mp3'],
+        <String>['Banda Nueva - Cancion Original.mp3'],
       );
       // Nada se borro ni se movio.
       expect(File('$inbox${_sep}Fear of the Dark.mp3').existsSync(), isTrue);

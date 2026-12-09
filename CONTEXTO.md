@@ -1407,3 +1407,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   - No cubierto: una nueva mal clasificada por el nombre y por la busqueda a la vez (p. ej. Daft Punk como Punk) sigue siendo de esa estacion; ya no se mezcla con las demas.
   - Plataformas: todas (logica del Hub). Se conserva: livedj_provider, sonido, cola, candado sin tocar.
   - Riesgo: bajo.
+- 2026-12-09 Arreglo D (anti-duplicados: versiones SI, mismo titulo de otro artista SI, Gabriel 2026-12-09): el curador no baja lo que ya esta en Musica ni en la lista negra, pero SI otra version (en vivo, acustico, remix, version, cover) ni el mismo titulo de otro artista.
+  - Causa: `lib/core/discovery_dedup_controller.dart` quitaba TODO parentesis con palabras de relleno (`(Official Live Video)` perdia `live` y quedaba igual al estudio); `Artista - Titulo - En Vivo en X` se leia solo como `Artista - Titulo`; y la lectura por subconjunto de artista hacia coincidir `De Musica Ligera Live` con `De Musica Ligera`.
+  - Cambio: `_fpBracketInner` quita solo el relleno (official video/audio/version, lyrics, HD...) y conserva lo demas (live, acustico, remix...); las partes extra con marca de version (`_nkVersionMark`) ya no se ignoran; el artista debe coincidir exacto.
+  - Prueba: `test/features/descubre/descubre_versiones_test.dart` (rojo +11 -10, verde +21: 10 versiones permitidas, 3 de otro artista, 6 repetidas, biblioteca con version en vivo, lista negra); `descubre_duplicados_biblioteca_test.dart` +7.
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3210, 3187, 3153, 3244, 3246, 3188).
+  - No cubierto: sin artista en el nombre y titulo de 2+ palabras se considera repetida de cualquier artista (no se puede saber).
+  - Plataformas: todas (core). Se conserva: livedj_provider, sonido, cola sin tocar.
+  - Riesgo: bajo.
