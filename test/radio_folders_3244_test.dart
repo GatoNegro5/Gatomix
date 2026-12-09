@@ -36,6 +36,8 @@ void main() {
     root = '${tmp.path}${_s}Music${_s}ReGenial';
     descubre = '${tmp.path}${_s}Music${_s}DESCUBRE';
     // 80s Ingles: 24 punk en "New Wave y Punk" + 6 pop; 80s Espanol: 3.
+    // 3.2.58: las 3 de "80s Espanol/Baladas y Pop" van a Baladas, no a
+    // Ochenteras (Ochenteras = 24 + 6 = 30; Pop = 6).
     for (int i = 0; i < 24; i++) {
       _mp3('$root${_s}80s Ingles${_s}New Wave y Punk${_s}Punk $i.mp3');
     }
@@ -111,7 +113,7 @@ void main() {
         lib,
       ).firstWhere((GenreStation s) => s.key == 'ochenteras');
       expect(och.subCounts['Punk'], 24);
-      expect(och.count, 33);
+      expect(och.count, 30);
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
@@ -127,7 +129,8 @@ void main() {
         'ochenteras',
         <String>['Pop'],
       );
-      expect(pop.length, 9);
+      expect(pop.length, 6);
+      expect(pop.any((String p) => p.contains('Baladas y Pop')), isFalse);
       expect(pop.any((String p) => p.contains('New Wave y Punk')), isFalse);
     },
   );
@@ -225,7 +228,7 @@ void main() {
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
       await hub.refresh();
       final int n = await hub.playStation('ochenteras', <String>['Disco']);
-      expect(n, 33);
+      expect(n, 30);
       expect(c.read(vibeHubProvider).message, contains('estación completa'));
       expect(c.read(vibeHubProvider).discoveryOn, isFalse);
       await hub.stationsSettled;

@@ -159,6 +159,15 @@ MapEntry<String, String>? _stationSubOfRaw(String folder) {
   final String f = stationFold(folder);
   MapEntry<String, String> m(String k, String s) =>
       MapEntry<String, String>(k, s);
+  // 3.2.58: ruta `Padre/Hijo` cuyo ultimo tramo dice balada/romant: manda
+  // ese tramo aunque el padre diga 80 (`80s Espanol/Baladas y Pop`).
+  final List<String> segs = f.split(RegExp(r'[\\/]'));
+  if (segs.length > 1 && _has(segs.last, <String>['balada', 'romant'])) {
+    final bool en =
+        _has(segs.last, <String>['ingl', 'english']) ||
+        (!segs.last.contains('espan') && _has(f, <String>['ingl', 'english']));
+    return en ? m('baladas', 'En Inglés') : m('baladas', 'En Español');
+  }
   if (_has(f, <String>[
     'nacional',
     'chicha',
@@ -321,7 +330,11 @@ Map<String, Map<String, int>> stationSplitChildren(
       if (n <= 0) return;
       final String rel = top + sep + child;
       final MapEntry<String, String>? c = stationSubOf(rel);
-      if (c == null || c.key != p.key || c.value == p.value) return;
+      if (c == null) return;
+      // 3.2.58: un hijo de baladas dentro de una carpeta de los 80 se va a
+      // Baladas; fuera de ese caso, solo se separa en la misma estacion.
+      final bool balada80 = p.key == 'ochenteras' && c.key == 'baladas';
+      if (!balada80 && (c.key != p.key || c.value == p.value)) return;
       (out[top] ??= <String, int>{})[rel] = n;
     });
   });
