@@ -1012,7 +1012,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       'subs=${subGenres.length} busy=${state.busy} '
       'origen=${stationCallers(StackTrace.current)}',
     );
-    if (state.busy || subGenres.isEmpty) return 0;
+    if (subGenres.isEmpty) return 0;
+    if (state.busy) {
+      // 3.2.58: un toque con la carga en curso no se pierde: el ultimo gana
+      // y entra apenas termina esta (antes sonaba lo mismo y parecia que la
+      // app no hacia caso).
+      _queuedTap = (key: key, subs: List<String>.unmodifiable(subGenres));
+      return 0;
+    }
     state = state.copyWith(busy: true, clearMessage: true);
     _loading = true;
     final int epoch = ++_playEpoch;
@@ -1168,8 +1175,18 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     } finally {
       _loading = false;
       state = state.copyWith(busy: false);
+      final ({String key, List<String> subs})? tap = _queuedTap;
+      _queuedTap = null;
+      if (tap != null && tap.key != key) {
+        scheduleMicrotask(() {
+          unawaited(playStation(tap.key, tap.subs).catchError((Object _) => 0));
+        });
+      }
     }
   }
+
+  /// 3.2.58: ultimo toque de estacion recibido con otra carga en curso.
+  ({String key, List<String> subs})? _queuedTap;
 
   /// Similitud C7 (Gabriel pt569u): "Estacion desde esta cancion". Las
   /// parecidas salen del servicio de similitud y la cola se arma con

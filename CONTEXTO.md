@@ -1358,3 +1358,21 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (onTaskRemoved solo existe en Android); Windows sin cambio de comportamiento.
   - Se conserva: automix/livedj_provider sin tocar; sonido sin tocar; Home/Atras siguen sonando en segundo plano.
   - Riesgo: bajo; solo el camino de cierre desde Recientes.
+- 2026-12-09 DIF-72 (Android, escoger estacion o carpeta): la hoja chica se cambia por una pagina a pantalla completa estilo Explorar.
+  - Falla (Gabriel): "En Android, la ventana para escoger el genero o carpeta esta super pequena y no se ve las carpetas ni los generos... cambiale totalmente por otra forma de escoger".
+  - Causa: `lib/ui/vibe_hub_view.dart` `showVibeHubSheet` abria el panel de escritorio (`VibeHubView`) en una hoja del 70 % del alto; con cabecera, /DESCUBRE, pestanas y boton de Play fijos, a la lista casi no le quedaba espacio (filas de 52 px con letra de 10-13).
+  - Cambio: nuevo `lib/ui/vibe_hub_android_picker.dart` (`part` de vibe_hub_view; `AndroidStationPicker`, `showAndroidStationPicker`). `showVibeHubSheet` la abre solo si `PlatformRegistry.os == TargetOs.android`; las demas plataformas siguen con la hoja. Pestanas grandes Generos | Carpetas (la guardada del Hub). Generos: tarjeta /DESCUBRE aparte (tocar = reproducir, Revisar = bandeja) y cuadricula de tarjetas de colores del tema (nombre y cantidad; un toque = `tapStation`, igual que el Play de siempre; la activa lleva borde blanco y rotulo SONANDO/ACTIVA). "Ajustar" o mantener pulsada la tarjeta abre los sub-generos en fichas de 48 dp (`applyLiveSubFilter` en la que suena), Marcar/Quitar todos, Reiniciar lista (`resetStationList`) y "Reproducir con estos generos" (`playStation`). Carpetas: migas, filas de 72 dp (tocar = `playFolderShuffle`, flecha = `setFolderBrowse`) y boton grande para reproducir la carpeta abierta. Solo llama acciones que ya existian.
+  - Prueba: `test/features/dj/modes/radio/android_station_picker_test.dart` (20): pagina completa 360x640, tarjetas con nombre/cantidad a 360x640 y 411x891, toque reproduce y cierra, marca de la activa, fichas >= 48 dp, mantener pulsada, reproducir solo con los marcados, aviso sin generos, Reiniciar lista, /DESCUBRE, carpetas (tocar, flecha, reproducir carpeta), pestana guardada, cerrar, letra al 130 %, y que otras plataformas conservan la hoja. Rojo +1 -18 (la que pasa es la de otras plataformas); verde +20. `dependency_guard_test.dart`: el archivo nuevo se anota en el mapa como `estaciones` (sin imports nuevos entre modulos).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde: dependency_guard + radio_screen_host +12; genre_picker_ux_3169 + station_left_play_3172 +11.
+  - No cubierto: prueba en el telefono real (solo pruebas de widget en Windows con la plataforma forzada); iPhone conserva la hoja; el panel de escritorio (`VibeHubView`) queda sin cambios.
+  - Plataformas (Win | Mac | Android | iPhone): Win sin cambio | Mac sin cambio | Android: pagina nueva | iPhone sin cambio.
+  - Se conserva: vibe_hub_provider, genre_stations, livedj, automix, cola, candado, menu, sidebar 196 px, tema y sonido sin tocar.
+  - Riesgo: bajo; solo cambia la interfaz de Android al abrir Estaciones/Generos/Carpetas.
+- 2026-12-09 Arreglo E (Radio, toque perdido): el ultimo toque de estacion con otra carga en curso entra al terminar.
+  - Causa: `lib/providers/vibe_hub_provider.dart` `playStation` devolvia 0 sin avisar si `state.busy`; `loadStation` de Live DJ mantiene `busy` hasta 30 s esperando el cruce, asi que un segundo toque en ese tiempo se perdia y seguia sonando lo mismo.
+  - Cambio: con `busy` el toque se guarda en `_queuedTap` (gana el ultimo) y al terminar la carga en curso se ejecuta (`scheduleMicrotask`); si es la misma estacion que acaba de cargar no se repite.
+  - Prueba: `test/features/dj/modes/radio/radio_ultimo_toque_test.dart` (2; rojo +1 -1, verde +2).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3244, carpeta/cambio en cruce, sesion_propia, no_repite, 3231, similar_station, 3172, 3198, 3161, 3164, 3207, 3248, 3246, screen_host, up_next).
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido sin tocar.
+  - Riesgo: bajo.
