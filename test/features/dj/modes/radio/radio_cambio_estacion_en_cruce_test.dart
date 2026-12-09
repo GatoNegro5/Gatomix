@@ -103,7 +103,10 @@ void main() {
     final PersistentListsStore st = PersistentListsStore.at(
       persistentListsPathNear(sessions),
     );
-    expect(st.get(kPersistentSpaceLiveDj, persistentGenreKey('momento')), isNull);
+    expect(
+      st.get(kPersistentSpaceLiveDj, persistentGenreKey('momento')),
+      isNull,
+    );
   });
 
   test('rechazada: la sesion guardada de Momento no se pisa', () async {
@@ -125,5 +128,68 @@ void main() {
     expect(after.remainingQueuePaths, before.remainingQueuePaths);
     expect(hub.savedActiveStation(), 'ochenteras');
     expect(GenreSessionDoc.read(sessions).active, 'ochenteras');
+  });
+
+  // Cambio 3: la estacion rechazada queda pendiente y entra sola cuando
+  // vuelve a sonar o termina la mezcla; se cancela si eliges otra o paras.
+  Future<VibeHubNotifier> rechazada(ProviderContainer c) async {
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.refresh();
+    await hub.playStation('ochenteras', <String>['Pop']);
+    await hub.stationsSettled;
+    loadOk = false;
+    expect(await hub.playStation('momento', stationAllSubs('momento')), 0);
+    await hub.stationsSettled;
+    return hub;
+  }
+
+  test(
+    'pendiente: en pausa a mitad del cruce espera; al sonar entra una vez',
+    () async {
+      final ProviderContainer c = ProviderContainer();
+      addTearDown(c.dispose);
+      final VibeHubNotifier hub = await rechazada(c);
+      final int before = plays.length;
+      expect(await hub.notePendingLive(current: 'x.mp3', playing: false), 0);
+      expect(plays.length, before);
+      expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
+
+      loadOk = true;
+      final int n = await hub.notePendingLive(current: 'x.mp3', playing: true);
+      await hub.stationsSettled;
+      expect(n, 4);
+      expect(plays.length, before + 1);
+      final VibeHubState s = c.read(vibeHubProvider);
+      expect(s.activeStation, 'momento');
+      expect(s.message, contains('4 canciones'));
+      expect(hub.savedActiveStation(), 'momento');
+      expect(await hub.notePendingLive(current: 'y.mp3', playing: true), 0);
+      expect(plays.length, before + 1);
+    },
+  );
+
+  test('pendiente: se cancela si eliges otra estacion', () async {
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = await rechazada(c);
+    loadOk = true;
+    await hub.playStation('ochenteras', <String>['Pop']);
+    await hub.stationsSettled;
+    final int before = plays.length;
+    expect(await hub.notePendingLive(current: 'x.mp3', playing: true), 0);
+    expect(plays.length, before);
+    expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
+  });
+
+  test('pendiente: se cancela si paras la musica', () async {
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = await rechazada(c);
+    final int before = plays.length;
+    expect(await hub.notePendingLive(current: null, playing: false), 0);
+    loadOk = true;
+    expect(await hub.notePendingLive(current: 'x.mp3', playing: true), 0);
+    expect(plays.length, before);
+    expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
   });
 }

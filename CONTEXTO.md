@@ -1304,3 +1304,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub, sin codigo de plataforma).
   - Se conserva: livedj_provider sin tocar; sonido de la mezcla sin tocar.
   - Riesgo: bajo; solo cambia el camino de rechazo.
+- 2026-12-09 Cambio 3 (Radio, estacion pendiente tras el rechazo por mezcla): la estacion pedida entra sola al volver a sonar.
+  - Causa: tras el Cambio 2 la estacion rechazada se perdia; Gabriel tenia que volver a tocarla.
+  - Cambio: `lib/providers/vibe_hub_provider.dart`: `playStation` guarda `_pendingStation` (clave, subgeneros, epoch) cuando Live DJ rechaza; `_ensurePendingWatch` escucha el estado publico de Live DJ (`currentTrackPath`, `isPlaying`) y llama a `notePendingLive`, que reintenta una sola vez cuando vuelve a sonar (sonando, `loadStation` espera el fin del cruce). Se cancela si cambia el epoch (otra estacion, parecida, retomar), si la musica se para (pista null) o al usar `play`, `resumeAutomixLive` o `resumeFolderListen` (`_dropPendingStation`). No usa `crossfadeHeld` (es solo para pruebas).
+  - Prueba: `radio_cambio_estacion_en_cruce_test.dart` +3 (reintento, cancelar por otra estacion, cancelar al parar); rojo +4 -1 (las de cancelar ya pasaban con el esqueleto), verde +5.
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde.
+  - No cubierto: reintento si Live DJ cambia la pista en pausa sin volver a sonar (no pasa hoy); prueba con Live DJ real solo en el telefono.
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido de la mezcla sin tocar.
+  - Riesgo: bajo; el reintento es uno solo y solo con epoch vigente.

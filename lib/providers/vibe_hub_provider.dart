@@ -502,6 +502,38 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// viejo no pisa una eleccion nueva.
   int _playEpoch = 0;
 
+  /// 3.2.58: estacion que Live DJ rechazo por una mezcla en curso; entra
+  /// sola al volver a sonar (ver [notePendingLive]). Vale solo mientras
+  /// [_playEpoch] no cambie (otra eleccion la cancela).
+  ({String key, List<String> subs, int epoch})? _pendingStation;
+  bool _pendingWatch = false;
+
+  void _dropPendingStation(String why) {
+    if (_pendingStation == null) return;
+    _stationTrace('ESTACION pendiente ${_pendingStation!.key} cancelada: $why');
+    _pendingStation = null;
+  }
+
+  /// Escucha publica de Live DJ (pista y play/pausa) para el reintento.
+  void _ensurePendingWatch() {
+    if (_pendingWatch || debugStationPlay != null) return;
+    _pendingWatch = true;
+    ref.listen<(String?, bool)>(
+      liveDjProvider.select(
+        (LiveDjState s) => (s.currentTrackPath, s.isPlaying),
+      ),
+      ((String?, bool)? prev, (String?, bool) next) {
+        if (_pendingStation == null) return;
+        unawaited(
+          notePendingLive(
+            current: next.$1,
+            playing: next.$2,
+          ).catchError((Object _) => 0),
+        );
+      },
+    );
+  }
+
   /// Similitud C7: semilla de la estacion parecida (solo en memoria).
   String? _similarSeed;
 
@@ -670,6 +702,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// armonico existente y arranca si no habia nada sonando.
   Future<int> play() async {
     if (state.busy || state.checked.isEmpty) return 0;
+    _dropPendingStation('play de lo marcado');
     state = state.copyWith(busy: true, clearMessage: true);
     int n = 0;
     try {
@@ -1025,7 +1058,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       final bool loaded = await _startPlan(key, subGenres, plan);
       await frozen;
       if (!loaded) {
-        // 3.2.58: Live DJ rechazo la cola (mezcla en curso): nada cambia.
+        // 3.2.58: Live DJ rechazo la cola (mezcla en curso): nada cambia y
+        // la estacion queda pendiente hasta que vuelva a sonar.
+        _pendingStation = (
+          key: key,
+          subs: List<String>.unmodifiable(subGenres),
+          epoch: epoch,
+        );
+        _ensurePendingWatch();
         state = state.copyWith(message: kStationMixBusyMessage);
         return 0;
       }
@@ -1929,6 +1969,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// Automix (fuente carpeta o sin estacion): sigue lo que Live DJ guardo y,
   /// con [folder], vuelven sus sets de carpeta (playFolderList) sin cortar.
   Future<int> resumeAutomixLive({String? folder}) async {
+    _dropPendingStation('Automix');
     if (debugStationPlay != null) return 0;
     if (!await _resumeLiveDeck()) return 0;
     if (folder != null &&
@@ -2145,6 +2186,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// Por carpetas al reabrir: misma carpeta, pista, segundo y cola si los
   /// archivos existen. Devuelve las pistas que quedaron (0 = nada).
   Future<int> resumeFolderListen() async {
+    _dropPendingStation('Por carpetas');
     final FolderListenSession f = _folder;
     final String? dir = f.folder;
     final String? cur = f.current != null && File(f.current!).existsSync()
@@ -2547,6 +2589,33 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       return -1;
     }
     return playStation(key, subGenres);
+  }
+
+  /// 3.2.58: Live DJ cambio (pista o play/pausa): reintenta la estacion que
+  /// rechazo por una mezcla en curso. El rechazo solo pasa en pausa a mitad
+  /// del cruce, asi que se reintenta al volver a sonar (sonando, Live DJ
+  /// espera a que termine la mezcla). Devuelve las canciones de la estacion
+  /// si entro, 0 si no habia nada pendiente o aun no toca.
+  Future<int> notePendingLive({
+    required String? current,
+    required bool playing,
+  }) async {
+    final ({String key, List<String> subs, int epoch})? p = _pendingStation;
+    if (p == null) return 0;
+    if (p.epoch != _playEpoch) {
+      _dropPendingStation('otra eleccion');
+      return 0;
+    }
+    if (current == null) {
+      _dropPendingStation('musica parada');
+      return 0;
+    }
+    // Sigue en pausa (a mitad del cruce): Live DJ la volveria a rechazar.
+    if (!playing) return 0;
+    if (state.busy || _loading) return 0;
+    _pendingStation = null;
+    _stationTrace('ESTACION pendiente ${p.key}: reintento');
+    return playStation(p.key, p.subs);
   }
 
   /// 3.1.72: pausa o reanuda la estacion que suena (Live DJ).
