@@ -21,6 +21,7 @@ import '../../../shared/logic/dj_text.dart';
 import '../../../shared/ui/dj_cover.dart';
 import '../../../shared/ui/dj_phone_ports.dart';
 import '../../../shared/ui/dj_phone_screen.dart';
+import 'fiesta_theme_picker.dart';
 
 /// DIF-52: pantalla Dj en modo Fiesta en el telefono, con el diseno de la
 /// Radio nueva: reproductor a la izquierda y la cola con sus botones a la
@@ -28,9 +29,12 @@ import '../../../shared/ui/dj_phone_screen.dart';
 /// existen (las mismas de la cola de siempre); no escribe la cola por su
 /// cuenta ni toca el motor.
 class FiestaModeView extends ConsumerWidget {
-  const FiestaModeView({super.key, required this.ports});
+  const FiestaModeView({super.key, required this.ports, this.themes});
 
   final DjPhoneHostPorts ports;
+
+  /// DIF-79: temas de un toque (null = sin fila de temas).
+  final FiestaThemePorts? themes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -157,8 +161,16 @@ class FiestaModeView extends ConsumerWidget {
       lyrics: lyricsOn
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
-      // Filtro bailable de Fiesta (Auto/Manual/Todas), el de siempre.
-      underTabs: const FiestaDanceBar(compact: true),
+      // DIF-79 (t697u): temas de un toque (cuadros sin musica, fila fija
+      // sonando, boton Lenta) y el filtro bailable de siempre.
+      underTabs: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (themes != null) FiestaThemeHost(ports: themes!),
+          const FiestaDanceBar(compact: true),
+        ],
+      ),
     );
 
     return DjPhoneScreen(

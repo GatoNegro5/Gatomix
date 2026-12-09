@@ -344,6 +344,9 @@ class VibeHubState {
   /// guarda en `vibeHub.fiestaDance`. Automix y Radio no lo usan.
   final FiestaDanceMode fiestaDance;
 
+  /// DIF-79: el boton Lenta sirve (Todas no aplica marcas).
+  bool get fiestaBansApply => fiestaDance != FiestaDanceMode.todas;
+
   /// 3.2.46: origen de la Radio: true = tambien nuevas de internet (curador,
   /// del genero que suena); false = solo mi biblioteca. Se guarda.
   final bool radioInternet;
@@ -1447,6 +1450,17 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     unawaited(playStation(st, subs).catchError((Object _) => 0));
   }
 
+  /// DIF-79 boton Lenta de Fiesta: [path] nunca mas entra a Fiesta (marca
+  /// nunca en el espejo; Auto y Manual la respetan).
+  Future<void> banFromFiesta(String path) =>
+      setFiestaMark(path, FiestaMark.never);
+
+  /// DIF-79: sub-generos marcados de la estacion [key] (vacio si no hay
+  /// sesion). Solo lectura; lo usan los temas de Fiesta del telefono.
+  List<String> stationSubsChecked(String key) => List<String>.unmodifiable(
+    _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[],
+  );
+
   Future<void> toggleFiestaMode() => setFiestaMode(!state.fiestaMode);
 
   /// 3.2.47: filtro bailable de Fiesta. Se guarda y, con Fiesta sonando,
@@ -1497,11 +1511,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         await warmFiestaDance(paths).timeout(kDnaWarmWait);
       } catch (_) {}
     }
+    final FiestaMark? Function(String) markOf =
+        debugFiestaMarks ?? FiestaMarks.of;
     final FiestaSelection sel = fiestaDanceSelect(
       groups,
       mode: mode,
       inputsOf: fake ?? fiestaDanceInputsOf,
-      markOf: debugFiestaMarks ?? FiestaMarks.of,
+      markOf: markOf,
     );
     if (fake == null && debugStationPlay == null) {
       final List<String> todo = <String>[
@@ -1515,6 +1531,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       if (todo.isNotEmpty) {
         unawaited(measureFiestaDance(todo).catchError((Object _) => 0));
       }
+    }
+    // DIF-79 (pt696u): en Auto la MIX del tema siempre cuenta como bailable
+    // (salvo marca nunca / Lenta); Manual y Todas no cambian.
+    if (mode == FiestaDanceMode.auto) {
+      return fiestaKeepMixes(groups, sel.groups, markOf: markOf);
     }
     return sel.groups;
   }

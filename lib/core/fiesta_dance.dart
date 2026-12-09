@@ -460,3 +460,68 @@ FiestaSelection fiestaDanceSelect(
   }
   return FiestaSelection(out, why);
 }
+
+// DIF-79 (Gabriel pt696u, 2026-12-09): en la fiesta de su hermana lo unico
+// que funciono fueron las MIX. En Fiesta Auto una MIX del tema elegido
+// (enganchado largo de DJ: Mix, Megamix, Mosaico, Enganchado en el nombre o
+// en la carpeta; nunca un Remix, que es una cancion suelta) cuenta como
+// bailable aunque el puntaje la deje fuera. La marca nunca (boton Lenta)
+// gana siempre. No cambia [fiestaDanceSelect] (congelado): se aplica
+// despues, en el Hub.
+final RegExp _mixWord = RegExp(
+  r'(^|[^a-z0-9])(mix|mixes|megamix|videomix|mezcla|mosaico|enganchados?)([^a-z0-9]|$)',
+);
+
+String _mixFold(String s) {
+  const String from = 'áéíóúüñÁÉÍÓÚÜÑ';
+  const String to = 'aeiouunaeiouun';
+  final StringBuffer b = StringBuffer();
+  for (final int r in s.runes) {
+    final String c = String.fromCharCode(r);
+    final int i = from.indexOf(c);
+    b.write(i < 0 ? c : to[i]);
+  }
+  return b.toString().toLowerCase();
+}
+
+/// Cierto si [path] es una MIX (por el nombre del archivo o de su carpeta).
+bool isFiestaMixPath(String path) {
+  final List<String> segs = path.replaceAll('\\', '/').split('/');
+  if (segs.isEmpty) return false;
+  String name = segs.last;
+  final int dot = name.lastIndexOf('.');
+  if (dot > 0) name = name.substring(0, dot);
+  if (_mixWord.hasMatch(_mixFold(name))) return true;
+  return segs.length >= 2 && _mixWord.hasMatch(_mixFold(segs[segs.length - 2]));
+}
+
+/// [picked] (lo que eligio el filtro bailable) mas las MIX de [all] que
+/// quedaron fuera, salvo las marcadas nunca. El orden de [all] se conserva
+/// dentro de cada grupo; un grupo sin nada no aparece.
+Map<String, List<String>> fiestaKeepMixes(
+  Map<String, List<String>> all,
+  Map<String, List<String>> picked, {
+  FiestaMark? Function(String path)? markOf,
+}) {
+  final Map<String, List<String>> out = <String, List<String>>{};
+  final Set<String> groups = <String>{...picked.keys, ...all.keys};
+  for (final String g in groups) {
+    final Set<String> keep = <String>{...?picked[g]};
+    for (final String p in all[g] ?? const <String>[]) {
+      if (keep.contains(p)) continue;
+      if (isFiestaMixPath(p) && markOf?.call(p) != FiestaMark.never) {
+        keep.add(p);
+      }
+    }
+    if (keep.isEmpty) continue;
+    final List<String> order = <String>[
+      for (final String p in all[g] ?? const <String>[])
+        if (keep.contains(p)) p,
+    ];
+    for (final String p in picked[g] ?? const <String>[]) {
+      if (!order.contains(p)) order.add(p);
+    }
+    out[g] = order;
+  }
+  return out;
+}

@@ -35,7 +35,11 @@ import '../../providers/curator_provider.dart' show curatorProvider;
 import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
 import '../../features/dj/modes/radio/ui/radio_mode_view.dart';
 import '../../features/dj/modes/automix/ui/automix_mode_view.dart';
+import '../../features/dj/modes/fiesta/logic/fiesta_themes.dart'
+    show FiestaStationInfo;
 import '../../features/dj/modes/fiesta/ui/fiesta_mode_view.dart';
+import '../../features/dj/modes/fiesta/ui/fiesta_theme_picker.dart'
+    show FiestaThemePorts;
 import '../../features/dj/shared/ui/dj_phone_ports.dart';
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
@@ -1882,6 +1886,31 @@ class LiveDjAutomixHost extends ConsumerWidget {
   }
 }
 
+/// DIF-79 (Gabriel t697u): temas de Fiesta de un toque con las acciones del
+/// Hub que ya existen (playStation y la marca nunca del boton Lenta).
+FiestaThemePorts liveDjFiestaThemePorts(WidgetRef ref) {
+  final VibeHubState hub = ref.watch(vibeHubProvider);
+  final VibeHubNotifier n = ref.read(vibeHubProvider.notifier);
+  final String? active = hub.activeStation;
+  return FiestaThemePorts(
+    stations: <FiestaStationInfo>[
+      for (final s in hub.stations)
+        FiestaStationInfo(
+          key: s.key,
+          title: s.title,
+          subGenres: s.subGenres,
+          subCounts: s.subCounts,
+        ),
+    ],
+    activeStation: active,
+    activeSubs: active == null ? const <String>[] : n.stationSubsChecked(active),
+    onPlayStation: (String key, List<String> subs) {
+      n.playStation(key, subs).catchError((Object _) => 0);
+    },
+    onBanSlow: hub.fiestaBansApply ? n.banFromFiesta : null,
+  );
+}
+
 /// DIF-52: pantalla de Fiesta en el telefono (lib/features/dj/modes/fiesta).
 class LiveDjFiestaHost extends ConsumerWidget {
   const LiveDjFiestaHost({super.key});
@@ -1891,7 +1920,10 @@ class LiveDjFiestaHost extends ConsumerWidget {
     return Scaffold(
       backgroundColor: GatoMixTheme.bgDark,
       body: SafeArea(
-        child: FiestaModeView(ports: liveDjPhonePorts(context, ref)),
+        child: FiestaModeView(
+          ports: liveDjPhonePorts(context, ref),
+          themes: liveDjFiestaThemePorts(ref),
+        ),
       ),
     );
   }
