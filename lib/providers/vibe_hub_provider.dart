@@ -10,6 +10,7 @@ import '../core/discovery_dedup_controller.dart';
 import '../core/brand_paths.dart'
     show
         migrateBrandFile,
+        descubreDir,
         kDescubreName,
         kGenreSessionsName,
         kOldGenreSessionsName;
@@ -228,9 +229,12 @@ bool debugDescubreQueueWatch = false;
 /// de la cola (2 locales y 1 nueva).
 const int kDiscoveryEvery = 3;
 
-/// 3.2.46: las nuevas del genero que suena entran al frente de la cola de
+/// 3.2.46: las nuevas del genero que suena entraban al frente de la cola de
 /// Radio (una tras otra, despues de lo que el candado fija).
-const int kDiscoveryFirst = 1;
+/// 2026-12-09 (Gabriel pt690u): reemplazado: con Nuevas de Internet activa
+/// las nuevas ALTERNAN con las carpetas, 1 de la biblioteca y 1 nueva
+/// (every 2 en interleaveDiscovery).
+const int kDiscoveryAlternate = 2;
 
 /// 3.2.46: nuevas de DESCUBRE para la Radio de [station]: solo las
 /// pendientes de ESA estacion (las de otros generos quedan en Revisar), sin
@@ -975,6 +979,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       }
     }
     final bool had = lists.reset(key) || s != null;
+    // t692u: la cola se rearma desde cero: las nuevas ya puestas en ella
+    // vuelven a poder entrar (la lista borrada ya no guarda lo anotado).
+    _discoveryUsed.clear();
     for (final String k in d.stations.keys.toList()) {
       if (persistentGenreKey(k) != key) continue;
       d.stations[k] = GenreSession(
@@ -1586,6 +1593,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final String? prevListKey = _lists.activeKey;
     final GenreSession? prevSession = d.stations[key];
     final String listKey = persistentGenreKey(key);
+    // t692u: la cola de la estacion se acabo y se rearma (planStation
+    // reinicia lo sonado y baraja todo): las nuevas ya puestas vuelven a
+    // poder entrar.
+    if (prevSession != null &&
+        prevSession.playedPaths.isNotEmpty &&
+        plan.played.isEmpty &&
+        !plan.resumed) {
+      _writeStationQueued(key, const <String>[]);
+      _discoveryUsed.clear();
+    }
     final PersistentList? prevList = _lists.get(listKey);
     if (d.active != key) {
       _stationTrace('ESTACION activa ${d.active ?? '-'} -> $key');
@@ -1752,9 +1769,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     try {
       await ensureDiscoveryLibrary(d);
     } catch (_) {}
+    // 3.2.59: la bandeja DESCUBRE esta en el indice: una nueva no se bloquea
+    // a si misma; solo si esta en la biblioteca fuera de DESCUBRE o descartada.
+    final String? inbox = descubreDir();
     return <String>[
       for (final String p in paths)
-        if (!d.blocksCandidate(filename: p)) p,
+        if (!d.blocksOutsideInbox(p, inbox: inbox)) p,
     ];
   }
 
@@ -2852,6 +2872,70 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     await ref.read(liveDjProvider.notifier).togglePlayPause();
   }
 
+  /// t692u (Gabriel 2026-12-09): nuevas de DESCUBRE ya puestas en la cola de
+  /// cada estacion (clave de ruta -> ruta). Se guarda en la lista persistente
+  /// de la estacion (`genre:<estacion>`, meta `descubreQueued`): cambiar de
+  /// estacion o de modo y volver, o reabrir la app, no la vuelve a poner.
+  /// Solo se reinicia cuando la cola de esa estacion se acaba y se rearma
+  /// (o con "Reiniciar lista", que borra su lista).
+  static const String _kDescubreQueuedMeta = 'descubreQueued';
+
+  Future<void> _ensureListsLoaded() async {
+    try {
+      await _lists.store.load();
+    } catch (_) {}
+  }
+
+  Set<String> _stationQueuedKeys(String station) {
+    final Object? raw =
+        _lists.get(persistentGenreKey(station))?.meta[_kDescubreQueuedMeta];
+    return <String>{
+      if (raw is List)
+        for (final Object? e in raw)
+          if (e is String && e.isNotEmpty) stationPathKey(e),
+    };
+  }
+
+  void _writeStationQueued(String station, List<String> paths) {
+    final String key = persistentGenreKey(station);
+    final PersistentList l =
+        _lists.get(key) ??
+        const PersistentList(order: <String>[], meta: <String, Object?>{});
+    _lists.store.put(
+      _lists.space,
+      key,
+      PersistentList(
+        order: l.order,
+        played: l.played,
+        currentPath: l.currentPath,
+        positionMs: l.positionMs,
+        updatedAtMs: l.updatedAtMs,
+        meta: <String, Object?>{...l.meta, _kDescubreQueuedMeta: paths},
+      ),
+    );
+    _lists.saveSoon();
+  }
+
+  void _markStationQueued(String station, Iterable<String> paths) {
+    final PersistentList? l = _lists.get(persistentGenreKey(station));
+    final Object? raw = l?.meta[_kDescubreQueuedMeta];
+    final List<String> out = <String>[
+      if (raw is List)
+        for (final Object? e in raw)
+          if (e is String && e.isNotEmpty) e,
+    ];
+    final Set<String> seen = <String>{
+      for (final String p in out) stationPathKey(p),
+    };
+    bool changed = false;
+    for (final String p in paths) {
+      if (seen.add(stationPathKey(p))) {
+        out.add(p);
+        changed = true;
+      }
+    }
+    if (changed) _writeStationQueued(station, out);
+  }
   /// Rutas del curador ya intercaladas por la Radio Descubrimiento.
   final Set<String> _discoveryUsed = <String>{};
 
@@ -2882,7 +2966,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
 
   /// 3.2.46: casilla de la Radio "Nuevas de internet" (se guarda). Apagada:
   /// solo la biblioteca; las nuevas que esperaban en la cola salen (siguen
-  /// en Revisar). Encendida con la Radio: entran ya al frente las del genero
+  /// en Revisar). Encendida con la Radio: entran ya alternadas con las del genero
   /// que suena.
   Future<int> setRadioInternet(bool on) async {
     if (state.radioInternet == on) return 0;
@@ -3010,13 +3094,36 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// la estacion activa (los pendientes de su bandeja y, si faltan, pide
   /// mas). Los archivos siguen en la bandeja del curador, fuera de la
   /// biblioteca: nada se escribe en ReGenial sin Aceptar.
-  Future<int> pumpDiscovery() async {
+  Future<int>? _pumpChain;
+
+  /// 3.2.59: un solo bombeo a la vez. Dos bombeos a la vez (el de
+  /// playStation y otro) leian `_discoveryUsed` antes de que el primero lo
+  /// anotara y metian la misma nueva dos veces.
+  Future<int> pumpDiscovery() {
+    final Future<int>? prev = _pumpChain;
+    final Future<int> run = (prev ?? Future<int>.value(0))
+        .catchError((Object _) => 0)
+        .then((int _) => _pumpDiscoveryOnce());
+    _pumpChain = run;
+    run.whenComplete(() {
+      if (identical(_pumpChain, run)) _pumpChain = null;
+    }).catchError((Object _) => 0);
+    return run;
+  }
+
+  Future<int> _pumpDiscoveryOnce() async {
     // 3.2.46: con origen "solo mi biblioteca" no entra nada de internet.
     if (!state.discoveryOn || !state.radioInternet) return 0;
     final String? key = state.activeStation ?? _stationsDoc.active;
     if (key == null) return 0;
     final List<String> subs =
         _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[];
+    // t692u: lo ya puesto en la cola de ESTA estacion no vuelve a entrar.
+    await _ensureListsLoaded();
+    final Set<String> used = <String>{
+      ..._discoveryUsed,
+      ..._stationQueuedKeys(key),
+    };
     final List<String> ready = <String>[];
     if (debugStationFeed == null && debugStationPlay == null) {
       // 3.2.46: solo las del genero que suena (las otras quedan en Revisar).
@@ -3024,27 +3131,33 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         stationNewArrivals(
           ref.read(curatorProvider).pending,
           key,
-          used: _discoveryUsed,
+          used: used,
         ),
       );
     }
     if (ready.length < 2) {
       for (final String p in await _fetchFeed(key, subs, 2)) {
-        if (!_discoveryUsed.contains(p) && !ready.contains(p)) ready.add(p);
+        if (!used.contains(p) &&
+            !used.contains(stationPathKey(p)) &&
+            !ready.contains(p)) {
+          ready.add(p);
+        }
       }
     }
     // 3.1.87: nada que el usuario ya tenga o ya descarto entra a la cola.
-    final List<String> fresh = await _dedupRadio(ready);
+    ready.removeWhere((String p) => used.contains(stationPathKey(p)));
+        final List<String> fresh = await _dedupRadio(ready);
     ready
       ..clear()
       ..addAll(fresh);
     if (ready.isEmpty || !state.discoveryOn) return 0;
     _discoveryUsed.addAll(ready);
-    // 3.2.46: las nuevas suenan PRIMERO: al frente de la cola (despues de lo
-    // que fija el candado), con la API publica de Live DJ.
+    _markStationQueued(key, ready);
+    // 2026-12-09 (Gabriel pt690u): las nuevas ALTERNAN con la biblioteca (1 de
+    // la biblioteca, 1 nueva), despues de lo que fija el candado; API publica.
     return ref.read(liveDjProvider.notifier).interleaveDiscovery(<File>[
       for (final String p in ready) File(p),
-    ], every: kDiscoveryFirst);
+    ], every: kDiscoveryAlternate);
   }
 }
 

@@ -147,7 +147,9 @@ void main() {
       <String>[b],
     );
     expect(stationNewArrivals(pending, 'salsa'), <String>[salsa]);
-    expect(kDiscoveryFirst, 1);
+    // 2026-12-09 (Gabriel pt690u): las nuevas ALTERNAN con las carpetas
+    // (1 de la biblioteca, 1 nueva): every 2. Reemplaza 'al frente' (3.2.46).
+    expect(kDiscoveryAlternate, 2);
   });
 
   test('marca Nueva: rutas pendientes comparables', () {
@@ -196,10 +198,10 @@ void main() {
     hub.restoreDiscoveryFlag(true);
     expect(await hub.playStation('ochenteras', <String>['Punk']), 6);
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    // Las nuevas del genero que suena entran al FRENTE (every 1).
+    // Las nuevas del genero que suena ALTERNAN con la biblioteca (every 2).
     expect(feeds, isNotEmpty);
     expect(feeds.toSet(), <String>{'ochenteras'});
-    expect(calls, contains('front:1:Nueva 80s A.mp3,Nueva 80s B.mp3'));
+    expect(calls, contains('front:2:Nueva 80s A.mp3,Nueva 80s B.mp3'));
     // Solo mi biblioteca: se guarda, salen de la cola y no se baja nada.
     await hub.setRadioInternet(false);
     expect(dropped.single.length, 2);

@@ -323,6 +323,10 @@ class DiscoveryDedupController {
   final Map<String, String> _fpPath = <String, String>{};
   final Map<String, List<({Set<String> artists, String path})>> _byTitle =
       <String, List<({Set<String> artists, String path})>>{};
+
+  /// 3.2.59: todas las rutas indexadas por huella (para saber si una
+  /// coincidencia es la propia nueva de DESCUBRE o una copia en la biblioteca).
+  final Map<String, List<String>> _fpPaths = <String, List<String>>{};
   final Set<String> _discarded = <String>{};
 
   /// 3.2.44: ids de video (o URL) de las canciones eliminadas de DESCUBRE:
@@ -392,11 +396,59 @@ class DiscoveryDedupController {
     return null;
   }
 
+  /// 3.2.59: la cancion [filename] ya esta en la biblioteca FUERA de
+  /// [inbox] (Musica/DESCUBRE) o fue descartada. Una nueva de DESCUBRE que
+  /// solo coincide consigo misma (o con otra pendiente de la bandeja) no se
+  /// bloquea: el indice incluye DESCUBRE para no volver a bajarla, pero eso
+  /// no debe impedir que suene en la Radio.
+  bool blocksOutsideInbox(
+    String filename, {
+    String artist = '',
+    String title = '',
+    String? inbox,
+  }) {
+    final String fp = normalizeTrackFingerprint(
+      artist: artist,
+      title: title,
+      filename: filename,
+    );
+    if (fp.isNotEmpty && _discarded.contains(fp)) return true;
+    final String self = filename.replaceAll('\\', '/').toLowerCase();
+    final String? pre = inbox == null || inbox.isEmpty
+        ? null
+        : '${inbox.replaceAll('\\', '/').toLowerCase().replaceAll(RegExp(r'/+$'), '')}/';
+    bool outside(String p) {
+      final String n = p.replaceAll('\\', '/').toLowerCase();
+      if (n == self) return false;
+      return pre == null || !n.startsWith(pre);
+    }
+
+    if (fp.isNotEmpty && _library.contains(fp)) {
+      final List<String> paths = _fpPaths[fp] ?? const <String>[];
+      // Huella en la biblioteca sin ruta conocida: se respeta el bloqueo.
+      if (paths.isEmpty || paths.any(outside)) return true;
+    }
+    final String name = artist.trim().isNotEmpty || title.trim().isNotEmpty
+        ? '${artist.trim()} - ${title.trim()}'
+        : filename;
+    for (final TrackNameKey k in trackNameKeys(name)) {
+      final List<({Set<String> artists, String path})>? hits = _byTitle[k.title];
+      if (hits == null) continue;
+      for (final ({Set<String> artists, String path}) h in hits) {
+        if (trackKeysMatch(k, TrackNameKey(h.artists, k.title)) &&
+            outside(h.path)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
   void _indexPath(String path) {
     final String f = normalizeTrackFingerprint(filename: path);
     if (f.isNotEmpty) {
       _library.add(f);
       _fpPath.putIfAbsent(f, () => path);
+      (_fpPaths[f] ??= <String>[]).add(path);
     }
     for (final TrackNameKey k in trackNameKeys(path)) {
       if (k.title.isEmpty) continue;
