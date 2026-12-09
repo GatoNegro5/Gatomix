@@ -81,6 +81,11 @@ Future<void> Function(List<String> paths)? debugStationAppend;
 @visibleForTesting
 Future<void> Function(StationPlan plan)? debugFolderPlay;
 
+/// 3.2.58 Solo pruebas: lo que devolveria `loadStation` tras
+/// [debugFolderPlay] (false = rechazada por una mezcla en curso).
+@visibleForTesting
+bool Function(StationPlan plan)? debugFolderLoadOk;
+
 /// Similitud C7: estacion "desde esta cancion" (clave propia en las sesiones).
 const String kSimilarStationKey = 'similar';
 
@@ -187,6 +192,10 @@ const int kStationShortTracks = 25;
 /// estacion pedida no entra y se avisa.
 const String kStationMixBusyMessage =
     'Hay una mezcla en curso: la estación cambia al terminar';
+
+/// 3.2.58: lo mismo para Por carpetas (no se reintenta sola).
+const String kFolderMixBusyMessage =
+    'Hay una mezcla en curso: elige la carpeta de nuevo al terminar';
 
 /// 3.1.72 Solo pruebas: pausa/reanuda falsa del boton Play de la estacion
 /// (sin decks reales).
@@ -2178,6 +2187,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       await _lists.store.load();
       await freezeActive();
       ++_playEpoch;
+      final _FolderUndo undo = _folderUndo();
       // La carpeta pasa a activa: la estacion no anota ni se rellena.
       _lists.activeKey = persistentFolderKey(dir);
       _folderListening = true;
@@ -2197,7 +2207,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           active: true,
         ),
       );
-      await _startFolder(q.first, 0, q.sublist(1));
+      if (!await _startFolder(q.first, 0, q.sublist(1))) {
+        await _undoFolder(undo);
+        return 0;
+      }
       return q.length;
     } finally {
       state = state.copyWith(busy: false);
@@ -2219,6 +2232,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     ];
     if (dir == null || (cur == null && queue.isEmpty)) return 0;
     await _lists.store.load();
+    final _FolderUndo undo = _folderUndo();
     _lists.activeKey = persistentFolderKey(dir);
     _folderListening = true;
     state = state.copyWith(
@@ -2227,7 +2241,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       message: '${dir.split(Platform.pathSeparator).last}: sigue donde quedó',
     );
     await _saveFolder(f.copyWith(active: true));
-    await _startFolder(cur, cur == null ? 0 : f.positionMs, queue);
+    if (!await _startFolder(cur, cur == null ? 0 : f.positionMs, queue)) {
+      await _undoFolder(undo);
+      return 0;
+    }
     return (cur == null ? 0 : 1) + queue.length;
   }
 
@@ -2251,7 +2268,26 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     );
   }
 
-  Future<void> _startFolder(String? cur, int pos, List<String> queue) async {
+  /// 3.2.58: lo que cambia al pasar a Por carpetas, para volver atras si
+  /// Live DJ rechaza la cola (mezcla en curso en pausa).
+  _FolderUndo _folderUndo() => (
+    listKey: _lists.activeKey,
+    listening: _folderListening,
+    folder: _folder,
+    tab: state.listenTab,
+  );
+
+  Future<void> _undoFolder(_FolderUndo u) async {
+    _stationTrace('CARPETA rechazada por Live DJ (mezcla en curso)');
+    _lists.activeKey = u.listKey;
+    _folderListening = u.listening;
+    state = state.copyWith(listenTab: u.tab, message: kFolderMixBusyMessage);
+    await _save();
+    await _saveFolder(u.folder);
+  }
+
+  /// false si Live DJ rechazo la cola (3.2.58).
+  Future<bool> _startFolder(String? cur, int pos, List<String> queue) async {
     final Future<void> Function(StationPlan)? hook = debugFolderPlay;
     final StationPlan plan = StationPlan(
       currentTrackPath: cur,
@@ -2262,17 +2298,18 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     );
     if (hook != null) {
       await hook(plan);
-      return;
+      return debugFolderLoadOk?.call(plan) ?? true;
     }
     // loadStation limpia los sets de Live DJ: la cola no se rellena sola.
-    await ref
+    final bool loaded = await ref
         .read(liveDjProvider.notifier)
         .loadStation(
           currentPath: cur,
           positionMs: pos,
           queue: <File>[for (final String p in queue) File(p)],
         );
-    _ensureFolderTracker();
+    if (loaded) _ensureFolderTracker();
+    return loaded;
   }
 
   /// Por carpetas: guarda pista, segundo y cola mientras suena y avisa
@@ -2997,3 +3034,11 @@ List<String> mergeStationTracks(List<String> base, Iterable<String> extra) {
       if (seen.add(stationPathKey(p))) p,
   ];
 }
+
+/// 3.2.58: estado previo de Por carpetas (ver `_folderUndo`).
+typedef _FolderUndo = ({
+  String? listKey,
+  bool listening,
+  FolderListenSession folder,
+  String tab,
+});

@@ -1331,3 +1331,11 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido sin tocar.
   - Riesgo: bajo; lee la estacion una vez al reanudar.
+- 2026-12-09 Arreglo extra C (Radio, Por carpetas pedida durante una mezcla en pausa): el Hub respeta el rechazo de Live DJ.
+  - Causa: `lib/providers/vibe_hub_provider.dart` `_startFolder` ignoraba el false de `loadStation`; `playFolderShuffle` y `resumeFolderListen` pasaban la carpeta a activa, guardaban su sesion y decian "N canciones en Shuffle" con la estacion sonando (misma falla que el Cambio 2, en carpetas).
+  - Cambio: `_startFolder` devuelve `Future<bool>`; si Live DJ rechaza, `_undoFolder` vuelve la lista activa, `_folderListening`, la sesion de carpeta guardada y la pestana a como estaban y avisa `kFolderMixBusyMessage` ("Hay una mezcla en curso: elige la carpeta de nuevo al terminar"). Costura `debugFolderLoadOk`. Sin reintento automatico.
+  - Prueba: `test/features/dj/modes/radio/radio_carpeta_en_cruce_test.dart` (rojo +0 -1, verde +1).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (3244, cambio_estacion_en_cruce, sesion_propia, dependency_guard, 3231, screen_host, up_next, 3207, 3172).
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido sin tocar.
+  - Riesgo: bajo; solo el camino de rechazo.
