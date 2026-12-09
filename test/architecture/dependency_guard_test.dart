@@ -149,6 +149,7 @@ const Map<String, String> moduloDeArchivo = <String, String>{
   'providers/session_provider.dart': 'estaciones',
   'providers/vibe_hub_provider.dart': 'estaciones',
   'ui/startup_vibe_dialog.dart': 'estaciones',
+  'ui/vibe_hub_android_picker.dart': 'estaciones',
   'ui/vibe_hub_view.dart': 'estaciones',
   // ffi
   'src/rust/api/core_dsp.dart': 'ffi',

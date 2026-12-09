@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/discovery_dedup_controller.dart' show listLibraryAudioAsync;
 import '../core/genre_stations.dart';
+import '../core/platform/platform_registry.dart';
 import '../core/radio_listen.dart';
 import '../providers/curator_provider.dart';
 import '../providers/livedj_provider.dart';
@@ -14,6 +15,8 @@ import '../providers/vibe_hub_provider.dart';
 import 'curator_inbox_dialog.dart';
 import 'fiesta_review_dialog.dart';
 import 'folder_listen_view.dart';
+
+part 'vibe_hub_android_picker.dart';
 
 const Color _hubNeon = GatoMixTheme.syncActive;
 
@@ -671,6 +674,12 @@ class MobileListenTabs extends ConsumerWidget {
 
 /// Movil: el Hub en una hoja inferior.
 Future<void> showVibeHubSheet(BuildContext context) {
+  // DIF-72: en Android se escoge en una pagina a pantalla completa (la hoja
+  // del 70 % era tan chica que no se veia nada). Las demas plataformas
+  // siguen con la hoja de siempre.
+  if (PlatformRegistry.os == TargetOs.android) {
+    return showAndroidStationPicker(context);
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
