@@ -61,6 +61,11 @@ StationLive Function()? debugStationLive;
 /// [debugStationPlay] (false = rechazada por una mezcla en curso).
 @visibleForTesting
 bool Function(StationPlan plan)? debugStationLoadOk;
+
+/// 3.2.58 Solo pruebas: cada cuanto se reintenta la estacion pendiente
+/// (en la app real son [kPendingRetryEvery]).
+@visibleForTesting
+Duration? debugPendingRetryEvery;
 @visibleForTesting
 Future<List<String>> Function(List<String> subGenres)? debugStationCollect;
 @visibleForTesting
@@ -192,6 +197,11 @@ const int kStationShortTracks = 25;
 /// estacion pedida no entra y se avisa.
 const String kStationMixBusyMessage =
     'Hay una mezcla en curso: la estación cambia al terminar';
+
+/// 3.2.58: cada cuanto se reintenta una estacion que Live DJ rechazo, y
+/// cuantas veces (4 s x 45 = 3 min: mas que cualquier mezcla).
+const Duration kPendingRetryEvery = Duration(seconds: 4);
+const int kPendingRetryMax = 45;
 
 /// 3.2.58: lo mismo para Por carpetas (no se reintenta sola).
 const String kFolderMixBusyMessage =
@@ -522,9 +532,68 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   bool _pendingWatch = false;
 
   void _dropPendingStation(String why) {
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
     if (_pendingStation == null) return;
     _stationTrace('ESTACION pendiente ${_pendingStation!.key} cancelada: $why');
     _pendingStation = null;
+  }
+
+  Timer? _pendingTimer;
+  int _pendingTries = 0;
+  bool _pendingRetrying = false;
+  bool _pendingDisposeHooked = false;
+
+  /// Pista y si suena, sin tocar el motor en pruebas.
+  (String?, bool) _liveNow() {
+    final StationLive? fake = debugStationLive?.call();
+    if (debugStationPlay != null || fake != null) {
+      return (fake?.current, fake?.current != null);
+    }
+    final LiveDjState s = ref.read(liveDjProvider);
+    return (s.currentTrackPath, s.isPlaying);
+  }
+
+  /// 3.2.58: Live DJ solo espera 30 s a que acabe un cruce y un cruce dura
+  /// mas; la pista actual ya cambio al empezar, asi que al acabar no hay
+  /// ningun evento. Mientras haya una estacion pendiente se reintenta cada
+  /// [kPendingRetryEvery] (hasta [kPendingRetryMax] veces).
+  void _schedulePendingRetry() {
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    if (_pendingStation == null || _pendingTries >= kPendingRetryMax) return;
+    if (!_pendingDisposeHooked) {
+      _pendingDisposeHooked = true;
+      ref.onDispose(() => _pendingTimer?.cancel());
+    }
+    _pendingTimer = Timer(debugPendingRetryEvery ?? kPendingRetryEvery, () {
+      _pendingTimer = null;
+      final ({String key, List<String> subs, int epoch})? p = _pendingStation;
+      if (p == null) return;
+      if (p.epoch != _playEpoch) {
+        _dropPendingStation('otra eleccion');
+        return;
+      }
+      final (String? cur, bool playing) = _liveNow();
+      if (cur == null) {
+        _dropPendingStation('musica parada');
+        return;
+      }
+      if (!playing || state.busy || _loading) {
+        _pendingTries++;
+        _schedulePendingRetry();
+        return;
+      }
+      unawaited(
+        notePendingLive(current: cur, playing: playing).then((int n) {
+          // Rechazada otra vez: playStation ya la dejo pendiente y cuenta.
+          if (n == 0 && _pendingStation != null && _pendingTimer == null) {
+            _pendingTries++;
+            _schedulePendingRetry();
+          }
+        }).catchError((Object _) {}),
+      );
+    });
   }
 
   /// Escucha publica de Live DJ (pista y play/pausa) para el reintento.
@@ -1078,7 +1147,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           subs: List<String>.unmodifiable(subGenres),
           epoch: epoch,
         );
+        _pendingTries = _pendingRetrying ? _pendingTries + 1 : 0;
         _ensurePendingWatch();
+        _schedulePendingRetry();
         state = state.copyWith(message: kStationMixBusyMessage);
         return 0;
       }
@@ -2699,8 +2770,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (!playing) return 0;
     if (state.busy || _loading) return 0;
     _pendingStation = null;
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
     _stationTrace('ESTACION pendiente ${p.key}: reintento');
-    return playStation(p.key, p.subs);
+    _pendingRetrying = true;
+    try {
+      return await playStation(p.key, p.subs);
+    } finally {
+      _pendingRetrying = false;
+    }
   }
 
   /// 3.1.72: pausa o reanuda la estacion que suena (Live DJ).

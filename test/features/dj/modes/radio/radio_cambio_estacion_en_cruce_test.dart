@@ -192,4 +192,54 @@ void main() {
     expect(plays.length, before);
     expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
   });
+
+  // Caso del trace (09:25): la mezcla dura mas que los 30 s que Live DJ
+  // espera en `loadStation`; el rechazo llega con la musica SONANDO y la
+  // pista actual ya cambio al empezar el cruce, asi que despues no hay
+  // ningun evento (pista ni play/pausa) que dispare el reintento.
+  test(
+    'pendiente: sonando, sin eventos, reintenta solo hasta que entra',
+    () async {
+      final ProviderContainer c = ProviderContainer();
+      addTearDown(c.dispose);
+      debugPendingRetryEvery = const Duration(milliseconds: 20);
+      addTearDown(() => debugPendingRetryEvery = null);
+      debugStationLive = () => const StationLive('x.mp3', 0, <String>[]);
+      final VibeHubNotifier hub = await rechazada(c);
+      final int before = plays.length;
+      // La mezcla sigue: cada reintento tambien es rechazado.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(plays.length, greaterThan(before));
+      expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
+      // La mezcla termina: sin ningun evento, entra sola.
+      loadOk = true;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await hub.stationsSettled;
+      final VibeHubState s = c.read(vibeHubProvider);
+      expect(s.activeStation, 'momento');
+      expect(hub.savedActiveStation(), 'momento');
+      final int after = plays.length;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(plays.length, after, reason: 'una vez entra, no reintenta mas');
+    },
+  );
+
+  test(
+    'pendiente: el reintento solo tiene tope y se cancela al elegir otra',
+    () async {
+      final ProviderContainer c = ProviderContainer();
+      addTearDown(c.dispose);
+      debugPendingRetryEvery = const Duration(milliseconds: 20);
+      addTearDown(() => debugPendingRetryEvery = null);
+      debugStationLive = () => const StationLive('x.mp3', 0, <String>[]);
+      final VibeHubNotifier hub = await rechazada(c);
+      loadOk = true;
+      await hub.playStation('ochenteras', <String>['Pop']);
+      await hub.stationsSettled;
+      final int before = plays.length;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(plays.length, before);
+      expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
+    },
+  );
 }

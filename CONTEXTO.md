@@ -1339,3 +1339,13 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Plataformas: Android (logica del Hub).
   - Se conserva: livedj_provider sin tocar; sonido sin tocar.
   - Riesgo: bajo; solo el camino de rechazo.
+- 2026-12-09 Arreglo D (Radio, "la cola la repite cada vez que cambia y suena la misma", Gabriel pt686u 14:50): la estacion rechazada durante un cruce largo se reintenta sola.
+  - Evidencia: el trace de la laptop (`%TEMP%\gatomix_livedj_trace.txt`) solo llega al 09:26:43 (Ecuador): cruce Juan Gabriel -> Aire Soy 09:25:28, pausa 09:25:41, `ESTACION play momento` 09:25:43, reanuda 09:26:18, el cruce termina ~09:26:23 (unos 55 s); no hay corrida posterior ni telefono conectado, asi que lo de las 14:50 (telefono) no tiene trace. En disco no hay pistas repetidas (sin cruces played/cola en ninguna sesion).
+  - Causa: `livedj_provider.dart` `loadStation` espera como maximo 30 s a que acabe el cruce (`_whenNoCrossfade` :1150) y devuelve false; un cruce dura mas (55 s en el trace) y `currentTrackPath` cambia al EMPEZAR el cruce (:3976), asi que al acabar no hay evento de pista ni de play/pausa: el reintento del Cambio 3 (`714fbdd`) no disparaba y la estacion pedida se perdia; seguia sonando lo mismo. Antes del Cambio 2 ademas el Hub decia "N canciones" sin cambiar nada.
+  - Cambio: `lib/providers/vibe_hub_provider.dart`: `_schedulePendingRetry` (Timer cada `kPendingRetryEvery` = 4 s, hasta `kPendingRetryMax` = 45 veces, 3 min) mientras haya `_pendingStation`; se cancela si cambia el epoch (otra eleccion), si la musica se para o al reintentar con exito; `_liveNow` lee pista y si suena sin tocar el motor en pruebas. Costura `debugPendingRetryEvery`.
+  - Prueba: `radio_cambio_estacion_en_cruce_test.dart` +2 (rojo +1 -1 de 7; verde 7/7). Guardia nueva `radio_no_repite_test.dart` (4 pruebas de simulacion: escucha larga con relleno, ir y volver, reabrir la app, varios cambios sin avanzar; ya pasaban: la logica de planStation/refill/sesion NO repite).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde.
+  - No cubierto (Zero-Touch, solo reporte): el tope de 30 s de `_whenNoCrossfade` y Fiesta (`playSet`).
+  - Plataformas: Android (logica del Hub).
+  - Se conserva: livedj_provider sin tocar; sonido sin tocar.
+  - Riesgo: bajo; el Timer solo existe con una estacion pendiente.
