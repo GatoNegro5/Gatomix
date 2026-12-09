@@ -52,6 +52,11 @@ String? debugStationSessionsPath;
 Future<void> Function(StationPlan plan)? debugStationPlay;
 @visibleForTesting
 StationLive Function()? debugStationLive;
+
+/// 3.2.58 Solo pruebas: lo que devolveria `loadStation` de Live DJ tras
+/// [debugStationPlay] (false = rechazada por una mezcla en curso).
+@visibleForTesting
+bool Function(StationPlan plan)? debugStationLoadOk;
 @visibleForTesting
 Future<List<String>> Function(List<String> subGenres)? debugStationCollect;
 @visibleForTesting
@@ -173,6 +178,11 @@ Future<Map<String, Map<String, int>>> scanStationSplit(
 
 /// Estacion con menos pistas que esto: el curador busca temas nuevos.
 const int kStationShortTracks = 25;
+
+/// 3.2.58: Live DJ no cambia la cola a mitad de una mezcla (en pausa): la
+/// estacion pedida no entra y se avisa.
+const String kStationMixBusyMessage =
+    'Hay una mezcla en curso: la estación cambia al terminar';
 
 /// 3.1.72 Solo pruebas: pausa/reanuda falsa del boton Play de la estacion
 /// (sin decks reales).
@@ -1012,8 +1022,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         keyOf: stationKeyOf,
         dnaOf: harmonicDnaOf,
       );
-      await _startPlan(key, subGenres, plan);
+      final bool loaded = await _startPlan(key, subGenres, plan);
       await frozen;
+      if (!loaded) {
+        // 3.2.58: Live DJ rechazo la cola (mezcla en curso): nada cambia.
+        state = state.copyWith(message: kStationMixBusyMessage);
+        return 0;
+      }
       state = state.copyWith(
         activeStation: key,
         message: fallback ?? '${stationTitleOf(key)}: ${all.length} canciones',
@@ -1079,8 +1094,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         dnaOf: harmonicDnaOf,
       );
       _similarSeed = seedPath;
-      await _startPlan(kSimilarStationKey, const <String>[], plan);
+      final bool loaded = await _startPlan(
+        kSimilarStationKey,
+        const <String>[],
+        plan,
+      );
       await frozen;
+      if (!loaded) {
+        state = state.copyWith(message: kStationMixBusyMessage);
+        return kStationMixBusyMessage;
+      }
       final String name = seedPath
           .split(RegExp(r'[\\/]'))
           .last
@@ -1374,7 +1397,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       FiestaMarks.set(path, mark);
 
   /// Arma la sesion de [key] con [plan] y la hace sonar en Live DJ ya.
-  Future<void> _startPlan(
+  /// 3.2.58: devuelve false si Live DJ rechazo la cola (mezcla en curso en
+  /// pausa): la estacion activa, la lista persistente activa y la sesion
+  /// guardada de [key] vuelven a como estaban.
+  Future<bool> _startPlan(
     String key,
     List<String> subGenres,
     StationPlan plan,
@@ -1383,14 +1409,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final List<String> queue = List<String>.from(plan.queue);
     final String? current =
         plan.currentTrackPath ?? (queue.isEmpty ? null : queue.removeAt(0));
+    final String? prevActive = d.active;
+    final String? prevListKey = _lists.activeKey;
+    final GenreSession? prevSession = d.stations[key];
+    final String listKey = persistentGenreKey(key);
+    final PersistentList? prevList = _lists.get(listKey);
     if (d.active != key) {
       _stationTrace('ESTACION activa ${d.active ?? '-'} -> $key');
     }
     d.active = key;
-    _lists.activeKey = persistentGenreKey(key);
-    // 3.2.44: suena una estacion: la carpeta de Por carpetas queda guardada
-    // pero ya no es la que suena.
-    _leaveFolder();
+    _lists.activeKey = listKey;
     d.stations[key] = GenreSession(
       subGenresChecked: List<String>.from(subGenres),
       currentTrackPath: current,
@@ -1407,10 +1435,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       resumed: plan.resumed,
     );
     final Future<void> Function(StationPlan)? hook = debugStationPlay;
+    bool loaded = true;
     if (hook != null) {
       await hook(run);
+      loaded = debugStationLoadOk?.call(run) ?? true;
     } else {
-      await ref
+      loaded = await ref
           .read(liveDjProvider.notifier)
           .loadStation(
             currentPath: current,
@@ -1420,6 +1450,27 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _ensureTracker();
     }
     await saved;
+    if (!loaded) {
+      _stationTrace('ESTACION $key rechazada por Live DJ (mezcla en curso)');
+      d.active = prevActive;
+      _lists.activeKey = prevListKey;
+      if (prevList == null) {
+        _lists.reset(listKey);
+      } else {
+        _lists.store.put(_lists.space, listKey, prevList);
+      }
+      if (prevSession == null) {
+        d.stations.remove(key);
+      } else {
+        d.stations[key] = prevSession;
+      }
+      await _saveStations(key);
+      return false;
+    }
+    // 3.2.44: suena una estacion: la carpeta de Por carpetas queda guardada
+    // pero ya no es la que suena.
+    _leaveFolder();
+    return true;
   }
 
   /// 3.1.67: pistas de las carpetas de genero mas las clasificadas una a
@@ -1453,8 +1504,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       );
       if (first.isEmpty || epoch != _playEpoch) return;
       _loading = true;
+      bool loaded = false;
       try {
-        await _startPlan(
+        loaded = await _startPlan(
           key,
           subs,
           StationPlan(
@@ -1467,6 +1519,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         );
       } finally {
         _loading = false;
+      }
+      if (!loaded) {
+        state = state.copyWith(message: kStationMixBusyMessage);
+        return;
       }
       state = state.copyWith(
         activeStation: key,
@@ -1800,9 +1856,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       state = state.copyWith(busy: true, clearMessage: true);
       _loading = true;
       ++_playEpoch;
+      bool loaded = false;
       try {
         await _lists.store.load();
-        await _startPlan(
+        loaded = await _startPlan(
           key,
           subs,
           StationPlan(
@@ -1814,14 +1871,17 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           ),
         );
         state = state.copyWith(
-          activeStation: key,
-          listenTab: kListenTabGenres,
-          message: '${stationTitleOf(key)}: sigue donde quedó',
+          activeStation: loaded ? key : null,
+          listenTab: loaded ? kListenTabGenres : null,
+          message: loaded
+              ? '${stationTitleOf(key)}: sigue donde quedó'
+              : kStationMixBusyMessage,
         );
       } finally {
         _loading = false;
         state = state.copyWith(busy: false);
       }
+      if (!loaded) return 0;
       unawaited(refillStationIfLow().catchError((Object _) => 0));
       return 1 + queue.length;
     }

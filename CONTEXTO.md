@@ -1295,3 +1295,12 @@ Plataformas (Win | Mac | Android | iPhone): .
   Plataformas (Win | Mac | Android | iPhone): logica Dart en las 4; probado con tests en Win.
   Se conserva: `livedj_provider.dart`, `automix_provider.dart`, `vibe_hub_provider.dart`, toda la UI, el sonido de las mezclas, `test/freeze/`. Se mueve/compacta: nada. Se elimina: NADA.
   Riesgo: bajo (solo reclasifica subcarpetas cuyo nombre dice balada/romant).
+- 2026-12-09 Cambio 2 (Radio, estacion pedida durante una mezcla en pausa): el Hub respeta el rechazo de Live DJ.
+  - Causa: `loadStation` (livedj_provider, Zero-Touch) devuelve false en pausa a mitad de un cruce; `_startPlan` lo ignoraba y dejaba activa la estacion nueva, guardaba su sesion y `playStation` decia "N canciones" con la cola vieja sonando (trace 09:25:43, Momento contaminada con Ochenteras).
+  - Cambio: `lib/providers/vibe_hub_provider.dart` `_startPlan` ahora devuelve `Future<bool>`; si Live DJ rechaza, vuelve `d.active`, `_lists.activeKey`, la sesion y la lista persistente `genre:<estacion>` a como estaban y no sale de Por carpetas. `playStation`, `playSimilarStation`, `_autoStartFromCurator` y `resumeActive` muestran `kStationMixBusyMessage` ("Hay una mezcla en curso: la estación cambia al terminar") y no siguen. Costura de prueba `debugStationLoadOk`.
+  - Prueba: `test/features/dj/modes/radio/radio_cambio_estacion_en_cruce_test.dart` (2 pruebas; rojo +0 -2, verde +2).
+  - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (similar_station, 3172, phantom_3231, dependency_guard, 3198, 3161, 3164, 3257, 3248, 3246, 3245, 3228, baladas_en_80s, screen_host, up_next, 3044, 3244).
+  - No cubierto: reintento automatico al terminar la mezcla (Cambio 3).
+  - Plataformas: Android (logica del Hub, sin codigo de plataforma).
+  - Se conserva: livedj_provider sin tocar; sonido de la mezcla sin tocar.
+  - Riesgo: bajo; solo cambia el camino de rechazo.
