@@ -130,8 +130,10 @@ DanceInputs _in(
   double bass,
   double bright,
   double energy,
-  double bpm,
-) => DanceInputs(
+  double bpm, [
+  double? prob,
+]) => DanceInputs(
+  prob: prob,
   pulse: DancePulse(clarity: clarity, onsetRate: 3, tempo: bpm),
   beatDensity: density,
   rms: rms,
@@ -161,11 +163,12 @@ final Map<String, DanceInputs> kFiestaInputs = <String, DanceInputs>{
       0.37 + 0.02 * i,
       0.30 + 0.05 * i,
       90 + 3.0 * i,
+      i / 11,
     ),
-  fiestaPath('rock', 0): _in(0.95, 0.45, 0.71, 0.5, 0.55, 0.9, 128),
-  fiestaPath('rock', 1): _in(0.77, 0.30, 0.68, 0.4, 0.50, 0.7, 120),
-  fiestaPath('rock', 2): _in(0.40, 0.15, 0.63, 0.2, 0.40, 0.35, 84),
-  fiestaPath('rock', 3): _in(0.60, 0.25, 0.66, 0.3, 0.45, 0.6, 140),
+  fiestaPath('rock', 0): _in(0.95, 0.45, 0.71, 0.5, 0.55, 0.9, 128, 0.95),
+  fiestaPath('rock', 1): _in(0.77, 0.30, 0.68, 0.4, 0.50, 0.7, 120, 0.72),
+  fiestaPath('rock', 2): _in(0.40, 0.15, 0.63, 0.2, 0.40, 0.35, 84, 0.20),
+  fiestaPath('rock', 3): _in(0.60, 0.25, 0.66, 0.3, 0.45, 0.6, 140, 0.50),
   // rock 4 sin medir.
 };
 
@@ -217,13 +220,22 @@ Map<String, String> fiestaScores() {
   };
 }
 
-/// Constantes del filtro Fiesta aprobadas (v3.2.49).
-const Map<String, num> kFiestaConstants = <String, num>{
-  'kFiestaEnergyFloor': kFiestaEnergyFloor,
+/// Constantes del filtro Fiesta aprobadas. DIF-80: Gabriel reemplazo la
+/// regla el 2026-12-09 (pt699u): Auto = probabilidad bailable >= 0.70.
+final Map<String, num> kFiestaConstants = <String, num>{
+  'kFiestaDanceProbMin': kFiestaDanceProbMin,
   'kDancePulseContrast': kDancePulseContrast,
-  'kFiestaScoreFloor': kFiestaScoreFloor,
-  'kFiestaKeepShare': kFiestaKeepShare,
-  'kFiestaMinPerSub': kFiestaMinPerSub,
+  'kFiestaFeatureWindows': kFiestaFeatureStarts.length,
+};
+
+/// Rasgos fijos de una pista para congelar el modelo bailable.
+const Map<String, double> kFiestaModelProbe = <String, double>{
+  'flux': 0.5,
+  'lowFlux': 0.45,
+  'onsetRate': 3.0,
+  'clarity': 0.8,
+  'percShare': 0.05,
+  'dynDb': 9.0,
 };
 
 /// Constantes de la cola de Radio aprobadas (v3.2.49).

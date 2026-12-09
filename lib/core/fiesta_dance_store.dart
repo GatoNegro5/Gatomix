@@ -14,20 +14,26 @@ import 'fiesta_dance.dart';
 import 'gatomix_store.dart';
 import 'library_guard.dart';
 import 'queue_bpm.dart' show memoryBpm;
-import 'track_energy.dart' show fillTrackEnergyIfStale;
 
 const String kFiestaMarksName = 'fiesta_dance_marks.json';
 const String kFiestaPulseName = 'fiesta_dance_pulse.json';
 
+/// DIF-80: rasgos y probabilidad bailable por pista (espejo).
+const String kFiestaFeatsName = 'fiesta_dance_feats.json';
+
 /// Solo pruebas: decodificador falso (sin Rust).
 Future<Uint8List> Function(String path, int startSecs, int lengthSecs)?
 debugFiestaDanceDecode;
+
+/// Solo pruebas: analisis bailable falso (probabilidad por ruta, sin audio).
+Future<double?> Function(String path)? debugFiestaAnalyze;
 
 String _cacheFile(String name) =>
     '${libraryCacheRoot()}${Platform.pathSeparator}$name';
 
 String fiestaMarksPath() => _cacheFile(kFiestaMarksName);
 String fiestaPulsePath() => _cacheFile(kFiestaPulseName);
+String fiestaFeatsPath() => _cacheFile(kFiestaFeatsName);
 
 int _mtimeOf(String path) {
   try {
@@ -183,6 +189,118 @@ class FiestaPulseCache {
   }
 }
 
+/// DIF-80: rasgos del audio y probabilidad bailable por pista (cache por
+/// mtime y version del modelo en el espejo).
+class FiestaFeatureCache {
+  FiestaFeatureCache._();
+
+  static Map<String, Map<String, Object?>>? _mem;
+  static String? _memFile;
+  static Timer? _saveTimer;
+
+  static Map<String, Map<String, Object?>> _load() {
+    final String file = fiestaFeatsPath();
+    if (_mem != null && _memFile == file) return _mem!;
+    final Map<String, Map<String, Object?>> out =
+        <String, Map<String, Object?>>{};
+    final Object? m = _readJson(file)['tracks'];
+    if (m is Map) {
+      for (final MapEntry<dynamic, dynamic> e in m.entries) {
+        if (e.key is String && e.value is Map) {
+          out[e.key as String] = Map<String, Object?>.from(e.value as Map);
+        }
+      }
+    }
+    _mem = out;
+    _memFile = file;
+    return out;
+  }
+
+  /// Probabilidad bailable guardada de [path] (null = sin analizar con
+  /// este modelo o el archivo cambio; [mtimeMs] 0 = no comparar).
+  static double? peekProb(String path, {int mtimeMs = 0}) {
+    final Map<String, Object?>? e = _load()[audioPathKey(path)];
+    if (e == null) return null;
+    final Object? m = e['mtimeMs'];
+    if (mtimeMs > 0 && m is num && m.toInt() != mtimeMs) return null;
+    final Object? v = e['model'];
+    if (v is! num || v.toInt() != kFiestaModelVersion) return null;
+    final Object? p = e['prob'];
+    return p is num ? p.toDouble() : null;
+  }
+
+  static void put(
+    String path,
+    Map<String, double> feats,
+    double prob,
+    int mtimeMs,
+  ) {
+    _load()[audioPathKey(path)] = <String, Object?>{
+      ...feats,
+      'prob': prob,
+      'model': kFiestaModelVersion,
+      'mtimeMs': mtimeMs,
+    };
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(seconds: 2), () => unawaited(flush()));
+  }
+
+  static Future<void> flush() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    final Map<String, Map<String, Object?>>? m = _mem;
+    if (m == null) return;
+    try {
+      await _writeJson(fiestaFeatsPath(), <String, dynamic>{
+        'schema': 1,
+        'tracks': m,
+      });
+    } catch (_) {}
+  }
+
+  /// Solo pruebas.
+  static void debugReset() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    _mem = null;
+    _memFile = null;
+  }
+}
+
+/// DIF-80: analiza [path] con el modelo bailable (ventanas
+/// [kFiestaFeatureStarts], una sola pasada; cacheado por mtime). Devuelve
+/// la probabilidad o null si no se pudo decodificar.
+Future<double?> analyzeFiestaFeatures(String path) async {
+  final int mt = _mtimeOf(path);
+  final double? cached = FiestaFeatureCache.peekProb(path, mtimeMs: mt);
+  if (cached != null) return cached;
+  final Future<double?> Function(String)? fake = debugFiestaAnalyze;
+  if (fake != null) {
+    final double? p = await fake(path);
+    if (p != null) FiestaFeatureCache.put(path, const <String, double>{}, p, mt);
+    return p;
+  }
+  final List<Uint8List> wins = <Uint8List>[];
+  for (final int start in kFiestaFeatureStarts) {
+    try {
+      final Uint8List pcm =
+          await (debugFiestaDanceDecode?.call(path, start, kDanceWindowSecs) ??
+              decodeMonoPcm(
+                inputPath: path,
+                startSecs: start,
+                lengthSecs: kDanceWindowSecs,
+                targetRate: kDancePcmRate,
+              ));
+      if (pcm.isNotEmpty) wins.add(pcm);
+    } catch (_) {}
+  }
+  final Map<String, double>? f = fiestaFeaturesFromPcm(wins, kDancePcmRate);
+  if (f == null) return null;
+  final double p = fiestaDanceProb(f);
+  FiestaFeatureCache.put(path, f, p, mt);
+  return p;
+}
+
 /// 3.2.47: reutiliza el PCM ya decodificado para Camelot ([pcm] s16le mono
 /// a [rate]) y guarda el pulso de esa ventana si no habia uno fresco.
 void noteDancePcm(String path, Uint8List pcm, int rate) {
@@ -226,8 +344,10 @@ Future<DancePulse?> analyzeDancePulse(String path) async {
 DanceInputs? fiestaDanceInputsOf(String path) {
   final TrackDnaEntry? d = peekTrackDna(path);
   final DancePulse? p = FiestaPulseCache.peek(path);
-  if (d == null && p == null) return null;
+  final double? prob = FiestaFeatureCache.peekProb(path);
+  if (d == null && p == null && prob == null) return null;
   return DanceInputs(
+    prob: prob,
     pulse: p,
     beatDensity: d?.beatDensity,
     rms: d?.energy,
@@ -243,22 +363,28 @@ Future<void> warmFiestaDance(Iterable<String> paths) async {
   await warmTrackDnaFor(paths);
 }
 
-/// En segundo plano: mide hasta [cap] pistas de [paths] sin ADN o sin
-/// pulso (escribe solo en el espejo). Devuelve cuantas midio.
-Future<int> measureFiestaDance(List<String> paths, {int cap = 48}) async {
+/// En segundo plano: analiza con el modelo bailable TODAS las pistas de
+/// [paths] que aun no lo tienen (DIF-80: sin tope de 48; [cap] solo para
+/// pruebas). Escribe solo en el espejo. [onProgress] recibe hechas/total.
+/// Devuelve cuantas analizo.
+Future<int> measureFiestaDance(
+  List<String> paths, {
+  int? cap,
+  void Function(int done, int total)? onProgress,
+}) async {
+  final List<String> todo = <String>[
+    for (final String p in paths)
+      if (!isKaraokeAudioPath(p) && FiestaFeatureCache.peekProb(p) == null) p,
+  ];
   int n = 0;
-  for (final String p in paths) {
-    if (n >= cap) break;
-    if (isKaraokeAudioPath(p)) continue;
-    final bool noDna = peekTrackDna(p)?.energyRaw == null;
-    final bool noPulse = FiestaPulseCache.peek(p) == null;
-    if (!noDna && !noPulse) continue;
+  for (final String p in todo) {
+    if (cap != null && n >= cap) break;
     try {
-      if (noDna) await fillTrackEnergyIfStale(p);
-      if (noPulse) await analyzeDancePulse(p);
-      n++;
+      if (await analyzeFiestaFeatures(p) != null) n++;
     } catch (_) {}
+    onProgress?.call(n, todo.length);
+    if (n % 20 == 0) await FiestaFeatureCache.flush();
   }
-  await FiestaPulseCache.flush();
+  await FiestaFeatureCache.flush();
   return n;
 }

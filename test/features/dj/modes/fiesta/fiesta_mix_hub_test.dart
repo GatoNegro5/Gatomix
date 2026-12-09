@@ -88,6 +88,7 @@ void main() {
         rms: 0.7,
         energyRaw: p.contains('Mix') || p.contains('Punk 0') ? 0.30 : 0.50,
         bpm: 160,
+        prob: p.contains('Mix') || p.contains('Punk 0') ? 0.30 : 0.90,
       );
       final Map<String, FiestaMark> marks = <String, FiestaMark>{};
       debugFiestaMarks = (String p) {

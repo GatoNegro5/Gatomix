@@ -6,6 +6,10 @@
 // aprobadas (piso de energia 0.39, contraste del pulso 3 que saco a White
 // Wedding, piso de puntaje 35, 65 % por sub-genero, minimo 8).
 // Capturado el 2026-11-30 sobre v3029 (3ad9a20).
+// DIF-80: Gabriel reemplazo la regla el 2026-12-09 (pt699u, "excluir para
+// Fiesta solo lo que se baile chevere"): Auto = marcas mandan, sin analizar
+// NO entra, entra solo con probabilidad bailable >= 0.70 (modelo de 6
+// rasgos del audio, validado en un grupo aparte). Sin relleno a 8 ni 65 %.
 //
 // Si falla: cambio que canciones entran a Fiesta. No se actualiza sin
 // pedido explicito de Gabriel que nombre el filtro Fiesta; si no, revertir.
@@ -24,10 +28,6 @@ const Map<String, Map<String, List<String>>> kFiestaGroupsGolden =
   'fiesta_auto': <String, List<String>>{
     'salsa': <String>[
       'salsa/T0 - Tema 0',
-      'salsa/T4 - Tema 4',
-      'salsa/T5 - Tema 5',
-      'salsa/T6 - Tema 6',
-      'salsa/T7 - Tema 7',
       'salsa/T8 - Tema 8',
       'salsa/T9 - Tema 9',
       'salsa/T10 - Tema 10',
@@ -35,13 +35,6 @@ const Map<String, Map<String, List<String>>> kFiestaGroupsGolden =
     'rock': <String>[
       'rock/T0 - Tema 0',
       'rock/T1 - Tema 1',
-      'rock/T3 - Tema 3',
-      'rock/T4 - Tema 4',
-    ],
-    'baladas': <String>[
-      'baladas/T0 - Tema 0',
-      'baladas/T1 - Tema 1',
-      'baladas/T2 - Tema 2',
     ],
   },
   'fiesta_manual': <String, List<String>>{
@@ -77,57 +70,30 @@ const Map<String, Map<String, List<String>>> kFiestaGroupsGolden =
       'baladas/T2 - Tema 2',
     ],
   },
-  'fiesta_auto_sin_medir': <String, List<String>>{
-    'salsa': <String>[
-      'salsa/T0 - Tema 0',
-      'salsa/T1 - Tema 1',
-      'salsa/T2 - Tema 2',
-      'salsa/T3 - Tema 3',
-      'salsa/T4 - Tema 4',
-      'salsa/T5 - Tema 5',
-      'salsa/T6 - Tema 6',
-      'salsa/T7 - Tema 7',
-      'salsa/T8 - Tema 8',
-      'salsa/T9 - Tema 9',
-      'salsa/T10 - Tema 10',
-      'salsa/T11 - Tema 11',
-    ],
-    'rock': <String>[
-      'rock/T0 - Tema 0',
-      'rock/T1 - Tema 1',
-      'rock/T2 - Tema 2',
-      'rock/T3 - Tema 3',
-      'rock/T4 - Tema 4',
-    ],
-    'baladas': <String>[
-      'baladas/T0 - Tema 0',
-      'baladas/T1 - Tema 1',
-      'baladas/T2 - Tema 2',
-    ],
-  },
+  'fiesta_auto_sin_medir': <String, List<String>>{},
 };
 
 const Map<String, Map<String, String>> kFiestaWhyGolden =
     <String, Map<String, String>>{
   'fiesta_auto': <String, String>{
-    'baladas/T0 - Tema 0': 'filled',
-    'baladas/T1 - Tema 1': 'filled',
-    'baladas/T2 - Tema 2': 'filled',
+    'baladas/T0 - Tema 0': 'unmeasured',
+    'baladas/T1 - Tema 1': 'unmeasured',
+    'baladas/T2 - Tema 2': 'unmeasured',
     'rock/T0 - Tema 0': 'top',
     'rock/T1 - Tema 1': 'top',
-    'rock/T2 - Tema 2': 'floor',
-    'rock/T3 - Tema 3': 'top',
-    'rock/T4 - Tema 4': 'filled',
+    'rock/T2 - Tema 2': 'low',
+    'rock/T3 - Tema 3': 'low',
+    'rock/T4 - Tema 4': 'unmeasured',
     'salsa/T0 - Tema 0': 'marked',
-    'salsa/T1 - Tema 1': 'floor',
+    'salsa/T1 - Tema 1': 'low',
     'salsa/T10 - Tema 10': 'top',
     'salsa/T11 - Tema 11': 'banned',
-    'salsa/T2 - Tema 2': 'floor',
+    'salsa/T2 - Tema 2': 'low',
     'salsa/T3 - Tema 3': 'low',
-    'salsa/T4 - Tema 4': 'filled',
-    'salsa/T5 - Tema 5': 'top',
-    'salsa/T6 - Tema 6': 'top',
-    'salsa/T7 - Tema 7': 'top',
+    'salsa/T4 - Tema 4': 'low',
+    'salsa/T5 - Tema 5': 'low',
+    'salsa/T6 - Tema 6': 'low',
+    'salsa/T7 - Tema 7': 'low',
     'salsa/T8 - Tema 8': 'top',
     'salsa/T9 - Tema 9': 'top',
   },
@@ -157,7 +123,26 @@ const Map<String, Map<String, String>> kFiestaWhyGolden =
 
   },
   'fiesta_auto_sin_medir': <String, String>{
-
+    'baladas/T0 - Tema 0': 'unmeasured',
+    'baladas/T1 - Tema 1': 'unmeasured',
+    'baladas/T2 - Tema 2': 'unmeasured',
+    'rock/T0 - Tema 0': 'unmeasured',
+    'rock/T1 - Tema 1': 'unmeasured',
+    'rock/T2 - Tema 2': 'unmeasured',
+    'rock/T3 - Tema 3': 'unmeasured',
+    'rock/T4 - Tema 4': 'unmeasured',
+    'salsa/T0 - Tema 0': 'unmeasured',
+    'salsa/T1 - Tema 1': 'unmeasured',
+    'salsa/T10 - Tema 10': 'unmeasured',
+    'salsa/T11 - Tema 11': 'unmeasured',
+    'salsa/T2 - Tema 2': 'unmeasured',
+    'salsa/T3 - Tema 3': 'unmeasured',
+    'salsa/T4 - Tema 4': 'unmeasured',
+    'salsa/T5 - Tema 5': 'unmeasured',
+    'salsa/T6 - Tema 6': 'unmeasured',
+    'salsa/T7 - Tema 7': 'unmeasured',
+    'salsa/T8 - Tema 8': 'unmeasured',
+    'salsa/T9 - Tema 9': 'unmeasured',
   },
 };
 
@@ -183,14 +168,24 @@ const Map<String, String> kFiestaScoreGolden = <String, String>{
 void main() {
   test('constantes del filtro Fiesta sin cambios', () {
     expect(kFiestaConstants, <String, num>{
-      'kFiestaEnergyFloor': 0.39,
+      'kFiestaDanceProbMin': 0.70,
       'kDancePulseContrast': 3,
-      'kFiestaScoreFloor': 35,
-      'kFiestaKeepShare': 0.65,
-      'kFiestaMinPerSub': 8,
+      'kFiestaFeatureWindows': 3,
     });
     expect(FiestaDanceMode.values.map((FiestaDanceMode m) => m.name).toList(),
         <String>['auto', 'manual', 'todas']);
+  });
+
+  test('DIF-80 modelo bailable congelado (rasgos y probabilidad)', () {
+    expect(kFiestaModelFeatures, <String>[
+      'flux',
+      'lowFlux',
+      'onsetRate',
+      'clarity',
+      'percShare',
+      'dynDb',
+    ]);
+    expect(fiestaDanceProb(kFiestaModelProbe).toStringAsFixed(4), '0.9890');
   });
 
   test('puntaje bailable congelado (4 decimales)', () {

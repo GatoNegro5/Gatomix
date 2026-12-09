@@ -477,6 +477,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       if (v is Map && v['fiesta'] == true) fiesta = true;
       if (v is Map && v['internet'] == false) internet = false;
       if (v is Map) dance = fiestaDanceModeFrom(v['fiestaDance']);
+      final Object? ft = v is Map ? v['fiestaTheme'] : null;
+      if (ft is Map && ft['key'] is String && ft['subs'] is List) {
+        _fiestaTheme = (
+          key: ft['key'] as String,
+          subs: List<String>.unmodifiable(<String>[
+            for (final Object? x in ft['subs'] as List)
+              if (x is String) x,
+          ]),
+        );
+      }
       if (v is Map) tab = listenTabOf(v['tab']);
       if (v is Map && v['checked'] is List) {
         for (final Object? g in v['checked'] as List) {
@@ -792,6 +802,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           'tab': state.listenTab,
           'internet': state.radioInternet,
           'fiestaDance': state.fiestaDance.name,
+          if (_fiestaTheme != null)
+            'fiestaTheme': <String, dynamic>{
+              'key': _fiestaTheme!.key,
+              'subs': _fiestaTheme!.subs,
+            },
         },
       });
     } catch (_) {}
@@ -1127,12 +1142,23 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         final String how = kFiestaDanceLabels[state.fiestaDance]!;
         if (dance == 0) {
           await frozen;
+          if (_fiestaPending > 0) {
+            // DIF-80: nada analizado aun; arranca solo al terminar.
+            _fiestaWaiting = true;
+            _fiestaTheme = (
+              key: key,
+              subs: List<String>.unmodifiable(subGenres),
+            );
+          }
           state = state.copyWith(
             activeStation: key,
-            message:
-                'Modo Fiesta ($how): ninguna canción de '
-                '${stationTitleOf(key)} pasa el piso de energía. Márcalas '
-                'con el visto en Revisar Fiesta o elige Todas.',
+            message: _fiestaPending > 0
+                ? 'Modo Fiesta: analizando $_fiestaPending canciones de '
+                      '${stationTitleOf(key)} para saber cuáles se bailan; '
+                      'arranca sola apenas estén.'
+                : 'Modo Fiesta ($how): ninguna canción de '
+                      '${stationTitleOf(key)} se baila. Márcalas con '
+                      'Bailable en Revisar Fiesta o elige Todas.',
           );
           return 0;
         }
@@ -1150,20 +1176,32 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           );
           return dance;
         }
-        if (groups.length >= 2 && await _playFiesta(key, groups)) {
-          await frozen;
-          state = state.copyWith(
-            activeStation: key,
-            message:
-                'Modo Fiesta: ${stationTitleOf(key)}, cola completa con '
-                'sus géneros intercalados$note',
+        // DIF-80 (Gabriel pt699u/t700u): TODO tema de Fiesta (tambien de un
+        // solo genero) suena con SU cola propia; nunca con la sesion de la
+        // Radio ni la lista de Automix.
+        final bool ok = await _playFiesta(key, subGenres, groups);
+        await frozen;
+        if (!ok) {
+          _pendingStation = (
+            key: key,
+            subs: List<String>.unmodifiable(subGenres),
+            epoch: epoch,
           );
-          return all.length;
+          _pendingTries = _pendingRetrying ? _pendingTries + 1 : 0;
+          _ensurePendingWatch();
+          _schedulePendingRetry();
+          state = state.copyWith(message: kStationMixBusyMessage);
+          return 0;
         }
-        // Un solo genero bailable: la estacion suena solo con esas.
-        if (state.fiestaDance != FiestaDanceMode.todas) {
-          all = <String>[for (final List<String> g in groups.values) ...g];
-        }
+        _fiestaTheme = (key: key, subs: List<String>.unmodifiable(subGenres));
+        state = state.copyWith(
+          activeStation: key,
+          message:
+              'Modo Fiesta: ${stationTitleOf(key)}, cola propia del '
+              'tema$note',
+        );
+        await _save();
+        return dance;
       }
       final GenreSessionDoc d = _stationsDoc;
       // 3.2.28: BPM y ADN de una ventana de la estacion antes del orden,
@@ -1222,7 +1260,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       state = state.copyWith(busy: false);
       final ({String key, List<String> subs})? tap = _queuedTap;
       _queuedTap = null;
-      if (tap != null && tap.key != key) {
+      if (tap != null &&
+          (tap.key != key ||
+              fiestaThemeSub(tap.subs) != fiestaThemeSub(subGenres))) {
         scheduleMicrotask(() {
           unawaited(playStation(tap.key, tap.subs).catchError((Object _) => 0));
         });
@@ -1407,28 +1447,188 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// es la cola COMPLETA con los generos intercalados ([fiestaQueueFor]) en
   /// la lista persistente `fiesta:<estacion>/todos`: retoma donde quedo y
   /// solo al acabarse entera se baraja de nuevo.
-  Future<bool> _playFiesta(String key, Map<String, List<String>> groups) async {
+  /// DIF-80 (Gabriel pt699u/t700u): cada tema ([subs]) tiene SU lista
+  /// `fiesta:<estacion>/<tema>`: al dejarlo guarda pista y orden, la que
+  /// sigue sonando queda como sonada en el y al volver sigue exacto donde
+  /// quedo (tambien tras reiniciar). La lista activa ya no es la de la
+  /// Radio (`genre:`), asi Fiesta no toca la sesion de la Radio.
+  Future<bool> _playFiesta(
+    String key,
+    List<String> subs,
+    Map<String, List<String>> groups,
+  ) async {
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
     final PersistentLists lists = dj.setLists;
     await lists.store.load();
+    final String theme = fiestaThemeSub(subs);
+    final String listKey = fiestaListKey(key, theme);
     Future<TrackSet> next(List<String> exclude) async {
       final TrackSet s = fiestaQueueFor(
         lists,
         key,
         groups,
         exclude: exclude,
+        sub: theme,
       );
       lists.saveSoon();
       return s;
     }
 
     final LiveDjState live = ref.read(liveDjProvider);
-    final TrackSet first = await next(<String>[
-      if (live.isPlaying && live.currentTrackPath != null)
-        live.currentTrackPath!,
-    ]);
+    final String? playing = live.isPlaying ? live.currentTrackPath : null;
+    final String? prevKey = lists.activeKey;
+    if (prevKey != null && prevKey.startsWith('fiesta:') && prevKey != listKey) {
+      lists.noteState(
+        prevKey,
+        current: live.currentTrackPath,
+        positionMs: live.position.inMilliseconds,
+        upcoming: <String>[for (final File f in live.queue) f.path],
+      );
+      if (playing != null) lists.markPlayed(prevKey, playing);
+    }
+    final TrackSet first = await next(<String>[?playing]);
     if (first.isEmpty) return false;
-    return dj.playSet(first, next: next, activeKey: persistentGenreKey(key));
+    int pos = 0;
+    if (playing == null) {
+      final PersistentList? saved = lists.get(listKey);
+      final String? sc = saved?.currentPath;
+      if (sc != null &&
+          persistentPathKey(sc) == persistentPathKey(first.paths.first)) {
+        pos = saved!.positionMs;
+      }
+    }
+    final bool ok = await dj.playSet(
+      first,
+      next: next,
+      activeKey: listKey,
+      positionMs: pos,
+    );
+    if (ok) {
+      lists.saveSoon();
+      _ensureFiestaTracker();
+    }
+    return ok;
+  }
+
+  /// DIF-80: canciones del ultimo tema aun sin analizar (no entran todavia).
+  int _fiestaPending = 0;
+  bool _fiestaMeasuring = false;
+  final Set<String> _fiestaTodo = <String>{};
+
+  /// DIF-80: el tema no sono porque nada estaba analizado; al terminar el
+  /// analisis arranca solo.
+  bool _fiestaWaiting = false;
+
+  /// DIF-80: analiza en segundo plano todo [todo] y, al terminar, vuelve a
+  /// armar el tema de Fiesta activo con lo ya analizado.
+  Future<void> _measureFiesta(List<String> todo) async {
+    _fiestaTodo.addAll(todo);
+    if (_fiestaMeasuring) return;
+    _fiestaMeasuring = true;
+    int done = 0;
+    try {
+      while (_fiestaTodo.isNotEmpty) {
+        final List<String> batch = _fiestaTodo.toList();
+        _fiestaTodo.clear();
+        done += await measureFiestaDance(batch);
+      }
+    } catch (_) {
+    } finally {
+      _fiestaMeasuring = false;
+    }
+    if (done == 0 || !state.fiestaMode) return;
+    final String? st = state.activeStation;
+    if (st == null) return;
+    final List<String> subs = stationSubsChecked(st);
+    if (subs.isEmpty) return;
+    final bool start = _fiestaWaiting;
+    _fiestaWaiting = false;
+    if (start || ref.read(liveDjProvider).isPlaying) {
+      state = state.copyWith(
+        message: 'Fiesta: $done canciones analizadas; ya entran las bailables',
+      );
+      unawaited(playStation(st, subs).catchError((Object _) => 0));
+    }
+  }
+
+  /// DIF-80: tema de Fiesta que suena (estacion y generos); se guarda.
+  ({String key, List<String> subs})? _fiestaTheme;
+
+  bool _fiestaTracking = false;
+  int _fiestaSaveMs = -1;
+
+  /// DIF-80: la lista del tema de Fiesta activo sigue lo que suena (pista,
+  /// segundo, la anterior como sonada y el orden de la cola). Publico para
+  /// las pruebas.
+  void noteFiestaPlayback({
+    required String? current,
+    required int positionMs,
+    required List<String> queue,
+    bool force = false,
+  }) {
+    final PersistentLists lists = ref.read(liveDjProvider.notifier).setLists;
+    final String? key = lists.activeKey;
+    if (current == null ||
+        key == null ||
+        !key.startsWith('fiesta:') ||
+        !lists.store.isLoaded) {
+      return;
+    }
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (!force &&
+        _fiestaSaveMs >= 0 &&
+        now - _fiestaSaveMs < kStationSaveEverySec * 1000) {
+      return;
+    }
+    _fiestaSaveMs = now;
+    if (lists.noteState(
+      key,
+      current: current,
+      positionMs: positionMs,
+      upcoming: queue,
+    )) {
+      lists.saveSoon();
+    }
+  }
+
+  void _ensureFiestaTracker() {
+    if (_fiestaTracking) return;
+    _fiestaTracking = true;
+    void check({required bool force}) {
+      final LiveDjState s = ref.read(liveDjProvider);
+      noteFiestaPlayback(
+        current: s.currentTrackPath,
+        positionMs: s.position.inMilliseconds,
+        queue: <String>[for (final File f in s.queue) f.path],
+        force: force,
+      );
+    }
+
+    ref.listen<String?>(
+      liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+      (String? a, String? b) => check(force: true),
+    );
+    ref.listen<bool>(
+      liveDjProvider.select((LiveDjState s) => s.isPlaying),
+      (bool? a, bool b) => check(force: true),
+    );
+    ref.listen<int>(
+      liveDjProvider.select((LiveDjState s) => s.position.inSeconds),
+      (int? a, int b) => check(force: false),
+    );
+  }
+
+  /// DIF-80: "Reiniciar lista" en Fiesta: borra solo la cola del tema que
+  /// suena y lo vuelve a sonar entero con un orden nuevo.
+  Future<bool> restartFiestaList() async {
+    final ({String key, List<String> subs})? t = _fiestaTheme;
+    final PersistentLists lists = ref.read(liveDjProvider.notifier).setLists;
+    await lists.store.load();
+    final String? key = lists.activeKey;
+    if (t == null || key == null || !key.startsWith('fiesta:')) return false;
+    lists.reset(key);
+    await lists.flush();
+    return await playStation(t.key, t.subs) > 0;
   }
 
   /// 3.2.29: enciende o apaga el Modo Fiesta (se guarda). Con una estacion
@@ -1455,11 +1655,20 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   Future<void> banFromFiesta(String path) =>
       setFiestaMark(path, FiestaMark.never);
 
+  /// DIF-80 boton Bailable: [path] SIEMPRE entra a Fiesta (marca siempre;
+  /// lo contrario de Lenta).
+  Future<void> forceIntoFiesta(String path) =>
+      setFiestaMark(path, FiestaMark.always);
+
   /// DIF-79: sub-generos marcados de la estacion [key] (vacio si no hay
   /// sesion). Solo lectura; lo usan los temas de Fiesta del telefono.
-  List<String> stationSubsChecked(String key) => List<String>.unmodifiable(
-    _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[],
-  );
+  List<String> stationSubsChecked(String key) {
+    final ({String key, List<String> subs})? t = _fiestaTheme;
+    if (state.fiestaMode && t != null && t.key == key) return t.subs;
+    return List<String>.unmodifiable(
+      _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[],
+    );
+  }
 
   Future<void> toggleFiestaMode() => setFiestaMode(!state.fiestaMode);
 
@@ -1489,8 +1698,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   void _replayFiesta() {
     final String? st = state.activeStation;
     if (!state.fiestaMode || st == null || debugStationPlay != null) return;
-    final List<String> subs =
-        _stationsDoc.stations[st]?.subGenresChecked ?? const <String>[];
+    final List<String> subs = stationSubsChecked(st);
     if (subs.isEmpty || !ref.read(liveDjProvider).isPlaying) return;
     unawaited(playStation(st, subs).catchError((Object _) => 0));
   }
@@ -1519,18 +1727,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       inputsOf: fake ?? fiestaDanceInputsOf,
       markOf: markOf,
     );
+    // DIF-80: lo aun no analizado no entra; se analiza TODO en segundo plano
+    // y al terminar el tema se vuelve a armar (sin cortar la que suena).
+    _fiestaPending = 0;
     if (fake == null && debugStationPlay == null) {
       final List<String> todo = <String>[
         for (final String p in paths)
           if (sel.why[p] == FiestaWhy.unmeasured) p,
-        for (final String p in paths)
-          if (sel.why[p] != FiestaWhy.unmeasured &&
-              FiestaPulseCache.peek(p) == null)
-            p,
       ];
-      if (todo.isNotEmpty) {
-        unawaited(measureFiestaDance(todo).catchError((Object _) => 0));
-      }
+      _fiestaPending = todo.length;
+      if (todo.isNotEmpty) unawaited(_measureFiesta(todo));
     }
     // DIF-79 (pt696u): en Auto la MIX del tema siempre cuenta como bailable
     // (salvo marca nunca / Lenta); Manual y Todas no cambian.
@@ -1545,8 +1751,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   Future<List<FiestaReviewRow>> fiestaReview() async {
     final String? key = state.activeStation;
     if (key == null) return const <FiestaReviewRow>[];
-    List<String> subs =
-        _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[];
+    List<String> subs = stationSubsChecked(key);
     if (subs.isEmpty) subs = stationAllSubs(key);
     final List<String> all = await _stationPool(key, subs);
     final Map<String, List<String>> groups = fiestaGroups(all);
@@ -1578,6 +1783,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
             plays: todas || plays.contains(p),
             score: () {
               final DanceInputs? i = inputsOf(p);
+              // DIF-80: el puntaje que decide es la probabilidad bailable.
+              if (i?.prob != null) return 100 * i!.prob!;
               return i == null ? null : danceScore(i, sub: e.key);
             }(),
             why: sel.why[p],

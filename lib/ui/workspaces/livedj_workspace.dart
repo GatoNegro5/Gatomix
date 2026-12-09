@@ -1571,9 +1571,7 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                           .activePersistentListKey !=
                       null)
                     PersistentListResetButton(
-                      onRestart: () => ref
-                          .read(liveDjProvider.notifier)
-                          .restartActivePersistentList(),
+                      onRestart: () => liveDjRestartList(ref),
                     ),
                   IconButton(
                     icon: const Icon(
@@ -1908,7 +1906,20 @@ FiestaThemePorts liveDjFiestaThemePorts(WidgetRef ref) {
       n.playStation(key, subs).catchError((Object _) => 0);
     },
     onBanSlow: hub.fiestaBansApply ? n.banFromFiesta : null,
+    onMarkDance: hub.fiestaBansApply ? n.forceIntoFiesta : null,
+    onRestartList: () => liveDjRestartList(ref),
   );
+}
+
+/// DIF-80: "Reiniciar lista": con un tema de Fiesta activo reinicia solo su
+/// cola (Hub); si no, la lista activa de Live DJ como siempre.
+Future<bool> liveDjRestartList(WidgetRef ref) {
+  final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
+  final String? k = dj.activePersistentListKey;
+  if (k != null && k.startsWith('fiesta:')) {
+    return ref.read(vibeHubProvider.notifier).restartFiestaList();
+  }
+  return dj.restartActivePersistentList();
 }
 
 /// DIF-52: pantalla de Fiesta en el telefono (lib/features/dj/modes/fiesta).

@@ -12,8 +12,8 @@ const Map<FiestaWhy, String> kFiestaWhyLabels = <FiestaWhy, String>{
   FiestaWhy.marked: 'Marcada ✓ (siempre entra)',
   FiestaWhy.top: 'Bailable',
   FiestaWhy.filled: 'Completa el género',
-  FiestaWhy.unmeasured: 'Sin medir todavía',
-  FiestaWhy.low: 'Bajo el corte de su género',
+  FiestaWhy.unmeasured: 'Sin analizar todavía (aún no entra)',
+  FiestaWhy.low: 'No se baila (bajo 70 %)',
   FiestaWhy.floor: 'Floja de energía',
   FiestaWhy.banned: 'Marcada ✗ (nunca entra)',
 };

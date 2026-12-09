@@ -25,6 +25,7 @@ class FiestaThemePicker extends StatelessWidget {
     required this.playing,
     required this.onPlay,
     this.onSlow,
+    this.onDance,
   });
 
   final List<FiestaTheme> themes;
@@ -37,6 +38,10 @@ class FiestaThemePicker extends StatelessWidget {
 
   /// Boton Lenta (null = no se muestra).
   final VoidCallback? onSlow;
+
+  /// DIF-80 boton Bailable: la que suena SIEMPRE entra a Fiesta (lo
+  /// contrario de Lenta). null = no se muestra.
+  final VoidCallback? onDance;
 
   void _tap(FiestaTheme t) {
     final List<String>? subs = fiestaTapSubs(
@@ -220,6 +225,45 @@ class FiestaThemePicker extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ],
+          if (onDance != null) ...<Widget>[
+            Tooltip(
+              message: 'Bailable: siempre entra a Fiesta',
+              child: Material(
+                color: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: Colors.greenAccent, width: 2),
+                ),
+                child: InkWell(
+                  key: const Key('fiesta-dance'),
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: onDance,
+                  child: const SizedBox(
+                    height: kFiestaTapMin,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(Icons.celebration, color: Colors.greenAccent),
+                          SizedBox(width: 6),
+                          Text(
+                            'Bailable',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           for (final FiestaTheme t in order) ...<Widget>[
             _tile(t, big: false),
             const SizedBox(width: 8),
@@ -240,6 +284,8 @@ class FiestaThemePorts {
     required this.activeSubs,
     required this.onPlayStation,
     required this.onBanSlow,
+    this.onMarkDance,
+    this.onRestartList,
   });
 
   final List<FiestaStationInfo> stations;
@@ -251,6 +297,12 @@ class FiestaThemePorts {
 
   /// Marca nunca en Fiesta (null = el filtro Todas no la aplicaria).
   final Future<void> Function(String path)? onBanSlow;
+
+  /// DIF-80: marca siempre en Fiesta (boton Bailable).
+  final Future<void> Function(String path)? onMarkDance;
+
+  /// DIF-80: "Reiniciar lista" de Fiesta (solo la cola del tema que suena).
+  final Future<bool> Function()? onRestartList;
 }
 
 /// Une [FiestaThemePicker] con los puertos y Live DJ (forceNext de siempre).
@@ -265,6 +317,7 @@ class FiestaThemeHost extends ConsumerWidget {
       liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
     );
     final Future<void> Function(String)? ban = ports.onBanSlow;
+    final Future<void> Function(String)? keep = ports.onMarkDance;
     return FiestaThemePicker(
       themes: fiestaThemes(ports.stations),
       activeKey: ports.activeStation,
@@ -280,6 +333,18 @@ class FiestaThemeHost extends ConsumerWidget {
                 ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                   const SnackBar(
                     content: Text('Fuera de Fiesta: ya no vuelve a sonar aquí'),
+                  ),
+                );
+              }
+            },
+      onDance: current == null || keep == null
+          ? null
+          : () async {
+              await keep(current);
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(
+                    content: Text('Bailable: siempre entra a Fiesta'),
                   ),
                 );
               }

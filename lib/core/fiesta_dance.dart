@@ -280,6 +280,7 @@ class DanceInputs {
     this.brightness,
     this.energyRaw,
     this.bpm = 0,
+    this.prob,
   });
 
   final DancePulse? pulse;
@@ -290,8 +291,16 @@ class DanceInputs {
   final double? energyRaw;
   final double bpm;
 
+  /// DIF-80: probabilidad bailable del modelo ([fiestaDanceProb]); null =
+  /// aun sin analizar con el modelo (en Auto no entra).
+  final double? prob;
+
   bool get hasData =>
-      pulse != null || beatDensity != null || rms != null || energyRaw != null;
+      pulse != null ||
+      beatDensity != null ||
+      rms != null ||
+      energyRaw != null ||
+      prob != null;
 }
 
 /// Puntaje bailable 0-100 (null sin datos). Pesos: pulso 30, densidad de
@@ -356,20 +365,19 @@ class FiestaSelection {
 }
 
 /// Filtra los grupos de Fiesta (sub-genero -> pistas). La marca manual
-/// gana siempre (siempre entra / nunca entra). Auto: fuera los flojos
-/// (piso absoluto), luego se queda la parte de arriba de cada sub-genero
-/// ([keepShare] por percentil). Si un sub-genero queda corto se completa
-/// con los de mayor puntaje sobre el piso y despues con los aun no medidos
-/// (no se sabe si son flojos), para que la fiesta no pare. Manual: solo
-/// las marcadas siempre. Todas: sin cambios. El orden dentro de cada grupo
-/// se conserva.
+/// gana siempre (siempre entra / nunca entra). DIF-80 (Gabriel reemplazo
+/// la regla el 2026-12-09, pt699u): Auto deja entrar solo lo que el modelo
+/// da como bailable ([DanceInputs.prob] >= [kFiestaDanceProbMin], igual en
+/// todos los generos); lo aun no analizado NO entra (se analiza en segundo
+/// plano y entra despues); sin relleno ni porcentaje por sub-genero.
+/// Manual: solo las marcadas siempre. Todas: sin cambios. El orden dentro
+/// de cada grupo se conserva.
 FiestaSelection fiestaDanceSelect(
   Map<String, List<String>> groups, {
   required FiestaDanceMode mode,
   required DanceInputs? Function(String path) inputsOf,
   FiestaMark? Function(String path)? markOf,
-  double keepShare = kFiestaKeepShare,
-  int minPerSub = kFiestaMinPerSub,
+  double probMin = kFiestaDanceProbMin,
 }) {
   final Map<String, FiestaWhy> why = <String, FiestaWhy>{};
   if (mode == FiestaDanceMode.todas) {
@@ -378,25 +386,10 @@ FiestaSelection fiestaDanceSelect(
         e.key: List<String>.from(e.value),
     }, why);
   }
-  // Auto sin nada medido en toda la estacion (biblioteca aun sin analizar):
-  // suena como Todas; la medicion en segundo plano la ira llenando.
-  if (mode == FiestaDanceMode.auto &&
-      !groups.values.any(
-        (List<String> g) =>
-            g.any((String p) => markOf?.call(p) != null || inputsOf(p) != null),
-      )) {
-    return fiestaDanceSelect(
-      groups,
-      mode: FiestaDanceMode.todas,
-      inputsOf: inputsOf,
-    );
-  }
   final Map<String, List<String>> out = <String, List<String>>{};
   for (final MapEntry<String, List<String>> g in groups.entries) {
     final String sub = g.key;
     final Set<String> keep = <String>{};
-    final List<MapEntry<String, double>> scored = <MapEntry<String, double>>[];
-    final List<String> unmeasured = <String>[];
     for (final String p in g.value) {
       final FiestaMark? m = markOf?.call(p);
       if (m == FiestaMark.always) {
@@ -412,44 +405,16 @@ FiestaSelection fiestaDanceSelect(
         why[p] = FiestaWhy.low;
         continue;
       }
-      final DanceInputs? inp = inputsOf(p);
-      final double? sc = inp == null ? null : danceScore(inp, sub: sub);
-      if (inp == null || sc == null) {
-        unmeasured.add(p);
+      final double? pr = inputsOf(p)?.prob;
+      if (pr == null) {
         why[p] = FiestaWhy.unmeasured;
         continue;
       }
-      if (fiestaBelowFloor(inp, sc)) {
-        why[p] = FiestaWhy.floor;
-        continue;
-      }
-      scored.add(MapEntry<String, double>(p, sc));
-    }
-    if (mode == FiestaDanceMode.auto && scored.isNotEmpty) {
-      scored.sort(
-        (MapEntry<String, double> a, MapEntry<String, double> b) =>
-            b.value.compareTo(a.value),
-      );
-      final int all = scored.length + unmeasured.length;
-      final int top = math.max(1, (all * keepShare).ceil());
-      for (int k = 0; k < scored.length; k++) {
-        final String p = scored[k].key;
-        if (k < top) {
-          keep.add(p);
-          why[p] = FiestaWhy.top;
-        } else {
-          why[p] = FiestaWhy.low;
-        }
-      }
-      // Salvaguarda: completa con los de mayor puntaje sobre el piso.
-      for (int k = 0; k < scored.length && keep.length < minPerSub; k++) {
-        if (keep.add(scored[k].key)) why[scored[k].key] = FiestaWhy.filled;
-      }
-    }
-    if (mode == FiestaDanceMode.auto) {
-      for (final String p in unmeasured) {
-        if (keep.length >= minPerSub) break;
-        if (keep.add(p)) why[p] = FiestaWhy.filled;
+      if (pr >= probMin) {
+        keep.add(p);
+        why[p] = FiestaWhy.top;
+      } else {
+        why[p] = FiestaWhy.low;
       }
     }
     final List<String> list = <String>[
@@ -524,4 +489,333 @@ Map<String, List<String>> fiestaKeepMixes(
     out[g] = order;
   }
   return out;
+}
+
+// DIF-80 (Gabriel pt699u, 2026-12-09): puntaje bailable estricto para Fiesta
+// en TODOS los generos. Rasgos del audio (PCM s16le mono a [kDancePcmRate],
+// varias ventanas) calculados en Dart puro: tempo con medio/doble tiempo,
+// claridad y regularidad del pulso, densidad de onsets, flujo espectral,
+// energia de graves y pulso del bombo, parte percusiva vs armonica, balance
+// de la banda de voz, dinamica, parte de la cancion en energia alta y modo
+// mayor/menor (tono). Estudiado de como lo definen otros (danceability de
+// Essentia: regularidad del pulso; Spotify: tempo, estabilidad del ritmo,
+// fuerza del beat); sin codigo ajeno.
+
+/// DIF-80: umbral de Fiesta Auto (probabilidad bailable). Elegido en el
+/// laboratorio por PRECISION (2026-12-09): entrenamiento 395 canciones,
+/// validado en 169 aparte.
+const double kFiestaDanceProbMin = 0.70;
+
+/// Rasgos que usa el modelo bailable (de [fiestaFeaturesFromPcm]).
+const List<String> kFiestaModelFeatures = <String>[
+  'flux',
+  'lowFlux',
+  'onsetRate',
+  'clarity',
+  'percShare',
+  'dynDb',
+];
+const List<double> _kModelMean = <double>[
+  0.44590353868606564,
+  0.3987404855551649,
+  2.858532494316089,
+  0.7362291340159509,
+  0.044786822917901654,
+  10.250496580066654,
+];
+const List<double> _kModelStd = <double>[
+  0.04543258829556026,
+  0.07054929705477664,
+  0.4566748699870492,
+  0.1949207156656612,
+  0.004500994703293764,
+  2.8586478546651657,
+];
+const List<double> _kModelWeight = <double>[
+  1.727116688138656,
+  0.9216081608138021,
+  0.24204846742684602,
+  0.03910867340403059,
+  -0.062128545766306296,
+  -0.48420479988209714,
+];
+const double _kModelBias = 1.541710063589115;
+
+/// Version del modelo (la cache se rehace si cambia).
+const int kFiestaModelVersion = 1;
+
+/// DIF-80: probabilidad 0-1 de que la pista se baile (regresion logistica
+/// de [kFiestaModelFeatures] ajustada con etiquetas a mano de la
+/// biblioteca). Falta un rasgo = 0 en su z (valor medio).
+double fiestaDanceProb(Map<String, double> f) {
+  double z = _kModelBias;
+  for (int i = 0; i < kFiestaModelFeatures.length; i++) {
+    final double? v = f[kFiestaModelFeatures[i]];
+    if (v == null || v.isNaN) continue;
+    z += _kModelWeight[i] * (v - _kModelMean[i]) / _kModelStd[i];
+  }
+  return 1 / (1 + math.exp(-z));
+}
+
+/// Inicio (s) de las ventanas de [kDanceWindowSecs] que se miden por cancion.
+const List<int> kFiestaFeatureStarts = <int>[35, 80, 125];
+
+/// Nombres de los rasgos, en orden (el modelo usa este orden).
+const List<String> kFiestaFeatureNames = <String>[
+  'tempoFit',
+  'clarity',
+  'onsetRate',
+  'flux',
+  'lowShare',
+  'kickClarity',
+  'lowFlux',
+  'percShare',
+  'midShare',
+  'dynDb',
+  'hiShare',
+  'rmsDb',
+  'mode',
+];
+
+void _fft(Float64List re, Float64List im) {
+  final int n = re.length;
+  for (int i = 1, j = 0; i < n; i++) {
+    int bit = n >> 1;
+    for (; (j & bit) != 0; bit >>= 1) {
+      j ^= bit;
+    }
+    j ^= bit;
+    if (i < j) {
+      final double tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      final double ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+  for (int len = 2; len <= n; len <<= 1) {
+    final double ang = -2 * math.pi / len;
+    final double wr = math.cos(ang);
+    final double wi = math.sin(ang);
+    for (int i = 0; i < n; i += len) {
+      double cr = 1;
+      double ci = 0;
+      for (int k = 0; k < len ~/ 2; k++) {
+        final int a = i + k;
+        final int b = a + len ~/ 2;
+        final double xr = re[b] * cr - im[b] * ci;
+        final double xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+        final double nr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = nr;
+      }
+    }
+  }
+}
+
+double _acPeak(List<double> x, double fps) {
+  if (x.length < 64) return 0;
+  double m = 0;
+  for (final double v in x) {
+    m += v;
+  }
+  m /= x.length;
+  final List<double> c = <double>[for (final double v in x) v - m];
+  double r0 = 0;
+  for (final double v in c) {
+    r0 += v * v;
+  }
+  if (r0 <= 1e-12) return 0;
+  final int lo = (fps * 60 / 200).floor();
+  final int hi = math.min((fps * 60 / 60).ceil(), c.length ~/ 2);
+  double best = 0;
+  for (int lag = math.max(1, lo); lag <= hi; lag++) {
+    double s = 0;
+    for (int i = 0; i + lag < c.length; i++) {
+      s += c[i] * c[i + lag];
+    }
+    final double v = s / r0 * c.length / (c.length - lag);
+    if (v > best) best = v;
+  }
+  return best.clamp(0.0, 1.0).toDouble();
+}
+
+const List<double> _kMajor = <double>[
+  6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+];
+const List<double> _kMinor = <double>[
+  6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+];
+
+double _corr(List<double> a, List<double> b) {
+  double ma = 0;
+  double mb = 0;
+  for (int i = 0; i < 12; i++) {
+    ma += a[i];
+    mb += b[i];
+  }
+  ma /= 12;
+  mb /= 12;
+  double s = 0;
+  double sa = 0;
+  double sb = 0;
+  for (int i = 0; i < 12; i++) {
+    s += (a[i] - ma) * (b[i] - mb);
+    sa += (a[i] - ma) * (a[i] - ma);
+    sb += (b[i] - mb) * (b[i] - mb);
+  }
+  return sa <= 0 || sb <= 0 ? 0 : s / math.sqrt(sa * sb);
+}
+
+/// Rasgos de Fiesta de varias ventanas de PCM ([windows], s16le mono a
+/// [rate]). null si no hay audio util. Mapa con [kFiestaFeatureNames].
+Map<String, double>? fiestaFeaturesFromPcm(List<Uint8List> windows, int rate) {
+  const int n = 1024;
+  const int hop = 512;
+  final double fps = rate / hop;
+  final Float64List win = Float64List(n);
+  for (int i = 0; i < n; i++) {
+    win[i] = 0.5 - 0.5 * math.cos(2 * math.pi * i / (n - 1));
+  }
+  final double binHz = rate / n;
+  final int lowBin = (150 / binHz).ceil();
+  final int kickBin = (200 / binHz).ceil();
+  final int midLo = (300 / binHz).floor();
+  final int midHi = math.min(n ~/ 2, (3000 / binHz).ceil());
+  final List<double> frameE = <double>[];
+  final List<double> chroma = List<double>.filled(12, 0);
+  final List<DancePulse> pulses = <DancePulse>[];
+  double lowSum = 0;
+  double midSum = 0;
+  double allSum = 0;
+  double fluxSum = 0;
+  double percSum = 0;
+  int frames = 0;
+  final List<double> kickAc = <double>[];
+  final List<double> lowFluxes = <double>[];
+  for (final Uint8List pcm in windows) {
+    final int len = pcm.length ~/ 2;
+    if (len < n * 8) continue;
+    final DancePulse? p = dancePulseFromPcm(pcm, rate);
+    if (p != null) pulses.add(p);
+    final Float64List x = Float64List(len);
+    for (int i = 0; i < len; i++) {
+      int v = pcm[2 * i] | (pcm[2 * i + 1] << 8);
+      if (v >= 0x8000) v -= 0x10000;
+      x[i] = v / 32768.0;
+    }
+    List<double>? prev;
+    List<double>? prev2;
+    final List<double> lowEnv = <double>[];
+    for (int s = 0; s + n <= len; s += hop) {
+      final Float64List re = Float64List(n);
+      final Float64List im = Float64List(n);
+      for (int i = 0; i < n; i++) {
+        re[i] = x[s + i] * win[i];
+      }
+      _fft(re, im);
+      final List<double> mag = List<double>.filled(n ~/ 2, 0);
+      double e = 0;
+      double lo = 0;
+      double mid = 0;
+      for (int k = 1; k < n ~/ 2; k++) {
+        final double pw = re[k] * re[k] + im[k] * im[k];
+        mag[k] = math.log(1 + 100 * math.sqrt(pw));
+        e += pw;
+        if (k < lowBin) lo += pw;
+        if (k >= midLo && k < midHi) mid += pw;
+        final double hz = k * binHz;
+        if (hz >= 100 && hz <= 4000) {
+          final double midi = 69 + 12 * math.log(hz / 440) / math.ln2;
+          chroma[((midi.round() % 12) + 12) % 12] += pw;
+        }
+      }
+      frameE.add(e);
+      lowSum += lo;
+      midSum += mid;
+      allSum += e;
+      double fl = 0;
+      double lf = 0;
+      double magSum = 0;
+      for (int k = 1; k < n ~/ 2; k++) {
+        magSum += mag[k];
+        if (prev != null) {
+          final double d = mag[k] - prev[k];
+          if (d > 0) {
+            fl += d;
+            if (k < kickBin) lf += d;
+          }
+        }
+      }
+      if (prev != null && prev2 != null && magSum > 0) {
+        // Percusivo: pico en el tiempo del cuadro anterior sobre sus vecinos.
+        double pk = 0;
+        double ps = 0;
+        for (int k = 1; k < n ~/ 2; k++) {
+          final double d = prev[k] - math.max(prev2[k], mag[k]);
+          if (d > 0) pk += d;
+          ps += prev[k];
+        }
+        if (ps > 0) percSum += pk / ps;
+      }
+      lowEnv.add(lf);
+      lowFluxes.add(lf / kickBin);
+      fluxSum += fl / (n / 2);
+      frames++;
+      prev2 = prev;
+      prev = mag;
+    }
+    kickAc.add(_acPeak(lowEnv, fps));
+  }
+  if (frames < 32 || allSum <= 0) return null;
+  final List<double> sorted = <double>[...frameE]..sort();
+  double q(double f) => sorted[(f * (sorted.length - 1)).round()];
+  final double p95 = q(0.95);
+  int hi = 0;
+  for (final double e in frameE) {
+    if (e >= 0.5 * p95) hi++;
+  }
+  double meanE = 0;
+  for (final double e in frameE) {
+    meanE += e;
+  }
+  meanE /= frameE.length;
+  double lowFluxMean = 0;
+  for (final double v in lowFluxes) {
+    lowFluxMean += v;
+  }
+  lowFluxMean /= lowFluxes.length;
+  double kick = 0;
+  for (final double v in kickAc) {
+    kick += v;
+  }
+  kick /= kickAc.isEmpty ? 1 : kickAc.length;
+  final DancePulse? pulse = DancePulse.combine(pulses);
+  double bestMaj = -1;
+  double bestMin = -1;
+  for (int r = 0; r < 12; r++) {
+    final List<double> rot = <double>[for (int i = 0; i < 12; i++) chroma[(i + r) % 12]];
+    bestMaj = math.max(bestMaj, _corr(rot, _kMajor));
+    bestMin = math.max(bestMin, _corr(rot, _kMinor));
+  }
+  return <String, double>{
+    'tempoFit': pulse == null ? 0.5 : danceTempoFit(danceEffectiveBpm(0, pulse)),
+    'clarity': pulse?.clarity ?? 0,
+    'onsetRate': pulse?.onsetRate ?? 0,
+    'flux': fluxSum / frames,
+    'lowShare': lowSum / allSum,
+    'kickClarity': kick,
+    'lowFlux': lowFluxMean,
+    'percShare': percSum / frames,
+    'midShare': midSum / allSum,
+    'dynDb': 10 * math.log((q(0.9) + 1e-12) / (q(0.1) + 1e-12)) / math.ln10,
+    'hiShare': hi / frameE.length,
+    'rmsDb': 10 * math.log(meanE / (1024 * 1024 / 4) + 1e-12) / math.ln10,
+    'mode': bestMaj - bestMin,
+  };
 }

@@ -114,7 +114,9 @@ class FiestaModeView extends ConsumerWidget {
       onPlayRow: s.radioOn ? null : (int i) => dj.playTrackFromQueue(i),
       onRemoveRow: s.radioOn ? null : (String p) => dj.removeTrack(p),
       onClear: dj.clearQueue,
-      onReset: () => ports.runReset(dj.restartActivePersistentList),
+      onReset: () => ports.runReset(
+        themes?.onRestartList ?? dj.restartActivePersistentList,
+      ),
       onSave: () => dj.savePlaylist(),
       onOpen: () => dj.loadPlaylist(),
       onOpenTab: (String tab) => ports.onOpenTab(tab),

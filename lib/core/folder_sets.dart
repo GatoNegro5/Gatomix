@@ -38,6 +38,16 @@ class TrackSet {
 String fiestaListKey(String station, String sub) =>
     'fiesta:${station.trim().toLowerCase()}/${sub.trim().toLowerCase()}';
 
+/// DIF-80 (Gabriel pt699u/t700u): tema de Fiesta = sus generos ordenados y
+/// unidos con `+`; cada tema tiene SU cola (`fiesta:<estacion>/<tema>`).
+String fiestaThemeSub(Iterable<String> subs) {
+  final List<String> s = <String>{
+    for (final String x in subs)
+      if (x.trim().isNotEmpty) x.trim().toLowerCase(),
+  }.toList()..sort();
+  return s.isEmpty ? kFiestaAllSub : s.join('+');
+}
+
 /// Genero (`<sub>`) de una clave [fiestaListKey]; null si no lo es.
 String? fiestaSubOfKey(String? key) {
   if (key == null || !key.startsWith('fiesta:')) return null;
@@ -164,6 +174,7 @@ TrackSet fiestaQueueFor(
   Map<String, List<String>> groups, {
   PersistentBuildOrder buildOrder = folderSetBuildOrder,
   Iterable<String> exclude = const <String>[],
+  String sub = kFiestaAllSub,
 }) {
   final Map<String, String> subOf = <String, String>{};
   final List<String> all = <String>[];
@@ -188,7 +199,7 @@ TrackSet fiestaQueueFor(
     return fiestaInterleave(g, buildOrder);
   }
 
-  final String key = fiestaListKey(station, kFiestaAllSub);
+  final String key = fiestaListKey(station, sub);
   return TrackSet(
     key,
     nextListSet(lists, key, all, buildOrder: order, exclude: exclude),

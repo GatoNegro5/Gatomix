@@ -187,10 +187,11 @@ void main() {
           rms: 0.68,
           energyRaw: i < 2 ? 0.33 : 0.45 + i * 0.01,
           bpm: 96,
+          // DIF-80: probabilidad bailable del modelo.
+          prob: i < 2 ? 0.20 : 0.52 + i * 0.04,
         );
       }
-      if (i == 0) return _salsa;
-      return _balada;
+      return DanceInputs(prob: i == 0 ? 0.90 : 0.10);
     }
 
     test('Auto: fuera flojas y lentas; la marca manual gana', () {
@@ -208,7 +209,7 @@ void main() {
       expect(salsa, contains('C:/M/Salsa/s0.mp3'));
       expect(salsa, isNot(contains('C:/M/Salsa/s1.mp3')));
       expect(salsa, isNot(contains('C:/M/Salsa/s11.mp3')));
-      expect(sel.why['C:/M/Salsa/s1.mp3'], FiestaWhy.floor);
+      expect(sel.why['C:/M/Salsa/s1.mp3'], FiestaWhy.low);
       expect(sel.why['C:/M/Salsa/s0.mp3'], FiestaWhy.marked);
       expect(sel.why['C:/M/Salsa/s11.mp3'], FiestaWhy.banned);
       // Orden de la lista conservado.
@@ -216,12 +217,13 @@ void main() {
         for (final String p in groups['Salsa']!)
           if (salsa.contains(p)) p,
       ]);
-      // Baladas: solo la bailable (las lentas quedan bajo el piso).
+      // Baladas: solo la bailable (las lentas no llegan al 70 %).
       expect(sel.groups['Baladas Espanol'], <String>['C:/M/Baladas/b0.mp3']);
-      expect(sel.why['C:/M/Baladas/b5.mp3'], FiestaWhy.floor);
+      expect(sel.why['C:/M/Baladas/b5.mp3'], FiestaWhy.low);
     });
 
-    test('percentil por genero y salvaguarda: minimo por sub-genero', () {
+    test('DIF-80: entra solo con probabilidad >= 0.70; sin analizar no '
+        'entra (sin relleno ni porcentaje)', () {
       final Map<String, List<String>> big = <String, List<String>>{
         'Salsa': <String>[for (int i = 2; i < 12; i++) 'C:/M/Salsa/s$i.mp3'],
       };
@@ -229,20 +231,13 @@ void main() {
         big,
         mode: FiestaDanceMode.auto,
         inputsOf: inputs,
-        minPerSub: 2,
       );
-      // 10 medidas -> se queda el 65 % de arriba (7), las de menor puntaje
-      // quedan fuera.
-      expect(a.groups['Salsa'], hasLength(7));
-      expect(a.groups['Salsa'], isNot(contains('C:/M/Salsa/s2.mp3')));
-      expect(a.why['C:/M/Salsa/s2.mp3'], FiestaWhy.low);
-      final FiestaSelection b = fiestaDanceSelect(
-        big,
-        mode: FiestaDanceMode.auto,
-        inputsOf: inputs,
-      );
-      expect(b.groups['Salsa'], hasLength(kFiestaMinPerSub));
-      // Con medidas y sin medir mezcladas: completa con las sin medir.
+      // s5 (0.72) a s11 entran; s2..s4 (bajo 0.70) quedan fuera.
+      expect(a.groups['Salsa'], <String>[
+        for (int i = 5; i < 12; i++) 'C:/M/Salsa/s$i.mp3',
+      ]);
+      expect(a.why['C:/M/Salsa/s4.mp3'], FiestaWhy.low);
+      // Con medidas y sin analizar mezcladas: las sin analizar no entran.
       final Map<String, List<String>> mixed = <String, List<String>>{
         'Salsa': <String>[
           'C:/M/Salsa/s9.mp3',
@@ -255,12 +250,16 @@ void main() {
         mode: FiestaDanceMode.auto,
         inputsOf: (String p) => p.contains('/u') ? null : inputs(p),
       );
-      expect(c.groups['Salsa'], hasLength(kFiestaMinPerSub));
-      expect(c.why['C:/M/Nuevas/u0.mp3'], FiestaWhy.filled);
+      expect(c.groups['Salsa'], <String>[
+        'C:/M/Salsa/s9.mp3',
+        'C:/M/Salsa/s10.mp3',
+      ]);
+      expect(c.why['C:/M/Nuevas/u0.mp3'], FiestaWhy.unmeasured);
     });
 
     test(
-      'Manual solo las marcadas; Todas sin cambios; nada medido = Todas',
+      'Manual solo las marcadas; Todas sin cambios; nada analizado = nada '
+      'entra (DIF-80)',
       () {
         final FiestaSelection m = fiestaDanceSelect(
           groups,
@@ -282,7 +281,7 @@ void main() {
           mode: FiestaDanceMode.auto,
           inputsOf: (_) => null,
         );
-        expect(u.groups, groups);
+        expect(u.groups, isEmpty);
         expect(fiestaDanceModeFrom('manual'), FiestaDanceMode.manual);
         expect(fiestaDanceModeFrom(null), FiestaDanceMode.auto);
       },
@@ -397,6 +396,7 @@ void main() {
           rms: 0.7,
           energyRaw: weak ? 0.30 : 0.50,
           bpm: 160,
+          prob: weak ? 0.30 : 0.90,
         );
       };
       final Map<String, FiestaMark> marks = <String, FiestaMark>{};
@@ -456,7 +456,7 @@ void main() {
         (FiestaReviewRow r) => r.path.contains('Punk 1'),
       );
       expect(r1.plays, isFalse);
-      expect(r1.why, FiestaWhy.floor);
+      expect(r1.why, FiestaWhy.low);
       expect(r1.score, isNotNull);
       await hub.stationsSettled;
     });

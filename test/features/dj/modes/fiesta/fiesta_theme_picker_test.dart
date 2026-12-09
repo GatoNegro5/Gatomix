@@ -159,6 +159,32 @@ void main() {
     }
   });
 
+  testWidgets('DIF-80: boton Bailable (fuerza que entre) junto a Lenta', (
+    WidgetTester t,
+  ) async {
+    int dance = 0;
+    await t.pumpWidget(
+      _app(
+        FiestaThemePicker(
+          themes: _themes,
+          activeKey: 'momento',
+          activeSubs: const <String>['Reggaetón'],
+          playing: true,
+          onPlay: (_, _) {},
+          onSlow: () {},
+          onDance: () => dance++,
+        ),
+      ),
+    );
+    expect(find.text('Bailable'), findsOneWidget);
+    await t.tap(find.byKey(const Key('fiesta-dance')));
+    expect(dance, 1);
+    expect(
+      t.getSize(find.byKey(const Key('fiesta-dance'))).height,
+      greaterThanOrEqualTo(56),
+    );
+  });
+
   testWidgets('sin temas: aviso claro, sin lista diminuta', (
     WidgetTester t,
   ) async {
