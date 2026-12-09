@@ -1422,3 +1422,10 @@ Plataformas (Win | Mac | Android | iPhone): .
   - Congeladas: fiesta_filter + menu_sidebar +13; mix_engine + radio_queue +33. Relacionadas en verde (automix_no_descubre, 3246, radio_descubre_por_genero, radio_no_repite, radio_sesion_propia).
   - Se conserva: DIF-44 (casilla `vibeHub.internet`, persistida, por defecto encendida) se reutiliza tal cual; livedj_provider, sonido, cola sin tocar (solo la API publica `dropTracksLive`).
   - Plataformas: todas (logica del Hub). Riesgo: bajo.
+
+- **LOG CAMBIO (2026-12-09) — Arreglo F: icono grande "Nuevas de Internet" en Radio (Android) + pruebas por estacion**
+  - Pedido (Gabriel): solo en modo Radio, un icono grande y visible que encienda/apague las novedades; en Fiesta y Automix no existe.
+  - Cambio: `lib/features/dj/modes/radio/ui/radio_screen.dart` `_internetToggle()` en `_header` (claves `radio-internet-toggle`, `radio-internet-on/off`; 52x40, icono 24 + "Nuevas", tooltip con el nombre completo). Reusa `model.internetOn` / `actions.onInternet` de DIF-44 (el mismo `radioInternet` persistido que el menu ⋮ y la casilla de escritorio); no se duplico nada.
+  - Pruebas: `test/features/dj/modes/radio/radio_internet_toggle_test.dart` (rojo +2 -2, verde +4: horizontal y vertical, encender/apagar y se guarda, ausente sin Radio y en Windows). `test/features/descubre/descubre_por_estacion_test.dart` (+2, ya verdes: la descarga de Baladas pide solo baladas, llega a Por Revisar etiquetada con estacion/sub-genero/carpeta y el contador crece; `stationNewArrivals('baladas')` solo deja las de Baladas).
+  - Congeladas: fiesta_filter + menu_sidebar + mix_engine + radio_queue +46 verdes; radio_screen_host, fiesta_screen_host y automix_screen_host verdes.
+  - Plataformas: Android (RadioScreen es la vista movil de Radio); escritorio conserva `RadioSourceToggle`. Riesgo: bajo.

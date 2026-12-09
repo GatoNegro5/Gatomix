@@ -300,6 +300,52 @@ class RadioScreen extends StatelessWidget {
     );
   }
 
+  /// 3.2.58 (Gabriel 2026-12-09): icono grande 'Nuevas de Internet' solo en
+  /// Radio. Reusa model.internetOn / actions.onInternet (DIF-44, el mismo del
+  /// menu ⋮ y el que se guarda en el estado del hub).
+  Widget _internetToggle() {
+    final bool on = model.internetOn;
+    return Tooltip(
+      message: on ? 'Nuevas de Internet: encendido' : 'Nuevas de Internet: apagado',
+      child: InkWell(
+        key: const Key('radio-internet-toggle'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => actions.onInternet(!on),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 52, minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: on ? _fire.withValues(alpha: 0.18) : Colors.transparent,
+            border: Border.all(color: on ? _fire : Colors.white24),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(
+                on ? Icons.public : Icons.public_off,
+                key: Key(on ? 'radio-internet-on' : 'radio-internet-off'),
+                size: 24,
+                color: on ? _fire : Colors.white38,
+              ),
+              Text(
+                'Nuevas',
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: TextStyle(
+                  color: on ? _fire : Colors.white38,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _header({required bool withTabs}) {
     return SizedBox(
       height: _headerH,
@@ -320,6 +366,7 @@ class RadioScreen extends StatelessWidget {
             )
           else
             const Spacer(),
+          _internetToggle(),
           ...slots.headerActions,
           _more(),
         ],
