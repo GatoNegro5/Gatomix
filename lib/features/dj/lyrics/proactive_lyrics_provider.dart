@@ -45,7 +45,7 @@ final Provider<LyricsPrefetchWorker?> proactiveLyricsProvider =
         },
         program: program,
         hasLrc: lyricsHasLrc,
-        place: lyricsPlaceInMirror,
+        place: lyricsPlaceBesideAudio,
       );
       w.start();
       ref.onDispose(w.stop);

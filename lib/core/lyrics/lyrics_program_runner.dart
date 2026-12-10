@@ -158,18 +158,31 @@ class OfficialLyricsProgram implements LyricsProgram {
 bool lyricsHasLrc(String mp3) =>
     lrcReadFile(mp3, lyricsLrcPathOf(mp3)).existsSync();
 
-/// Deja el `.lrc` generado donde la app lo lee: el espejo local de la
-/// biblioteca (la biblioteca es de solo lectura) o junto al audio fuera de
-/// ella; nunca pisa una letra que ya exista. true si quedo una letra.
-Future<bool> lyricsPlaceInMirror(String lrcPath, String mp3) async {
-  final File dst = lrcWriteFile(mp3, lyricsLrcPathOf(mp3));
-  if (dst.existsSync()) return true;
+/// DIF-93: deja el `.lrc` generado JUNTO al mp3 (`<base>.lrc`), que es donde
+/// LAN Sync busca los hermanos de la pista (`lanCompanions`) y por donde
+/// siempre viajaron las letras de ReGenial (en disco: 879 `.lrc` junto al mp3,
+/// 0 en el espejo). Solo CREA un archivo nuevo: si ya hay un `.lrc` junto al
+/// mp3 o en el espejo de la biblioteca, no escribe nada (nunca pisa). No toca
+/// el mp3 ni otros datos. true si la cancion quedo con letra.
+Future<bool> lyricsPlaceBesideAudio(String lrcPath, String mp3) async {
+  final File beside = File(lyricsLrcPathOf(mp3));
+  if (beside.existsSync()) return true;
+  if (lyricsHasLrc(mp3)) return true; // letra en el espejo: no se duplica
   try {
-    dst.parent.createSync(recursive: true);
-    final File tmp = File('${dst.path}.tmp');
-    tmp.writeAsBytesSync(File(lrcPath).readAsBytesSync(), flush: true);
-    tmp.renameSync(dst.path);
-    return dst.existsSync();
+    final List<int> bytes = File(lrcPath).readAsBytesSync();
+    if (bytes.isEmpty) return false;
+    // Creacion exclusiva: falla si otro proceso lo creo mientras tanto.
+    final RandomAccessFile raf = beside.openSync(
+      mode: FileMode.writeOnlyAppend,
+    );
+    try {
+      if (raf.lengthSync() > 0) return true;
+      raf.writeFromSync(bytes);
+      raf.flushSync();
+    } finally {
+      raf.closeSync();
+    }
+    return beside.existsSync() && beside.lengthSync() == bytes.length;
   } catch (_) {
     return false;
   }

@@ -10,6 +10,7 @@ import 'package:gatomix/src/rust/api/whisper_lrc.dart' as rust_whisper;
 
 import '../core/gatomix_store.dart' show readTrackDna, saveWhisperLang;
 import '../core/library_guard.dart';
+import '../core/platform/platform_registry.dart';
 import '../core/scnet_model_assets.dart';
 import '../core/splice_retry.dart';
 import '../core/lyric_ai_align.dart' show parseTimedWordsJson;
@@ -141,8 +142,7 @@ class KaraokeEngine {
   static Future<String> ensureModel({
     Future<String> Function()? supportDir,
     ScnetAssetLoader? load,
-  }) =>
-      ScnetModelAssets.ensure(supportDir: supportDir, load: load);
+  }) => ScnetModelAssets.ensure(supportDir: supportDir, load: load);
 
   /// 3.1.93: el modelo de Whisper va a la carpeta `models` de soporte, una
   /// sola vez, con `.part` y rename.
@@ -467,6 +467,13 @@ class KaraokeEngine {
   /// Procesa un archivo o una carpeta, de a una pista. `onStatus` recibe texto
   /// de avance para la UI. Devuelve cuántas pistas quedaron listas.
   static Future<int> run(String path, {void Function(String)? onStatus}) async {
+    // DIF-95 (Gabriel 2026-12-10): en Android e iPhone nunca se crea un _K,
+    // venga de donde venga (descarga/Descubre/curador, masterizado, LAB,
+    // boton de extraccion, --karaoke-folder). Todos pasan por aqui.
+    if (!karaokeAllowedOn(PlatformRegistry.os)) {
+      onStatus?.call('Karaoke _K solo en Windows y Mac.');
+      return 0;
+    }
     if (_busy) return 0;
     _busy = true;
     stopQueue = false;
@@ -606,3 +613,7 @@ class OfflineLyricsOutcome {
 /// 3.1.08: decision por pista antes de separar.
 /// queue = separar, done = _K completo. 3.1.16: sin tooLong (streaming).
 enum KaraokeWork { queue, done }
+
+/// DIF-95: crear karaoke `_K` solo en computadoras (Windows, macOS, Linux).
+bool karaokeAllowedOn(TargetOs os) =>
+    os == TargetOs.windows || os == TargetOs.macos || os == TargetOs.linux;

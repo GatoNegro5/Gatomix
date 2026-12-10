@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import '../../core/bailable/bailable_lan.dart';
 import '../../core/lan_sync_plan.dart';
+import '../../core/platform/platform_registry.dart' show PlatformRegistry;
 import '../../core/library_guard.dart' show libraryWriteBlocked;
 import '../../core/safe_media_path.dart';
 import '../../core/gatomix_store.dart' show TrackMusic, saveTrackMusicBatch;
@@ -269,6 +270,25 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
   bool _overwriteExisting = false;
   bool _isPushMode = true;
   bool _sendKaraoke = true; // 3.1.15: enviar/extraer tambien los _K.mp3
+
+  /// DIF-94: plataforma (`os` de `/api/whoami`) de cada equipo remoto.
+  final Map<String, String> _peerOs = <String, String>{};
+
+  String get _localOs => PlatformRegistry.os.name;
+
+  /// DIF-94: el destino de esta transferencia admite karaoke `_K`.
+  bool get _karaokeDestOk => lanKaraokeAllowed(
+    push: _isPushMode,
+    localOs: _localOs,
+    peerOs: _selectedDeviceIp == null ? null : _peerOs[_selectedDeviceIp!],
+  );
+
+  /// DIF-94: se envian/extraen `_K` solo si el usuario lo dejo activo Y el
+  /// destino es una computadora.
+  bool get _karaokeOn => _sendKaraoke && _karaokeDestOk;
+
+  /// DIF-94: nombre de un archivo remoto.
+  static String _remoteName(dynamic r) => r is Map ? '${r['name']}' : '$r';
   double _transferProgress = 0.0;
   String _currentLog = "Iniciando protocolos de seguridad y red...";
   int _totalFiles = 0;
@@ -543,7 +563,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       for (var e in entities) {
         if (e is File) {
           if (lanSyncable(e.path) &&
-              (_sendKaraoke || !lanIsKaraokeMp3(e.path))) {
+              (_karaokeOn || !lanIsKaraokeFile(e.path))) {
             result.add(e);
           }
         } else if (e is Directory) {
@@ -623,7 +643,13 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         final hostInfo = Platform.localHostname;
         request.response
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({"name": "$osInfo - $hostInfo"}))
+          ..write(
+            jsonEncode({
+              "name": "$osInfo - $hostInfo",
+              // DIF-94: plataforma del receptor (decide si viajan los _K).
+              "os": Platform.operatingSystem,
+            }),
+          )
           ..close();
         return;
       }
@@ -814,6 +840,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                       .toList();
                   final savePath =
                       '${dir.path}${Platform.pathSeparator}${lanResolveName(present, match.group(1)!)}';
+                  // DIF-94: un telefono (Android/iPhone) no recibe karaoke _K
+                  // de un emisor viejo. No se escribe nada ni se borra nada.
+                  if (lanMobile && lanIsKaraokeFile(lanBaseName(savePath))) {
+                    await part.drain<void>();
+                    request.response
+                      ..statusCode = 403
+                      ..write('karaoke _K solo entre computadoras')
+                      ..close();
+                    return;
+                  }
                   if (savePath.toLowerCase().endsWith('.lrc')) {
                     // 1.0.20+38: la letra confirmada gana; nunca vuelve a
                     // aproximada ([gmx_approx]).
@@ -1355,6 +1391,8 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       if (response.statusCode == 200) {
         _lanLastPeerIp = targetIp; // 3.1.05: fast-path de reconexion
         final data = jsonDecode(response.body);
+        final String? peerOs = lanPeerOsFromWhoami(data);
+        if (peerOs != null) _peerOs[targetIp] = peerOs;
         if (mounted && _discoveredDevices[targetIp] != data['name']) {
           setState(() => _discoveredDevices[targetIp] = data['name']);
         }
@@ -1643,53 +1681,25 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     });
 
     if (_isPushMode) {
-      late final List<File> files;
+      late List<File> files;
       if (onlyPush != null) {
         files = List<File>.from(onlyPush);
       } else {
-        Set<String> pushQueue = {};
-        if (isDirectoryClone) {
-          final String musicBase = _getBaseMusicPath();
-          pushQueue.addAll(
-            _getFilesRecursively(Directory(_selectedLocalPath!))
-                .map((f) => f.path)
-                .where(
-                  (String p) => !lanSkipOnClone(
-                    musicBase: musicBase,
-                    selectedPath: _selectedLocalPath!,
-                    filePath: p,
-                  ),
-                ),
-          );
-        } else {
-          final Map<String, List<String>> dirNames = <String, List<String>>{};
-          for (String path in _selectedFilesToTransfer) {
-            pushQueue.add(path);
-            if (path.toLowerCase().endsWith('.mp3')) {
-              // 3.1.05: hermanos .lrc/.txt/_K sin distinguir mayusculas; nunca .part.
-              final Directory parent = File(path).parent;
-              if (!dirNames.containsKey(parent.path)) {
-                List<String> names = <String>[];
-                try {
-                  names = await parent
-                      .list(followLinks: false)
-                      .where((e) => e is File)
-                      .map((e) => lanBaseName(e.path))
-                      .toList();
-                } catch (_) {}
-                dirNames[parent.path] = names;
-              }
-              for (final String name in lanCompanions(
-                lanBaseName(path),
-                dirNames[parent.path]!,
-                withKaraoke: _sendKaraoke,
-              )) {
-                pushQueue.add('${parent.path}${Platform.pathSeparator}$name');
-              }
-            }
-          }
-        }
-        files = pushQueue.map((p) => File(p)).toList();
+        // DIF-93: la cola PUSH se arma en [lanPushQueue] (probable en pruebas).
+        files = await lanPushQueue(
+          selected: _selectedFilesToTransfer.toList(),
+          directoryClone: isDirectoryClone,
+          selectedLocalPath: _selectedLocalPath!,
+          musicBase: _getBaseMusicPath(),
+          sendKaraoke: _karaokeOn,
+        );
+      }
+      // DIF-94: destino telefono (o remoto desconocido): ningun _K viaja,
+      // tampoco uno elegido a mano ni un reintento.
+      if (!_karaokeOn) {
+        files = files
+            .where((File f) => !lanIsKaraokeFile(lanBaseName(f.path)))
+            .toList();
       }
       setState(() => _totalFiles = files.length);
 
@@ -1858,12 +1868,18 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         }
       }
     } else {
-      final files = onlyPull != null
+      List<dynamic> files = onlyPull != null
           ? <dynamic>[
               for (final String name in onlyPull)
                 <String, dynamic>{'name': name},
             ]
           : _remoteToPull();
+      // DIF-94: este equipo es un telefono: no se extrae ningun _K.
+      if (!_karaokeOn) {
+        files = files
+            .where((dynamic r) => !lanIsKaraokeFile(_remoteName(r)))
+            .toList();
+      }
       setState(() => _totalFiles = files.length);
 
       final localDir = Directory(_selectedLocalPath!);
@@ -2043,7 +2059,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
   /// 3.1.15: lo que se extrae del remoto, con o sin los _K.mp3.
   List<dynamic> _remoteToPull() => _currentRemoteFiles
-      .where((dynamic r) => _sendKaraoke || !lanIsKaraokeMp3('${r['name']}'))
+      .where((dynamic r) => _karaokeOn || !lanIsKaraokeFile('${r['name']}'))
       .toList();
 
   void _retryFailed() {
@@ -2827,16 +2843,18 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                                 const Color(0xFF00FFFF),
                                 () => setState(() => _isPushMode = false),
                               ),
-                              _lanPill(
-                                '_K',
-                                _sendKaraoke,
-                                const Color(0xFFFF00FF),
-                                _isTransferring
-                                    ? null
-                                    : () => setState(
-                                        () => _sendKaraoke = !_sendKaraoke,
-                                      ),
-                              ),
+                              // DIF-94: sin opcion _K si el destino es telefono.
+                              if (_karaokeDestOk)
+                                _lanPill(
+                                  '_K',
+                                  _sendKaraoke,
+                                  const Color(0xFFFF00FF),
+                                  _isTransferring
+                                      ? null
+                                      : () => setState(
+                                          () => _sendKaraoke = !_sendKaraoke,
+                                        ),
+                                ),
                               _lanPill(
                                 'WIPE',
                                 false,
@@ -3132,21 +3150,24 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                       ),
                       const SizedBox(width: 10),
                       // 3.1.15: transferir con o sin las pistas karaoke (_K.mp3).
-                      FilterChip(
-                        selectedColor: const Color(
-                          0xFFFF00FF,
-                        ).withValues(alpha: 0.2),
-                        backgroundColor: Colors.black,
-                        label: const Text(
-                          "CON _K",
-                          style: TextStyle(color: Colors.white, fontSize: 11),
+                      // DIF-94: sin opcion _K si el destino es telefono.
+                      if (_karaokeDestOk) ...<Widget>[
+                        FilterChip(
+                          selectedColor: const Color(
+                            0xFFFF00FF,
+                          ).withValues(alpha: 0.2),
+                          backgroundColor: Colors.black,
+                          label: const Text(
+                            "CON _K",
+                            style: TextStyle(color: Colors.white, fontSize: 11),
+                          ),
+                          selected: _sendKaraoke,
+                          onSelected: _isTransferring
+                              ? null
+                              : (v) => setState(() => _sendKaraoke = v),
                         ),
-                        selected: _sendKaraoke,
-                        onSelected: _isTransferring
-                            ? null
-                            : (v) => setState(() => _sendKaraoke = v),
-                      ),
-                      const SizedBox(width: 25),
+                        const SizedBox(width: 25),
+                      ],
                       // 🛠️ BOTÓN DE WIPE RÁPIDO
                       ElevatedButton.icon(
                         onPressed:
@@ -3372,4 +3393,95 @@ bool appendWishlistLine(String dir, String song, {DateTime? now}) {
   final String timestamp = (now ?? DateTime.now()).toString().split('.').first;
   file.writeAsStringSync('[$timestamp] - $song\n', mode: FileMode.append);
   return true;
+}
+
+/// DIF-93: archivos que arma la cola PUSH de LAN Sync (lo que se envia).
+/// Clon de carpeta: todo lo sincronizable, recursivo, sin auxiliares.
+/// Seleccion: cada archivo elegido mas sus hermanos de la misma carpeta
+/// (`.lrc`, `.txt`, `_K` si [sendKaraoke]), sin distinguir mayusculas.
+/// Con [sendKaraoke] en false no entra ningun karaoke `_K`.
+Future<List<File>> lanPushQueue({
+  required List<String> selected,
+  required bool directoryClone,
+  required String selectedLocalPath,
+  required String musicBase,
+  required bool sendKaraoke,
+}) async {
+  final Set<String> pushQueue = <String>{};
+  if (directoryClone) {
+    pushQueue.addAll(
+      lanSyncFilesRecursively(Directory(selectedLocalPath), sendKaraoke)
+          .map((File f) => f.path)
+          .where(
+            (String p) => !lanSkipOnClone(
+              musicBase: musicBase,
+              selectedPath: selectedLocalPath,
+              filePath: p,
+            ),
+          ),
+    );
+  } else {
+    final Map<String, List<String>> dirNames = <String, List<String>>{};
+    for (final String path in selected) {
+      pushQueue.add(path);
+      if (path.toLowerCase().endsWith('.mp3')) {
+        // 3.1.05: hermanos .lrc/.txt/_K sin distinguir mayusculas; nunca .part.
+        final Directory parent = File(path).parent;
+        if (!dirNames.containsKey(parent.path)) {
+          List<String> names = <String>[];
+          try {
+            names = await parent
+                .list(followLinks: false)
+                .where((e) => e is File)
+                .map((e) => lanBaseName(e.path))
+                .toList();
+          } catch (_) {}
+          dirNames[parent.path] = names;
+        }
+        for (final String name in lanCompanions(
+          lanBaseName(path),
+          dirNames[parent.path]!,
+          withKaraoke: sendKaraoke,
+        )) {
+          pushQueue.add('${parent.path}${Platform.pathSeparator}$name');
+        }
+      }
+    }
+  }
+  // DIF-94: destino telefono (o remoto desconocido): ningun _K viaja,
+  // tampoco uno elegido a mano.
+  return <File>[
+    for (final String p in pushQueue)
+      if (sendKaraoke || !lanIsKaraokeFile(lanBaseName(p))) File(p),
+  ];
+}
+
+/// Archivos sincronizables de [dir] y subcarpetas (profundidad 5), sin
+/// carpetas ocultas. Sin [sendKaraoke] no incluye karaoke `_K`.
+List<File> lanSyncFilesRecursively(
+  Directory dir,
+  bool sendKaraoke, [
+  int depth = 0,
+]) {
+  if (depth > 5) return <File>[];
+  final List<File> result = <File>[];
+  try {
+    final List<FileSystemEntity> entities = dir.listSync(
+      recursive: false,
+      followLinks: false,
+    );
+    for (final FileSystemEntity e in entities) {
+      if (e is File) {
+        if (lanSyncable(e.path) && (sendKaraoke || !lanIsKaraokeFile(e.path))) {
+          result.add(e);
+        }
+      } else if (e is Directory) {
+        final String name = e.path.split(Platform.pathSeparator).last;
+        if (!name.startsWith('.') && !name.startsWith(r'$')) {
+          result.addAll(lanSyncFilesRecursively(e, sendKaraoke, depth + 1));
+        }
+      }
+    }
+  } catch (_) {}
+  return result;
 }

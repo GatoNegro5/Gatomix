@@ -243,3 +243,46 @@ String? lanWipeTarget(String? rel) {
   if (s.any((String x) => x.startsWith('.'))) return null;
   return s.join('/');
 }
+
+/// DIF-94: archivo de karaoke: `<base>_K.mp3`, `<base>_K.lrc` o
+/// `<base>_K.txt` (sin distinguir mayusculas; nunca `.part`).
+bool lanIsKaraokeFile(String name) {
+  final String n = lanBaseName(name).toLowerCase();
+  if (lanIsPart(n)) return false;
+  return n.endsWith('_k.mp3') || n.endsWith('_k.lrc') || n.endsWith('_k.txt');
+}
+
+/// DIF-94: plataforma del equipo remoto segun `/api/whoami`. Campo `os`
+/// (apps nuevas) o el prefijo del nombre `SO - equipo` (apps viejas).
+/// null si no se sabe (conexion manual, sin respuesta).
+String? lanPeerOsFromWhoami(Object? data) {
+  if (data is! Map) return null;
+  final Object? os = data['os'];
+  if (os is String && os.trim().isNotEmpty) return os.trim().toLowerCase();
+  final String name = '${data['name'] ?? ''}'.trim().toLowerCase();
+  final int cut = name.indexOf(' - ');
+  if (cut <= 0) return null;
+  return name.substring(0, cut).trim();
+}
+
+bool _lanOsIsPhone(String os) => os == 'android' || os == 'ios';
+
+bool _lanOsIsDesktop(String os) =>
+    os == 'windows' || os == 'macos' || os == 'linux';
+
+/// DIF-94 (Gabriel 2026-12-10): los karaoke `_K` solo viajan entre
+/// computadoras. La regla la decide la plataforma del DESTINO:
+/// - PUSH: destino = equipo remoto ([peerOs]).
+/// - PULL: destino = este equipo ([localOs]).
+/// Telefono (Android/iPhone) como destino: nunca `_K`. Si no se sabe que es
+/// el remoto, tampoco (por si es un telefono).
+bool lanKaraokeAllowed({
+  required bool push,
+  required String localOs,
+  required String? peerOs,
+}) {
+  final String? dest = push ? peerOs?.toLowerCase() : localOs.toLowerCase();
+  if (dest == null) return false;
+  if (_lanOsIsPhone(dest)) return false;
+  return _lanOsIsDesktop(dest);
+}
