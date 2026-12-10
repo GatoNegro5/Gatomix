@@ -141,7 +141,7 @@ class RadioScreenSlots {
 
 const Color _fire = GatoMixTheme.fire;
 const Color _muted = GatoMixTheme.textMuted;
-const double _headerH = 44;
+const double _headerH = 50;
 const double _nextH = 64;
 const double _rowH = 52;
 const double _barH = 54;
@@ -169,9 +169,7 @@ class RadioScreen extends StatelessWidget {
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints c) {
           final bool wide = c.maxWidth > c.maxHeight;
-          return wide
-              ? _landscape(context, c.maxWidth)
-              : _portrait(context);
+          return wide ? _landscape(context, c.maxWidth) : _portrait(context);
         },
       ),
     );
@@ -238,26 +236,47 @@ class RadioScreen extends StatelessWidget {
         }
       },
       itemBuilder: (BuildContext _) => <PopupMenuEntry<String>>[
-        _item('inbox', Icons.inbox, 'Canciones nuevas por revisar ($n)',
-            'Bajadas de internet que esperan tu OK', accent: true),
-        _item('internet', Icons.cloud, 'Sumar canciones nuevas de internet',
-            model.internetOn
-                ? 'Encendido: tu música + nuevas del género'
-                : 'Apagado: solo suena tu música',
-            trailing: IgnorePointer(
-              child: Switch(
-                value: model.internetOn,
-                activeThumbColor: _fire,
-                onChanged: (bool _) {},
-              ),
-            )),
-        _item('add', Icons.add, 'Agregar canciones',
-            'Busca y suma canciones a mano'),
-        _item('disc', Icons.album, 'Vista disco',
-            'La canción a pantalla completa'),
+        _item(
+          'inbox',
+          Icons.inbox,
+          'Canciones nuevas por revisar ($n)',
+          'Bajadas de internet que esperan tu OK',
+          accent: true,
+        ),
+        _item(
+          'internet',
+          Icons.cloud,
+          'Sumar canciones nuevas de internet',
+          model.internetOn
+              ? 'Encendido: tu música + nuevas del género'
+              : 'Apagado: solo suena tu música',
+          trailing: IgnorePointer(
+            child: Switch(
+              value: model.internetOn,
+              activeThumbColor: _fire,
+              onChanged: (bool _) {},
+            ),
+          ),
+        ),
+        _item(
+          'add',
+          Icons.add,
+          'Agregar canciones',
+          'Busca y suma canciones a mano',
+        ),
+        _item(
+          'disc',
+          Icons.album,
+          'Vista disco',
+          'La canción a pantalla completa',
+        ),
         if (actions.onSimilarStation != null)
-          _item('similar', Icons.auto_awesome, 'Estación desde esta canción',
-              'Canciones que suenan parecido a la que está sonando'),
+          _item(
+            'similar',
+            Icons.auto_awesome,
+            'Estación desde esta canción',
+            'Canciones que suenan parecido a la que está sonando',
+          ),
       ],
     );
   }
@@ -306,7 +325,9 @@ class RadioScreen extends StatelessWidget {
   Widget _internetToggle() {
     final bool on = model.internetOn;
     return Tooltip(
-      message: on ? 'Nuevas de Internet: encendido' : 'Nuevas de Internet: apagado',
+      message: on
+          ? 'Nuevas de Internet: encendido'
+          : 'Nuevas de Internet: apagado',
       child: InkWell(
         key: const Key('radio-internet-toggle'),
         borderRadius: BorderRadius.circular(10),
@@ -354,17 +375,13 @@ class RadioScreen extends StatelessWidget {
           slots.menuButton,
           const SizedBox(width: 6),
           Flexible(child: _logo()),
-          if (withTabs)
-            Expanded(
-              flex: 3,
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: slots.modeTabs,
-                ),
-              ),
-            )
-          else
+          // DIF-88: las pestanas a su tamano (nunca diminutas); el logo
+          // cede espacio primero.
+          if (withTabs) ...<Widget>[
+            const Spacer(),
+            slots.modeTabs,
+            const Spacer(),
+          ] else
             const Spacer(),
           _internetToggle(),
           ...slots.headerActions,
@@ -396,7 +413,8 @@ class RadioScreen extends StatelessWidget {
             Flexible(
               child: Text(
                 'Radio · ${model.genre}',
-                maxLines: 1,
+                // DIF-88: la estacion completa (hasta 3 lineas), sin "CO...".
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: _fire,
@@ -458,7 +476,8 @@ class RadioScreen extends StatelessWidget {
               icon: Icon(
                 Icons.shuffle_rounded,
                 size: 24,
-                color: model.shuffle ? _fire : Colors.white38,
+                // DIF-88: apagado tambien se ve (antes white38).
+                color: model.shuffle ? _fire : Colors.white70,
               ),
             ),
             IconButton(
@@ -507,7 +526,7 @@ class RadioScreen extends StatelessWidget {
     return Container(
       key: const Key('radio-next'),
       height: _nextH,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
         color: GatoMixTheme.bgPanel,
         border: Border.all(color: GatoMixTheme.borderSubtle),
@@ -517,43 +536,48 @@ class RadioScreen extends StatelessWidget {
         children: <Widget>[
           _Thumb(seed: n?.artist ?? '', side: 42),
           const SizedBox(width: 10),
+          // DIF-88: con letra grande del sistema (x1.3) las 3 lineas no
+          // cabian en los 64 dp (desborde de 13 px).
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  radioNextLabel(
-                    mixOutMs: model.mixOutMs,
-                    positionMs: model.position.inMilliseconds,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _fire,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                Text(
-                  n?.title ?? 'La Radio está eligiendo la siguiente…',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (n != null && n.artist.isNotEmpty)
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.1,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
                   Text(
-                    n.artist,
+                    radioNextLabel(
+                      mixOutMs: model.mixOutMs,
+                      positionMs: model.position.inMilliseconds,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _muted, fontSize: 11),
+                    style: const TextStyle(
+                      color: _fire,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
                   ),
-              ],
+                  Text(
+                    n?.title ?? 'La Radio está eligiendo la siguiente…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (n != null && n.artist.isNotEmpty)
+                    Text(
+                      n.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11),
+                    ),
+                ],
+              ),
             ),
           ),
           if (n != null) slots.rowBpm(n.path),
@@ -612,7 +636,9 @@ class RadioScreen extends StatelessWidget {
   Widget _row(int i, RadioRow r) {
     return InkWell(
       key: Key('radio-queue-row-$i'),
-      onTap: actions.onPlayRow == null ? null : () => actions.onPlayRow!(r.index),
+      onTap: actions.onPlayRow == null
+          ? null
+          : () => actions.onPlayRow!(r.index),
       child: Container(
         height: _rowH,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -693,11 +719,19 @@ class RadioScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
             child: Row(
               children: <Widget>[
-                _navButton('radio-nav-genres', kRadioTabGenres,
-                    Icons.library_music, 'Géneros'),
+                _navButton(
+                  'radio-nav-genres',
+                  kRadioTabGenres,
+                  Icons.library_music,
+                  'Géneros',
+                ),
                 const SizedBox(width: 8),
-                _navButton('radio-nav-folders', kRadioTabFolders,
-                    Icons.folder_open, 'Carpetas'),
+                _navButton(
+                  'radio-nav-folders',
+                  kRadioTabFolders,
+                  Icons.folder_open,
+                  'Carpetas',
+                ),
               ],
             ),
           ),
@@ -737,14 +771,18 @@ class RadioScreen extends StatelessWidget {
                           ? 'La Radio está eligiendo canciones…'
                           : 'Después de «Sigue» no hay más por ahora',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white38, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 12,
+                      ),
                     ),
                   )
                 : ListView.builder(
                     key: const Key('radio-queue-list'),
                     itemExtent: _rowH,
                     itemCount: model.rows.length,
-                    itemBuilder: (BuildContext _, int i) => _row(i, model.rows[i]),
+                    itemBuilder: (BuildContext _, int i) =>
+                        _row(i, model.rows[i]),
                   ),
           ),
           Container(
@@ -804,7 +842,10 @@ class RadioScreen extends StatelessWidget {
                   child: LayoutBuilder(
                     builder: (BuildContext context, BoxConstraints c) {
                       const double gap = 10;
-                      final double rowH = math.max(0, c.maxHeight - _nextH - gap);
+                      final double rowH = math.max(
+                        0,
+                        c.maxHeight - _nextH - gap,
+                      );
                       final double side = math.min(
                         rowH,
                         math.min(c.maxWidth * 0.46, 300),

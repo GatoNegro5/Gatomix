@@ -94,11 +94,7 @@ void main() {
     final ProviderContainer c = ProviderContainer(
       overrides: [
         vibeHubProvider.overrideWith(
-          () => _Hub(
-            hubCalls,
-            fiesta: fiesta,
-            discoveryDelay: discoveryDelay,
-          ),
+          () => _Hub(hubCalls, fiesta: fiesta, discoveryDelay: discoveryDelay),
         ),
         liveDjProvider.overrideWith(
           () => _Live(live ?? LiveDjState(), liveCalls),
@@ -420,8 +416,9 @@ void main() {
         await t.tap(find.byKey(const Key('dj-lyrics-toggle')));
         await t.pump();
         await t.pump(const Duration(milliseconds: 50));
-        expect(find.byKey(const Key('dj-lyrics-panel')), findsOneWidget);
-        expect(find.text(kDjNoLyrics), findsOneWidget);
+        // DIF-89 (Gabriel 2026-12-10): sin letra no hay caja ni aviso.
+        expect(find.byKey(const Key('dj-lyrics-panel')), findsNothing);
+        expect(find.text(kDjNoLyrics), findsNothing);
         expect(t.takeException(), isNull, reason: 'overflow letras ${v.$1}');
         expect(saved()['lyrics'], isTrue);
         expect(calls, isEmpty, reason: 'Letras no toca el audio');

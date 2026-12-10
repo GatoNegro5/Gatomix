@@ -255,28 +255,49 @@ class DjLyricsButton extends ConsumerWidget {
             border: Border.all(color: on ? color : Colors.white24),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: compact ? 80 : 110),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.lyrics_outlined, size: 14, color: color),
-                  const SizedBox(width: 3),
-                  Text(
-                    kDjLyricsLabel,
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
+          // DIF-88: en el telefono icono y nombre a 44 dp, sin achicarse.
+          child: compact
+              ? SizedBox(
+                  height: 36,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Icon(Icons.lyrics_outlined, size: 18, color: color),
+                      Text(
+                        kDjLyricsLabel,
+                        maxLines: 1,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: on ? color : Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: compact ? 80 : 110),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(Icons.lyrics_outlined, size: 14, color: color),
+                        const SizedBox(width: 3),
+                        Text(
+                          kDjLyricsLabel,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: color,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
+                ),
         ),
       ),
     );
@@ -287,6 +308,19 @@ class DjLyricsButton extends ConsumerWidget {
 /// [TheaterLyricsView] de Mix con Letra sin cambiarlo; al entrar la pista
 /// nueva en la mezcla cambia a su letra. Sin letra: "Sin letra" (el audio
 /// no se entera).
+/// DIF-89: la que suena tiene letra (las pantallas del telefono solo
+/// reservan lugar para la letra si la hay).
+bool djLyricsReady(WidgetRef ref) {
+  final String? path = ref.watch(
+    liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+  );
+  if (path == null) return false;
+  final List<DjLyricLine>? l = ref
+      .watch(djLyricsProvider(path))
+      .whenOrNull(data: (List<DjLyricLine> l) => l);
+  return l != null && l.isNotEmpty;
+}
+
 class DjLyricsPanel extends ConsumerWidget {
   const DjLyricsPanel({super.key, this.compact = false, this.fill = false});
 
@@ -300,20 +334,17 @@ class DjLyricsPanel extends ConsumerWidget {
     final String? path = ref.watch(
       liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
     );
-    final Widget body;
-    if (path == null) {
-      body = _empty();
-    } else {
-      final AsyncValue<List<DjLyricLine>> lines = ref.watch(
-        djLyricsProvider(path),
-      );
-      body = lines.when(
-        data: (List<DjLyricLine> l) =>
-            l.isEmpty ? _empty() : _DjLyricsWheel(lines: l, compact: compact),
-        loading: () => const SizedBox.shrink(),
-        error: (Object _, StackTrace _) => _empty(),
-      );
+    // DIF-89 (Gabriel 2026-12-10): sin letra no hay caja gris ni "Sin
+    // letra"; la pantalla usa ese lugar.
+    final List<DjLyricLine>? l = path == null
+        ? null
+        : ref
+              .watch(djLyricsProvider(path))
+              .whenOrNull(data: (List<DjLyricLine> l) => l);
+    if (l == null || l.isEmpty) {
+      return const SizedBox.shrink(key: Key('dj-lyrics-none'));
     }
+    final Widget body = _DjLyricsWheel(lines: l, compact: compact);
     return Container(
       key: const Key('dj-lyrics-panel'),
       height: fill ? null : (compact ? 104 : 140),
@@ -326,14 +357,6 @@ class DjLyricsPanel extends ConsumerWidget {
       child: ClipRect(child: body),
     );
   }
-
-  Widget _empty() => const Center(
-    child: Text(
-      kDjNoLyrics,
-      key: Key('dj-lyrics-empty'),
-      style: TextStyle(color: Colors.white38, fontSize: 13),
-    ),
-  );
 }
 
 class _DjLyricsWheel extends ConsumerWidget {

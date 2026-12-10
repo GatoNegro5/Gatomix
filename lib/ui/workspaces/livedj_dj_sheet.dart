@@ -72,23 +72,48 @@ class LiveDjModeDjButton extends StatelessWidget {
             horizontal: compact ? 6 : 10,
             vertical: 4,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              const Icon(Icons.tune_rounded, size: 22, color: Colors.white70),
-              if (!compact) ...<Widget>[
-                const SizedBox(width: 6),
-                const Text(
-                  'Modo DJ',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+          // DIF-88: en el telefono el icono lleva su nombre debajo.
+          child: compact
+              ? const SizedBox(
+                  height: 44,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Icon(Icons.tune_rounded, size: 22, color: Colors.white),
+                      Text(
+                        'Modo DJ',
+                        maxLines: 1,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.tune_rounded,
+                      size: 22,
+                      color: Colors.white70,
+                    ),
+                    if (!compact) ...<Widget>[
+                      const SizedBox(width: 6),
+                      const Text(
+                        'Modo DJ',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-            ],
-          ),
         ),
       ),
     );

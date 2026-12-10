@@ -131,15 +131,13 @@ class AutomixModeView extends ConsumerWidget {
       ),
       modeTabs: const DjModeBar(compact: true),
       headerActions: <Widget>[
-        IconButton(
+        // DIF-88: con su nombre (antes un disco naranja sin rotulo).
+        DjHeaderIcon(
           key: const Key('automix-disc'),
+          icon: Icons.album,
+          label: 'Disco',
           tooltip: 'Vista disco',
-          onPressed: ports.onDiscView,
-          icon: const Icon(
-            Icons.album,
-            size: 26,
-            color: GatoMixTheme.syncActive,
-          ),
+          onTap: ports.onDiscView,
         ),
         const DjLyricsButton(compact: true),
         const SizedBox(width: 4),
@@ -154,10 +152,12 @@ class AutomixModeView extends ConsumerWidget {
       rowBpm: (String p) => LiveDjBpmBadge(path: p),
       rowLyric: (String p) => ApproxLyricIcon(path: p),
       rowNewActions: ports.newActions,
-      lyrics: lyricsOn
+      lyrics: lyricsOn && djLyricsReady(ref)
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
-      lyricsFull: lyricsOn ? const DjLyricsPanel(fill: true) : null,
+      lyricsFull: lyricsOn && djLyricsReady(ref)
+          ? const DjLyricsPanel(fill: true)
+          : null,
     );
 
     return DjPhoneScreen(

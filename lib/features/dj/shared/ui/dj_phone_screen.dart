@@ -152,7 +152,7 @@ class DjPhoneSlots {
 
 const Color _fire = GatoMixTheme.fire;
 const Color _muted = GatoMixTheme.textMuted;
-const double _headerH = 44;
+const double _headerH = 50;
 const double _rowH = 52;
 const double _barH = 54;
 const double _navH = 44;
@@ -215,14 +215,13 @@ class DjPhoneScreen extends StatelessWidget {
           slots.menuButton,
           const SizedBox(width: 6),
           Flexible(child: _logo()),
-          if (withTabs)
-            Expanded(
-              flex: 3,
-              child: Center(
-                child: FittedBox(fit: BoxFit.scaleDown, child: slots.modeTabs),
-              ),
-            )
-          else
+          // DIF-88: las pestanas a su tamano (nunca diminutas); el logo
+          // cede espacio primero.
+          if (withTabs) ...<Widget>[
+            const Spacer(),
+            slots.modeTabs,
+            const Spacer(),
+          ] else
             const Spacer(),
           ...slots.headerActions,
           const SizedBox(width: 6),
@@ -253,7 +252,8 @@ class DjPhoneScreen extends StatelessWidget {
             Flexible(
               child: Text(
                 model.chipLabel,
-                maxLines: 1,
+                // DIF-88: la estacion completa (hasta 3 lineas), sin "CO...".
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: _fire,
@@ -334,7 +334,8 @@ class DjPhoneScreen extends StatelessWidget {
           icon: Icon(
             Icons.shuffle_rounded,
             size: 24,
-            color: model.shuffle ? _fire : Colors.white38,
+            // DIF-88: apagado tambien se ve (antes white38).
+            color: model.shuffle ? _fire : Colors.white70,
           ),
         ),
         IconButton(
@@ -732,7 +733,8 @@ class DjPhoneScreen extends StatelessWidget {
                               children: <Widget>[
                                 // Con letra: sin portada, asi la letra usa
                                 // todo el ancho del centro.
-                                if (slots.lyrics == null && side >= 96) ...<Widget>[
+                                if (slots.lyrics == null &&
+                                    side >= 96) ...<Widget>[
                                   _coverBox(side),
                                   const SizedBox(width: 16),
                                 ],
@@ -1114,6 +1116,58 @@ class _BarButton extends StatelessWidget {
 
 /// Gabriel 2026-12-10: caja de la letra en el telefono con boton de pantalla
 /// completa (y volver). La letra misma (rueda) no cambia.
+/// DIF-88: icono de la cabecera del telefono con su nombre debajo (44 dp).
+class DjHeaderIcon extends StatelessWidget {
+  const DjHeaderIcon({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+    this.color = _fire,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, size: 22, color: color),
+                Text(
+                  label,
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DjLyricsBox extends StatelessWidget {
   const _DjLyricsBox({
     required this.prefix,
@@ -1129,37 +1183,38 @@ class _DjLyricsBox extends StatelessWidget {
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: true,
-        pageBuilder: (BuildContext ctx, Animation<double> _, Animation<double> _) =>
-            Scaffold(
-              key: Key('$prefix-lyrics-fullscreen'),
-              backgroundColor: GatoMixTheme.bgDark,
-              body: SafeArea(
-                child: Stack(
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 52, 16, 16),
-                        child: full,
-                      ),
-                    ),
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: IconButton(
-                        key: Key('$prefix-lyrics-close'),
-                        tooltip: 'Volver',
-                        iconSize: 30,
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        icon: const Icon(
-                          Icons.fullscreen_exit_rounded,
-                          color: Colors.white,
+        pageBuilder:
+            (BuildContext ctx, Animation<double> _, Animation<double> _) =>
+                Scaffold(
+                  key: Key('$prefix-lyrics-fullscreen'),
+                  backgroundColor: GatoMixTheme.bgDark,
+                  body: SafeArea(
+                    child: Stack(
+                      children: <Widget>[
+                        Positioned.fill(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 52, 16, 16),
+                            child: full,
+                          ),
                         ),
-                      ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: IconButton(
+                            key: Key('$prefix-lyrics-close'),
+                            tooltip: 'Volver',
+                            iconSize: 30,
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(
+                              Icons.fullscreen_exit_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
       ),
     );
   }

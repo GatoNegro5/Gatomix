@@ -135,8 +135,7 @@ class RadioModeView extends ConsumerWidget {
         accent: GatoMixTheme.syncActive,
         open: menuOpen,
         expand: false,
-        onTap: () =>
-            ref.read(mobileNavOpenProvider.notifier).state = !menuOpen,
+        onTap: () => ref.read(mobileNavOpenProvider.notifier).state = !menuOpen,
       ),
       modeTabs: const DjModeBar(compact: true),
       headerActions: const <Widget>[
@@ -147,7 +146,7 @@ class RadioModeView extends ConsumerWidget {
       cover: RadioCover(artist: now.artist),
       nowBpm: LiveDjBpmChip(path: path),
       rowBpm: (String p) => LiveDjBpmBadge(path: p),
-      lyrics: lyricsOn
+      lyrics: lyricsOn && djLyricsReady(ref)
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
     );
