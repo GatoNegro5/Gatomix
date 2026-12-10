@@ -126,6 +126,7 @@ class RadioScreenSlots {
     required this.nowBpm,
     required this.rowBpm,
     this.lyrics,
+    this.ambient,
   });
 
   final Widget menuButton;
@@ -137,6 +138,9 @@ class RadioScreenSlots {
 
   /// Letra de la que suena (boton Letras): ocupa el lugar de la portada.
   final Widget? lyrics;
+
+  /// DIF-91: fondo ambiente detras de toda la pantalla (null = apagado).
+  final Widget? ambient;
 }
 
 const Color _fire = GatoMixTheme.fire;
@@ -163,15 +167,26 @@ class RadioScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Widget body = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final bool wide = c.maxWidth > c.maxHeight;
+        return wide ? _landscape(context, c.maxWidth) : _portrait(context);
+      },
+    );
+    final Widget? ambient = slots.ambient;
     return ColoredBox(
       key: const Key('radio-screen'),
       color: GatoMixTheme.bgDark,
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints c) {
-          final bool wide = c.maxWidth > c.maxHeight;
-          return wide ? _landscape(context, c.maxWidth) : _portrait(context);
-        },
-      ),
+      // DIF-91: el fondo ambiente (si esta encendido) va DETRAS de todo.
+      child: ambient == null
+          ? body
+          : Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                Positioned.fill(child: ambient),
+                Positioned.fill(child: body),
+              ],
+            ),
     );
   }
 

@@ -26,6 +26,8 @@ import '../../core/track_name_clean.dart';
 import '../curator_inbox_dialog.dart';
 import '../vibe_hub_view.dart';
 import '../../providers/dj_ui_provider.dart';
+import '../../features/dj/lyrics/proactive_lyrics_provider.dart'
+    show proactiveLyricsProvider;
 import 'dj_mode_bar.dart';
 import 'livedj_folder_picker.dart';
 import 'livedj_layout.dart';
@@ -61,6 +63,8 @@ class LiveDjWorkspace extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // DIF-92: letras proactivas (apagadas por defecto; solo Windows/macOS).
+    ref.watch(proactiveLyricsProvider);
     final compact = liveDjIsMobile();
     final bool playlist = ref.watch(liveDjPlaylistViewProvider);
     // 3.1.48: la vista de la cancion (disco) vuelve tambien al celular.

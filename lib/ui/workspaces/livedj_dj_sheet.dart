@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/genre_mix_fx.dart' show mixFormulaLockedProvider;
+import '../../core/lyrics/lyrics_prefetch_worker.dart'
+    show lyricsPrefetchEnabledOn;
+import '../../core/platform/platform_registry.dart' show PlatformRegistry;
+import '../../providers/dj_ui_provider.dart';
 import '../../providers/livedj_provider.dart';
 import '../../providers/mix_formula.dart';
 import '../../providers/theme_provider.dart';
@@ -132,6 +136,12 @@ class LiveDjModeDjPanel extends ConsumerWidget {
     final String? station = ref.watch(
       vibeHubProvider.select((VibeHubState h) => h.activeStation),
     );
+    final bool ambient = ref.watch(
+      djUiProvider.select((DjUiState u) => u.ambientBackground),
+    );
+    final bool proactive = ref.watch(
+      djUiProvider.select((DjUiState u) => u.proactiveLyrics),
+    );
     final Color mixColor = liveDjMixTypeColor(formula, bypass: bypass);
     final String? path =
         s.currentTrackPath ?? (s.queue.isNotEmpty ? s.queue.first.path : null);
@@ -156,116 +166,164 @@ class LiveDjModeDjPanel extends ConsumerWidget {
       ),
     );
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      child: Column(
-        key: const Key('livedj-mode-dj-panel'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Row(
-            children: <Widget>[
-              Icon(Icons.tune_rounded, size: 18, color: Colors.white),
-              SizedBox(width: 6),
-              Text(
-                kModoDjLabel,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: Column(
+          key: const Key('livedj-mode-dj-panel'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-            ],
-          ),
-          section(
-            'TIPO DE MEZCLA',
-            GestureDetector(
-              key: const Key('dj-mix-type'),
-              onTap: bypass
-                  ? null
-                  : () {
-                      // 3.1.73: elegir a mano fija la curva.
-                      ref.read(mixFormulaLockedProvider.notifier).state = true;
-                      ref
-                          .read(mixFormulaProvider.notifier)
-                          .state = formula == MixFormula.dnaEnergy
-                          ? MixFormula.phraseGrid
-                          : (formula == MixFormula.phraseGrid
-                                ? MixFormula.stealthGap
-                                : MixFormula.dnaEnergy);
-                    },
-              child: Tooltip(
-                message:
-                    '1 DNA 60-80%  ·  2 Phrase 8  ·  3 Stealth sin voz. '
-                    'Toca para cambiar. Nunca cambia la siguiente canción.',
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
+            ),
+            const SizedBox(height: 12),
+            const Row(
+              children: <Widget>[
+                Icon(Icons.tune_rounded, size: 18, color: Colors.white),
+                SizedBox(width: 6),
+                Text(
+                  kModoDjLabel,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: mixColor.withValues(alpha: 0.6)),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    liveDjMixTypeLabel(formula, bypass: bypass),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: mixColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                ),
+              ],
+            ),
+            section(
+              'TIPO DE MEZCLA',
+              GestureDetector(
+                key: const Key('dj-mix-type'),
+                onTap: bypass
+                    ? null
+                    : () {
+                        // 3.1.73: elegir a mano fija la curva.
+                        ref.read(mixFormulaLockedProvider.notifier).state =
+                            true;
+                        ref
+                            .read(mixFormulaProvider.notifier)
+                            .state = formula == MixFormula.dnaEnergy
+                            ? MixFormula.phraseGrid
+                            : (formula == MixFormula.phraseGrid
+                                  ? MixFormula.stealthGap
+                                  : MixFormula.dnaEnergy);
+                      },
+                child: Tooltip(
+                  message:
+                      '1 DNA 60-80%  ·  2 Phrase 8  ·  3 Stealth sin voz. '
+                      'Toca para cambiar. Nunca cambia la siguiente canción.',
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: mixColor.withValues(alpha: 0.6),
+                      ),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      liveDjMixTypeLabel(formula, bypass: bypass),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: mixColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          section(
-            'EFECTO (AUTO / FIJO)',
-            const MixFxBadge(badgeKey: Key('dj-fx-badge')),
-          ),
-          section(
-            'BPM Y PUNTO DE MEZCLA',
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                LiveDjBpmChip(path: path, fontSize: 12),
-                Text(
-                  spotifyNextMixLabel(s),
-                  key: const Key('dj-next-mix'),
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
+            section(
+              'EFECTO (AUTO / FIJO)',
+              const MixFxBadge(badgeKey: Key('dj-fx-badge')),
             ),
-          ),
-          section(
-            'ESTACIÓN',
-            Text(
-              spotifyStationBadge(station),
-              key: const Key('dj-station'),
-              style: const TextStyle(
-                color: Color(0xFFFF5722),
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+            section(
+              'BPM Y PUNTO DE MEZCLA',
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  LiveDjBpmChip(path: path, fontSize: 12),
+                  Text(
+                    spotifyNextMixLabel(s),
+                    key: const Key('dj-next-mix'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
               ),
             ),
-          ),
-        ],
+            section(
+              'ESTACIÓN',
+              Text(
+                spotifyStationBadge(station),
+                key: const Key('dj-station'),
+                style: const TextStyle(
+                  color: Color(0xFFFF5722),
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            // DIF-91: fondo animado con los colores de la portada (apagado por
+            // defecto; sin internet, solo pintura).
+            section(
+              'FONDO',
+              Row(
+                children: <Widget>[
+                  const Expanded(
+                    child: Text(
+                      'Fondo animado con los colores de la portada',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('dj-ambient-switch'),
+                    value: ambient,
+                    onChanged: (bool v) =>
+                        ref.read(djUiProvider.notifier).setAmbientBackground(v),
+                  ),
+                ],
+              ),
+            ),
+            // DIF-92: letras proactivas (solo donde se generan: Windows/macOS).
+            if (lyricsPrefetchEnabledOn(PlatformRegistry.os))
+              section(
+                'LETRAS',
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'Preparar la letra de las que siguen en la cola '
+                        '(unos 7 min por canción)',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                    Switch(
+                      key: const Key('dj-proactive-lyrics-switch'),
+                      value: proactive,
+                      onChanged: (bool v) =>
+                          ref.read(djUiProvider.notifier).setProactiveLyrics(v),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

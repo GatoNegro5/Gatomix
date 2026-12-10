@@ -18,6 +18,7 @@ import 'package:gatomix/ui/workspaces/livedj_workspace.dart'
     show liveDjClearQueueByUser, liveDjQueueSearchProvider;
 
 import '../../../shared/logic/dj_text.dart';
+import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
 import '../../../shared/ui/dj_cover.dart';
 import '../../../shared/ui/dj_phone_ports.dart';
 import '../../../shared/ui/dj_phone_screen.dart';
@@ -144,6 +145,12 @@ class AutomixModeView extends ConsumerWidget {
         const LiveDjModeDjButton(compact: true),
       ],
       cover: DjCover(artist: now.artist),
+      ambient: djAmbientSlot(
+        ref,
+        prefix: 'automix',
+        artist: now.artist,
+        path: path,
+      ),
       nowBpm: LiveDjNowNextBpm(
         now: bpmPair.now,
         next: bpmPair.next,

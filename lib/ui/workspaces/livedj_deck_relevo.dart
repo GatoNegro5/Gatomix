@@ -223,6 +223,10 @@ class DeckRelevo extends StatelessWidget {
   final Color incomingDeck;
   final double beatPhase;
 
+  /// DIF-91: con fondo ambiente detras (lo pone quien la usa), el escenario
+  /// no pinta su degradado fijo para dejarlo ver.
+  final bool transparentStage;
+
   const DeckRelevo({
     super.key,
     required this.t,
@@ -236,6 +240,7 @@ class DeckRelevo extends StatelessWidget {
     this.followingTitle = '',
     this.followingSubtitle = '',
     this.beatPhase = 0,
+    this.transparentStage = false,
   });
 
   @override
@@ -273,12 +278,14 @@ class DeckRelevo extends StatelessWidget {
         return ClipRect(
           child: DecoratedBox(
             key: const Key('relevo-stage'),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF1B3A4B), GatoMixTheme.bgDark],
-              ),
+            decoration: BoxDecoration(
+              gradient: transparentStage
+                  ? null
+                  : const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF1B3A4B), GatoMixTheme.bgDark],
+                    ),
             ),
             child: Stack(
               fit: StackFit.expand,

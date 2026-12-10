@@ -54,6 +54,8 @@ class DjUiState {
   const DjUiState({
     this.mode = DjMode.automix,
     this.lyrics = false,
+    this.ambientBackground = false,
+    this.proactiveLyrics = false,
     this.source = 'genero',
     this.lastGenre,
     this.lastFolder,
@@ -65,6 +67,13 @@ class DjUiState {
   /// Rueda de letras visible bajo la portada.
   final bool lyrics;
 
+  /// DIF-91: fondo animado con los colores de la portada (apagado por defecto).
+  final bool ambientBackground;
+
+  /// DIF-92: preparar la letra de las que siguen en la cola (apagado por
+  /// defecto; solo Windows y macOS la generan).
+  final bool proactiveLyrics;
+
   /// `genero` o `carpeta`: de donde salio lo ultimo que se eligio.
   final String source;
   final String? lastGenre;
@@ -74,6 +83,8 @@ class DjUiState {
   DjUiState copyWith({
     DjMode? mode,
     bool? lyrics,
+    bool? ambientBackground,
+    bool? proactiveLyrics,
     String? source,
     String? lastGenre,
     String? lastFolder,
@@ -81,6 +92,8 @@ class DjUiState {
   }) => DjUiState(
     mode: mode ?? this.mode,
     lyrics: lyrics ?? this.lyrics,
+    ambientBackground: ambientBackground ?? this.ambientBackground,
+    proactiveLyrics: proactiveLyrics ?? this.proactiveLyrics,
     source: source ?? this.source,
     lastGenre: lastGenre ?? this.lastGenre,
     lastFolder: lastFolder ?? this.lastFolder,
@@ -91,6 +104,8 @@ class DjUiState {
     'schema': kDjUiSchema,
     'mode': mode.name,
     'lyrics': lyrics,
+    'ambientBackground': ambientBackground,
+    'proactiveLyrics': proactiveLyrics,
     'source': source,
     'lastGenre': lastGenre,
     'lastFolder': lastFolder,
@@ -103,6 +118,8 @@ class DjUiState {
     return DjUiState(
       mode: djModeFromName(raw['mode']),
       lyrics: raw['lyrics'] == true,
+      ambientBackground: raw['ambientBackground'] == true,
+      proactiveLyrics: raw['proactiveLyrics'] == true,
       source: raw['source'] == 'carpeta' ? 'carpeta' : 'genero',
       lastGenre: str(raw['lastGenre']),
       lastFolder: str(raw['lastFolder']),
@@ -274,6 +291,18 @@ class DjUiNotifier extends Notifier<DjUiState> {
   }
 
   void toggleLyrics() => setLyrics(!state.lyrics);
+
+  void setProactiveLyrics(bool on) {
+    if (state.proactiveLyrics == on) return;
+    state = state.copyWith(proactiveLyrics: on);
+    _write();
+  }
+
+  void setAmbientBackground(bool on) {
+    if (state.ambientBackground == on) return;
+    state = state.copyWith(ambientBackground: on);
+    _write();
+  }
 
   /// Carpeta elegida como fuente (Poner set / Mezclar todo).
   void noteFolder(String path) {

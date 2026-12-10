@@ -17,6 +17,8 @@ import 'livedj_sort_button.dart';
 import '../../providers/mix_formula.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/id3_title_artist.dart';
+import '../../features/dj/shared/ui/dj_ambient_background.dart'
+    show djAmbientSlot;
 import 'livedj_bpm_badge.dart';
 import 'livedj_deck_relevo.dart';
 import 'livedj_mix_marker.dart';
@@ -249,7 +251,17 @@ class _PlayerPaneState extends ConsumerState<_PlayerPane>
       controls: false,
     );
 
-    return LayoutBuilder(
+    // DIF-91: fondo ambiente opcional (apagado por defecto) detras de TODO el
+    // reproductor (escenario y controles).
+    final Widget? ambient = djAmbientSlot(
+      ref,
+      prefix: 'disc',
+      artist: (track == null || track.isEmpty)
+          ? ''
+          : resolveTrackDisplay(file: parseTrackFileName(track)).artist,
+      path: track,
+    );
+    final Widget body = LayoutBuilder(
       builder: (context, constraints) {
         final double maxH = constraints.maxHeight.isFinite
             ? constraints.maxHeight
@@ -275,6 +287,7 @@ class _PlayerPaneState extends ConsumerState<_PlayerPane>
                       outgoingDeck: _outDeck,
                       incomingDeck: _inDeck,
                       beatPhase: _beat.value,
+                      transparentStage: ambient != null,
                     );
                   },
                 ),
@@ -293,6 +306,14 @@ class _PlayerPaneState extends ConsumerState<_PlayerPane>
           ],
         );
       },
+    );
+    if (ambient == null) return body;
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        Positioned.fill(child: ambient),
+        Positioned.fill(child: body),
+      ],
     );
   }
 }

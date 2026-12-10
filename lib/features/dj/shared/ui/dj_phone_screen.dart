@@ -128,6 +128,7 @@ class DjPhoneSlots {
     this.lyrics,
     this.lyricsFull,
     this.underTabs,
+    this.ambient,
   });
 
   final Widget menuButton;
@@ -148,6 +149,9 @@ class DjPhoneSlots {
 
   /// Fila propia del modo bajo el segmentado (Fiesta: Auto/Manual/Todas).
   final Widget? underTabs;
+
+  /// DIF-91: fondo ambiente detras de toda la pantalla (null = apagado).
+  final Widget? ambient;
 }
 
 const Color _fire = GatoMixTheme.fire;
@@ -184,13 +188,24 @@ class DjPhoneScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Widget body = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) =>
+          c.maxWidth > c.maxHeight ? _landscape(c.maxWidth) : _portrait(),
+    );
+    final Widget? ambient = slots.ambient;
     return ColoredBox(
       key: _k('screen'),
       color: GatoMixTheme.bgDark,
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints c) =>
-            c.maxWidth > c.maxHeight ? _landscape(c.maxWidth) : _portrait(),
-      ),
+      // DIF-91: el fondo ambiente (si esta encendido) va DETRAS de todo.
+      child: ambient == null
+          ? body
+          : Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                Positioned.fill(child: ambient),
+                Positioned.fill(child: body),
+              ],
+            ),
     );
   }
 
