@@ -11,6 +11,8 @@ import 'dart:typed_data';
 import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm;
 
 import 'audio_path.dart';
+import 'bailable/bailable_list.dart' show kBailableAlways, kBailableNever;
+import 'bailable/bailable_store.dart';
 import 'fiesta_dance.dart';
 import 'gatomix_store.dart';
 import 'library_guard.dart';
@@ -35,6 +37,14 @@ String _cacheFile(String name) =>
 String fiestaMarksPath() => _cacheFile(kFiestaMarksName);
 String fiestaPulsePath() => _cacheFile(kFiestaPulseName);
 String fiestaFeatsPath() => _cacheFile(kFiestaFeatsName);
+
+int _sizeOf(String path) {
+  try {
+    return File(path).lengthSync();
+  } catch (_) {
+    return 0;
+  }
+}
 
 int _mtimeOf(String path) {
   try {
@@ -90,8 +100,17 @@ class FiestaMarks {
     return out;
   }
 
-  /// Marca de [path] (null = sin marca; decide el puntaje).
+  /// Marca de [path] (null = sin marca; decide el puntaje). DIF-82: las
+  /// canciones de Musica viven en la lista que viaja con la musica
+  /// (`.gatomix_bailable.json`); fuera de Musica sigue el espejo viejo.
   static FiestaMark? of(String path) {
+    final BailableRoot? list = BailableStore.forPath(path);
+    if (list != null) {
+      final String? m = list.markOf(path);
+      if (m == kBailableAlways) return FiestaMark.always;
+      if (m == kBailableNever) return FiestaMark.never;
+      return null;
+    }
     final Object? v = _load()[audioPathKey(path)]?['mark'];
     if (v == 'always') return FiestaMark.always;
     if (v == 'never') return FiestaMark.never;
@@ -100,6 +119,17 @@ class FiestaMarks {
 
   /// Pone o quita (null) la marca de [path] y la guarda en el espejo.
   static Future<void> set(String path, FiestaMark? mark) async {
+    final BailableRoot? list = BailableStore.forPath(path);
+    if (list != null) {
+      list.setMark(
+        path,
+        mark == null
+            ? null
+            : (mark == FiestaMark.always ? kBailableAlways : kBailableNever),
+      );
+      await list.flush();
+      return;
+    }
     final Map<String, Map<String, Object?>> m = _load();
     final String k = audioPathKey(path);
     if (mark == null) {
@@ -121,6 +151,7 @@ class FiestaMarks {
   static void debugReset() {
     _mem = null;
     _memFile = null;
+    BailableStore.debugReset();
   }
 }
 
@@ -219,7 +250,12 @@ class FiestaFeatureCache {
 
   /// Probabilidad bailable guardada de [path] (null = sin analizar con
   /// este modelo o el archivo cambio; [mtimeMs] 0 = no comparar).
-  static double? peekProb(String path, {int mtimeMs = 0}) {
+  static double? peekProb(String path, {int mtimeMs = 0, int size = 0}) {
+    // DIF-82: en Musica manda la lista (ruta relativa + tamano, no mtime).
+    final BailableRoot? list = BailableStore.forPath(path);
+    if (list != null) {
+      return list.probOf(path, model: kFiestaModelVersion, size: size);
+    }
     final Map<String, Object?>? e = _load()[audioPathKey(path)];
     if (e == null) return null;
     final Object? m = e['mtimeMs'];
@@ -236,6 +272,11 @@ class FiestaFeatureCache {
     double prob,
     int mtimeMs,
   ) {
+    final BailableRoot? list = BailableStore.forPath(path);
+    if (list != null) {
+      list.put(path, feats, prob, model: kFiestaModelVersion, size: _sizeOf(path));
+      return;
+    }
     _load()[audioPathKey(path)] = <String, Object?>{
       ...feats,
       'prob': prob,
@@ -249,6 +290,9 @@ class FiestaFeatureCache {
   static Future<void> flush() async {
     _saveTimer?.cancel();
     _saveTimer = null;
+    try {
+      await BailableStore.flushAll();
+    } catch (_) {}
     final Map<String, Map<String, Object?>>? m = _mem;
     if (m == null) return;
     try {
@@ -265,6 +309,7 @@ class FiestaFeatureCache {
     _saveTimer = null;
     _mem = null;
     _memFile = null;
+    BailableStore.debugReset();
   }
 }
 
@@ -278,7 +323,11 @@ Future<double?> analyzeFiestaFeatures(
   bool offMain = false,
 }) async {
   final int mt = _mtimeOf(path);
-  final double? cached = FiestaFeatureCache.peekProb(path, mtimeMs: mt);
+  final double? cached = FiestaFeatureCache.peekProb(
+    path,
+    mtimeMs: mt,
+    size: _sizeOf(path),
+  );
   if (cached != null) return cached;
   final Future<double?> Function(String)? fake = debugFiestaAnalyze;
   if (fake != null) {
@@ -368,6 +417,10 @@ DanceInputs? fiestaDanceInputsOf(String path) {
 
 /// Carga a memoria el ADN de las carpetas de [paths] (solo lectura).
 Future<void> warmFiestaDance(Iterable<String> paths) async {
+  // DIF-82: otro dispositivo pudo pisar la lista o dejar copias `(1)`.
+  try {
+    await BailableStore.refreshAll();
+  } catch (_) {}
   await warmTrackDnaFor(paths);
 }
 

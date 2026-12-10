@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gatomix/core/bailable/bailable_list.dart';
 import 'package:gatomix/core/fiesta_dance.dart';
 import 'package:gatomix/core/fiesta_dance_store.dart';
 import 'package:gatomix/core/library_guard.dart';
@@ -67,8 +68,20 @@ void main() {
   /// Olvida lo analizado (memoria y archivo del espejo).
   void forgetAnalysis() {
     FiestaFeatureCache.debugReset();
-    final File f = File(fiestaFeatsPath());
-    if (f.existsSync()) f.deleteSync();
+    for (final File f in <File>[
+      File(fiestaFeatsPath()),
+      File('$music$_s$kBailableFileName'),
+    ]) {
+      if (f.existsSync()) f.deleteSync();
+    }
+    final Directory cache = Directory(libraryCacheRoot());
+    if (cache.existsSync()) {
+      for (final FileSystemEntity e in cache.listSync()) {
+        if (e is File && e.path.contains('fiesta_bailable_master')) {
+          e.deleteSync();
+        }
+      }
+    }
   }
 
   setUp(() {
@@ -356,9 +369,7 @@ void main() {
     final File b = song('Salsa/Lenta.mp3');
     final double? pa = await analyzeFiestaFeatures(a.path);
     final double? pb = await analyzeFiestaFeatures(b.path);
-    FiestaFeatureCache.debugReset();
-    final File feats = File(fiestaFeatsPath());
-    if (feats.existsSync()) feats.deleteSync();
+    forgetAnalysis();
     final double? qa = await analyzeFiestaFeatures(a.path, offMain: true);
     final double? qb = await analyzeFiestaFeatures(b.path, offMain: true);
     expect(qa, isNotNull);

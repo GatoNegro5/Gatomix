@@ -23,6 +23,7 @@ import 'core/audio/dj_audio_handler.dart';
 import 'core/beat_this_model_assets.dart';
 import 'core/similitud/clap2_model_assets.dart';
 import 'core/similitud/similitud_boot.dart';
+import 'features/fiesta/prefetch/bailable_list_boot.dart';
 import 'features/fiesta/prefetch/fiesta_prefetch_android.dart';
 import 'core/brand_paths.dart' show migrateBrandCache;
 import 'core/hal/platform_strategy.dart';
@@ -131,6 +132,9 @@ Future<void> main([List<String> args = const []]) async {
     // DIF-81: puntaje bailable de toda Musica en segundo plano (solo Android,
     // solo cargando y sin musica sonando). Nunca bloquea.
     startFiestaPrefetch();
+    // DIF-82: lista bailable portatil (.gatomix_bailable.json en Musica): en
+    // todas las plataformas, mezcla marcas y analisis. Nunca bloquea.
+    startBailableListSync();
 
     // 🛠️ BINDING 3: Inicialización del Motor de Reproducción de Audio (libmpv)
     MediaKit.ensureInitialized();

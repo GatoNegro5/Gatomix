@@ -23,28 +23,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../../../core/audio_path.dart';
+import '../../../core/bailable/bailable_store.dart';
 import '../../../core/fiesta_dance_store.dart';
 import '../../../core/library_guard.dart';
-
-/// Audio que se analiza (las mismas extensiones que la biblioteca entrega).
-const Set<String> kFiestaPrefetchExts = <String>{
-  '.mp3',
-  '.m4a',
-  '.flac',
-  '.wav',
-  '.ogg',
-  '.aac',
-};
-
-/// Carpetas propias de la app o del laboratorio dentro de Musica: no son
-/// biblioteca de Fiesta.
-const Set<String> kFiestaPrefetchSkipDirs = <String>{
-  'laboratorio',
-  'djplaylists',
-  'gatomix_lab',
-  'difogo_lab',
-  'djstudio_lab',
-};
 
 /// Sin cargador, con la bateria por debajo de esto (%) se detiene (t704u).
 const int kFiestaPrefetchMinBattery = 20;
@@ -88,7 +69,7 @@ class FiestaPrefetchWorker {
   FiestaPrefetchWorker({
     required this.roots,
     FiestaAnalyzeFn? analyze,
-    bool Function(String path, int mtimeMs)? isAnalyzed,
+    bool Function(String path, int size)? isAnalyzed,
     this.health,
     Future<void> Function()? flush,
     this.gapCharging = const Duration(seconds: 2),
@@ -100,13 +81,13 @@ class FiestaPrefetchWorker {
            analyze ?? ((String p) => analyzeFiestaFeatures(p, offMain: true)),
        isAnalyzed =
            isAnalyzed ??
-           ((String p, int mt) =>
-               FiestaFeatureCache.peekProb(p, mtimeMs: mt) != null),
+           ((String p, int size) =>
+               FiestaFeatureCache.peekProb(p, size: size) != null),
        flush = flush ?? FiestaFeatureCache.flush;
 
   final List<String> Function() roots;
   final FiestaAnalyzeFn analyze;
-  final bool Function(String path, int mtimeMs) isAnalyzed;
+  final bool Function(String path, int size) isAnalyzed;
 
   /// Bateria y calor. Sin dato (null o error) no se detiene (solo el calor y
   /// la bateria conocida frenan) y se usa la pausa larga.
@@ -167,20 +148,6 @@ class FiestaPrefetchWorker {
     } catch (_) {}
   }
 
-  static bool _isAudio(String p) {
-    final String low = p.toLowerCase();
-    final int dot = low.lastIndexOf('.');
-    return dot > 0 && kFiestaPrefetchExts.contains(low.substring(dot));
-  }
-
-  static bool _skipDir(String p) {
-    for (final String s in p.replaceAll('\\', '/').split('/')) {
-      if (s.startsWith('.')) return true;
-      if (kFiestaPrefetchSkipDirs.contains(s.toLowerCase())) return true;
-    }
-    return false;
-  }
-
   /// Audio de la biblioteca aun sin analizar con el modelo actual (ni
   /// fallido con la misma firma), sin `_K`. Se lista de nuevo cada vez: lo
   /// nuevo aparece solo y lo ya hecho se salta.
@@ -192,14 +159,8 @@ class FiestaPrefetchWorker {
       final Directory d = Directory(r);
       try {
         if (!d.existsSync()) continue;
-        for (final FileSystemEntity e in d.listSync(
-          recursive: true,
-          followLinks: false,
-        )) {
-          if (e is! File) continue;
+        for (final File e in bailableAudioFiles(r)) {
           final String p = e.path;
-          if (!_isAudio(p) || isKaraokeAudioPath(p)) continue;
-          if (_skipDir(p.substring(r.length))) continue;
           final String k = audioPathKey(p);
           if (!seen.add(k)) continue;
           int size;
@@ -211,7 +172,7 @@ class FiestaPrefetchWorker {
           } catch (_) {
             continue;
           }
-          if (isAnalyzed(p, mt)) continue;
+          if (isAnalyzed(p, size)) continue;
           if (failed[k] == fiestaPrefetchStamp(size, mt)) continue;
           out.add(p);
         }
@@ -253,6 +214,10 @@ class FiestaPrefetchWorker {
       rep.pausedBy = first;
       return rep;
     }
+    // DIF-82: otro dispositivo pudo pisar la lista o dejar copias `(1)`.
+    try {
+      await BailableStore.refreshAll();
+    } catch (_) {}
     final List<String> todo = pending();
     rep.pending = todo.length;
     bool failedDirty = false;

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mime/mime.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
+import '../../core/bailable/bailable_lan.dart';
 import '../../core/lan_sync_plan.dart';
 import '../../core/library_guard.dart' show libraryWriteBlocked;
 import '../../core/safe_media_path.dart';
@@ -654,11 +655,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               final double bpm = f.path.toLowerCase().endsWith('.mp3')
                   ? lanBpm(knownBpm(f.path))
                   : 0;
+              // DIF-82: analisis + marca bailable (sin ruta); '' si no hay.
+              final String bl = f.path.toLowerCase().endsWith('.mp3')
+                  ? lanBailablePack(f.path)
+                  : '';
               filesMetadata.add({
                 "name": f.uri.pathSegments.last,
                 "size_bytes": f.lengthSync(),
                 "modified_ms": f.lastModifiedSync().millisecondsSinceEpoch,
                 if (bpm > 0) "bpm": bpm,
+                if (bl.isNotEmpty) 'bl': bl,
               });
             }
           }
@@ -868,6 +874,11 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           if (receivedMp3.isNotEmpty && query['bpm'] != null) {
             await lanSaveIncomingBpm(<String, Object?>{
               for (final String p in receivedMp3) p: query['bpm'],
+            });
+          }
+          if (receivedMp3.isNotEmpty && query['bl'] != null) {
+            await lanSaveIncomingBailable(<String, Object?>{
+              for (final String p in receivedMp3) p: query['bl'],
             });
           }
           _scanLocalMusicFolders();
@@ -1745,13 +1756,17 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         final String bpmQuery = file.path.toLowerCase().endsWith('.mp3')
             ? lanBpmQuery(knownBpm(file.path))
             : '';
+        // DIF-82: lista bailable de la pista (analisis + marca), sin ruta.
+        final String blQuery = file.path.toLowerCase().endsWith('.mp3')
+            ? lanBailableQuery(file.path)
+            : '';
         if (_lanMobile) {
           try {
             final int code = await lanSendWithRetry(() async {
               final request = http.MultipartRequest(
                 'POST',
                 Uri.parse(
-                  'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery',
+                  'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery',
                 ),
               );
               request.files.add(
@@ -1803,7 +1818,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           // mismo cliente; solo cuenta en Saltados/Fallos si fallan todos.
           try {
             final Uri uploadUri = Uri.parse(
-              'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery',
+              'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery',
             );
             final int code = await lanSendWithRetry(
               () => lanUploadOnce(lanClient, uploadUri, file.path),
@@ -1855,6 +1870,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       final HttpClient client = HttpClient(); // 3.1.05: Keep-Alive
       // 3.1.17: BPM de `/api/files` por pista recibida (ruta local).
       final Map<String, Object?> pulledBpm = <String, Object?>{};
+      final Map<String, Object?> pulledBl = <String, Object?>{};
       List<String> localNames = <String>[];
       try {
         localNames = await localDir
@@ -1943,6 +1959,8 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
             _successfulTransfers++;
             final Object? remoteBpm = (files[i] as Map)['bpm'];
             if (remoteBpm != null) pulledBpm[saveFile.path] = remoteBpm;
+            final Object? remoteBl = (files[i] as Map)['bl'];
+            if (remoteBl != null) pulledBl[saveFile.path] = remoteBl;
           } else if (_lanMobile) {
             _failedTransfers++;
             _retryPull.add('$fileName');
@@ -1988,6 +2006,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       }
       client.close();
       if (pulledBpm.isNotEmpty) await lanSaveIncomingBpm(pulledBpm);
+      if (pulledBl.isNotEmpty) await lanSaveIncomingBailable(pulledBl);
       _scanLocalMusicFolders();
       _loadFilesInFolder(_selectedLocalPath!);
     }
