@@ -15,7 +15,7 @@ import 'package:gatomix/ui/workspaces/livedj_layout.dart'
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
     show spotifyStationBadge, spotifyTrackLabels;
 import 'package:gatomix/ui/workspaces/livedj_workspace.dart'
-    show liveDjQueueSearchProvider;
+    show liveDjClearQueueByUser, liveDjQueueSearchProvider;
 
 import '../../../shared/logic/dj_text.dart';
 import '../../../shared/ui/dj_cover.dart';
@@ -109,7 +109,7 @@ class AutomixModeView extends ConsumerWidget {
       onSeek: (Duration d) => dj.seek(d),
       onPlayRow: s.radioOn ? null : (int i) => dj.playTrackFromQueue(i),
       onRemoveRow: s.radioOn ? null : (String p) => dj.removeTrack(p),
-      onClear: dj.clearQueue,
+      onClear: () => liveDjClearQueueByUser(ref),
       onReset: () => ports.runReset(dj.restartActivePersistentList),
       onSave: () => dj.savePlaylist(),
       onOpen: () => dj.loadPlaylist(),

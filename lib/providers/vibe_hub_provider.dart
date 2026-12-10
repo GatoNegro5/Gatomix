@@ -1813,6 +1813,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     List<String> subGenres,
     StationPlan plan,
   ) async {
+    _refillHeld = false;
     final GenreSessionDoc d = _stationsDoc;
     final List<String> queue = List<String>.from(plan.queue);
     final String? current =
@@ -2184,6 +2185,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       int? prev,
       int next,
     ) {
+      if (prev != null && next > prev) _refillHeld = false;
       if (next <= kStationRefillAt) {
         unawaited(refillStationIfLow().catchError((Object _) => 0));
       }
@@ -2403,6 +2405,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
 
   bool _refilling = false;
 
+  /// Gabriel 2026-12-10: 'Borrar Cola' del usuario. Mientras siga puesto, el
+  /// relleno no vuelve a llenar la cola vaciada a mano (antes entraban 10
+  /// nuevas al instante y parecia que el boton no borraba). Se suelta con
+  /// una estacion nueva ([_startPlan]) o cuando la cola vuelve a crecer.
+  bool _refillHeld = false;
+
+  /// El boton 'Borrar Cola' lo llama justo antes de vaciar la cola.
+  void holdRefillForUserClear() => _refillHeld = true;
+
   /// Radio por generos: con [kStationRefillAt] o menos en cola agrega
   /// [kStationRefillBatch] temas (filtro, estacion completa, biblioteca; sin
   /// repetir hasta agotar) con la API publica de Live DJ (addAllTracks).
@@ -2410,6 +2421,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// propia de Live DJ. Devuelve cuantos entraron.
   Future<int> refillStationIfLow() async {
     if (_refilling || _loading || _folderListening) return 0;
+    if (_refillHeld) return 0;
     if (state.fiestaMode) return 0;
     final GenreSessionDoc d = _stationsDoc;
     final String? key = d.active;

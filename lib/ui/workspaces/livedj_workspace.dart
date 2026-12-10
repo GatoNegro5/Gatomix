@@ -1562,7 +1562,7 @@ class LiveDjCartridgePanel extends ConsumerWidget {
                     visualDensity: VisualDensity.compact,
                     onPressed: radioOn || queue.isEmpty
                         ? null
-                        : () => ref.read(liveDjProvider.notifier).clearQueue(),
+                        : () => liveDjClearQueueByUser(ref),
                     tooltip: "Borrar Cola",
                   ),
                   // 3.2.7: reinicia solo la lista activa (genre: o folder:).
@@ -1909,6 +1909,16 @@ FiestaThemePorts liveDjFiestaThemePorts(WidgetRef ref) {
     onMarkDance: hub.fiestaBansApply ? n.forceIntoFiesta : null,
     onRestartList: () => liveDjRestartList(ref),
   );
+}
+
+/// Gabriel 2026-12-10: 'Borrar Cola' (escritorio y telefono). Fuera de Radio,
+/// el Hub no rellena la cola que el usuario acaba de vaciar; la que suena
+/// sigue hasta su final (LiveDjNotifier.clearQueue, sin cambios).
+void liveDjClearQueueByUser(WidgetRef ref) {
+  if (ref.read(djUiProvider).mode != DjMode.radio) {
+    ref.read(vibeHubProvider.notifier).holdRefillForUserClear();
+  }
+  ref.read(liveDjProvider.notifier).clearQueue();
 }
 
 /// DIF-80: "Reiniciar lista": con un tema de Fiesta activo reinicia solo su

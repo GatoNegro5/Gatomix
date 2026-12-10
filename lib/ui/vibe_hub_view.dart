@@ -130,6 +130,29 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
     unawaited(n.applyLiveSubFilter(st.key, subs).catchError((Object _) => 0));
   }
 
+  /// t735u/t736u (Gabriel 2026-12-10): con musica sonando, el visto maestro
+  /// que deja OTRA estacion elegida cambia la cola ya: la que suena se queda
+  /// y todo lo que viene es de la estacion marcada (playStation con musica
+  /// sonando no corta; Live DJ reemplaza solo las pendientes). Antes solo
+  /// cambiaba el visto y la cola seguia con la estacion anterior.
+  void _masterLive(
+    GenreStation st,
+    VibeHubNotifier n,
+    StationChecks checks,
+    VibeHubState s,
+  ) {
+    final String? before = checks.pick()?.key;
+    _change(() => checks.toggleMaster(st.key));
+    final MapEntry<String, List<String>>? after = checks.pick();
+    if (after == null || after.key == before) return;
+    if (after.key == s.activeStation) return;
+    // Solo con musica sonando (mismo dato que el Play/Pausa de la tarjeta).
+    if (!ref.read(stationLivePlayingProvider)) return;
+    _played = true;
+    unawaited(
+      n.playStation(after.key, after.value).catchError((Object _) => 0),
+    );
+  }
   void _change(VoidCallback f) {
     setState(() {
       f();
@@ -230,8 +253,7 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
                             onPlay: () => _tapPlay(st, n, checks),
                             master: checks.master(st.key),
                             onTap: () => _select(st),
-                            onMaster: () =>
-                                _change(() => checks.toggleMaster(st.key)),
+                            onMaster: () => _masterLive(st, n, checks, s),
                           ),
                           if (st.key == _open)
                             for (final String g in st.subGenres)
