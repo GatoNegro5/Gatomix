@@ -32,6 +32,11 @@ const List<String> _slowWords = <String>[
   'acustic',
   'acoustic',
   'chill',
+  // Gabriel 2026-12-10: en Fiesta nunca Rock ni Vallenatos.
+  'rock',
+  'metal',
+  'grunge',
+  'vallenat',
 ];
 
 class FiestaTheme {
@@ -69,11 +74,11 @@ List<FiestaTheme> fiestaThemes(List<FiestaStationInfo> stations) {
   final List<FiestaTheme> mix = <FiestaTheme>[];
   final List<FiestaTheme> rest = <FiestaTheme>[];
   for (final FiestaStationInfo s in stations) {
-    if (s.key == 'baladas' || _slow(s.title)) continue;
+    if (s.key == 'baladas' || s.key == 'rock' || _slow(s.title)) continue;
     if (s.key == kFiestaMixStation) {
       final List<String> subs = <String>[
         for (final String g in s.subGenres)
-          if ((s.subCounts[g] ?? 0) > 0) g,
+          if ((s.subCounts[g] ?? 0) > 0 && !_slow(g)) g,
       ];
       int n = 0;
       for (final String g in subs) {

@@ -819,3 +819,88 @@ Map<String, double>? fiestaFeaturesFromPcm(List<Uint8List> windows, int rate) {
     'mode': bestMaj - bestMin,
   };
 }
+
+// ---- Gabriel 2026-12-10: Fiesta nunca lleva Rock, Baladas, Vallenatos ni
+// lentas. Puerta de genero ANTES y DESPUES del filtro bailable (que no se
+// toca): vale en Auto, Manual y Todas y gana a la marca siempre.
+
+/// Estaciones que nunca entran a Fiesta.
+const Set<String> kFiestaOffStations = <String>{'rock', 'baladas'};
+
+const List<String> _fiestaOffWords = <String>[
+  'rock',
+  'metal',
+  'grunge',
+  'vallenat',
+  'balada',
+  'bolero',
+  'romant',
+  'slow',
+  'acustic',
+  'acoustic',
+  'chill',
+];
+
+final RegExp _fiestaLentWord = RegExp(r'(^|[^a-z])lent(a|as|o|os)?([^a-z]|$)');
+
+String _fiestaFold(String s) => s
+    .toLowerCase()
+    .replaceAll('á', 'a')
+    .replaceAll('é', 'e')
+    .replaceAll('í', 'i')
+    .replaceAll('ó', 'o')
+    .replaceAll('ú', 'u');
+
+/// Cierto si un nombre de genero o carpeta es de lo que no va en Fiesta.
+bool fiestaOffPartyName(String name) {
+  final String l = _fiestaFold(name);
+  return _fiestaOffWords.any(l.contains) || _fiestaLentWord.hasMatch(l);
+}
+
+/// Cierto si [path] no puede sonar en Fiesta: marcada Lenta (nunca), en una
+/// carpeta de Rock/Baladas/Vallenatos/lentas (las 3 ultimas carpetas) o
+/// reconocida por [genreOf] (estacion, sub-genero) como Rock, Baladas o
+/// Vallenatos.
+bool fiestaOffParty(
+  String path, {
+  MapEntry<String, String>? Function(String path)? genreOf,
+  FiestaMark? Function(String path)? markOf,
+}) {
+  if (markOf?.call(path) == FiestaMark.never) return true;
+  final List<String> parts = path
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((String s) => s.isNotEmpty)
+      .toList();
+  if (parts.length > 1) {
+    final List<String> dirs = parts.sublist(0, parts.length - 1);
+    final int from = dirs.length > 3 ? dirs.length - 3 : 0;
+    for (final String d in dirs.sublist(from)) {
+      if (fiestaOffPartyName(d)) return true;
+    }
+  }
+  final MapEntry<String, String>? g = genreOf?.call(path);
+  if (g != null &&
+      (kFiestaOffStations.contains(g.key) || fiestaOffPartyName(g.value))) {
+    return true;
+  }
+  return false;
+}
+
+/// [groups] sin lo que no va en Fiesta (ni grupos de esos generos).
+Map<String, List<String>> fiestaPartyOnly(
+  Map<String, List<String>> groups, {
+  MapEntry<String, String>? Function(String path)? genreOf,
+  FiestaMark? Function(String path)? markOf,
+}) {
+  final Map<String, List<String>> out = <String, List<String>>{};
+  groups.forEach((String g, List<String> ps) {
+    if (fiestaOffPartyName(g)) return;
+    final List<String> keep = <String>[
+      for (final String p in ps)
+        if (!fiestaOffParty(p, genreOf: genreOf, markOf: markOf)) p,
+    ];
+    if (keep.isNotEmpty) out[g] = keep;
+  });
+  return out;
+}

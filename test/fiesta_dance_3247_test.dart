@@ -433,9 +433,10 @@ void main() {
       expect(await hub.playStation('ochenteras', <String>['Punk']), 4);
       expect(names(), contains('Punk 0.mp3'));
       expect(names(), isNot(contains('Punk 5.mp3')));
-      // Todas: como antes de 3.2.47; se guarda y vuelve al reabrir.
+      // Todas: como antes de 3.2.47 salvo la marcada Lenta/nunca (Punk 5):
+      // Gabriel 2026-12-10, en Fiesta nunca lentas, tampoco en Todas.
       await hub.setFiestaDance(FiestaDanceMode.todas);
-      expect(await hub.playStation('ochenteras', <String>['Punk']), 6);
+      expect(await hub.playStation('ochenteras', <String>['Punk']), 5);
       final Object? doc = readModeDoc(debugVibeHubStatePath!)['vibeHub'];
       expect((doc! as Map<Object?, Object?>)['fiestaDance'], 'todas');
       final ProviderContainer c2 = ProviderContainer(

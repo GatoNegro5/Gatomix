@@ -1108,6 +1108,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           }
         }
       }
+      // Gabriel 2026-12-10: la estacion Fiesta MIX (tambien en Automix) y
+      // Fiesta nunca suenan Rock, Baladas, Vallenatos ni lentas (tampoco por
+      // el respaldo de estacion completa o biblioteca).
+      if (key == 'fiesta' || state.fiestaMode) {
+        all = <String>[
+          for (final String p in all)
+            if (!_fiestaOff(p)) p,
+        ];
+      }
       if (all.isEmpty) {
         await frozen;
         // 3.2.46: origen "solo mi biblioteca": nada se baja.
@@ -1132,8 +1141,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // cola, el candado y Automix no cambian.
       if (state.fiestaMode &&
           (debugStationPlay == null || debugFiestaGroups != null)) {
-        final Map<String, List<String>> groups = await _fiestaDance(
-          fiestaGroups(all),
+        // Gabriel 2026-12-10: nunca Rock, Baladas, Vallenatos ni lentas (antes
+        // y despues del filtro bailable, en Auto, Manual y Todas).
+        final Map<String, List<String>> groups = _fiestaParty(
+          await _fiestaDance(
+            _fiestaParty(
+              kFiestaOffStations.contains(key)
+                  ? const <String, List<String>>{}
+                  : fiestaGroups(all),
+            ),
+          ),
         );
         int dance = 0;
         for (final List<String> g in groups.values) {
@@ -1405,6 +1422,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       keyOf: stationKeyOf,
       dnaOf: harmonicDnaOf,
     );
+    // Gabriel 2026-12-10: el relleno de Fiesta MIX tampoco trae Rock,
+    // Baladas, Vallenatos ni lentas (el respaldo de biblioteca si podia).
+    if (key == 'fiesta') {
+      pick = <String>[
+        for (final String p in pick)
+          if (!_fiestaOff(p)) p,
+      ];
+    }
     if (pick.isEmpty || d.active != key) return 0;
     final Future<void> Function(List<String>)? hook = debugStationAppend;
     if (hook != null) {
@@ -1702,6 +1727,28 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (subs.isEmpty || !ref.read(liveDjProvider).isPlaying) return;
     unawaited(playStation(st, subs).catchError((Object _) => 0));
   }
+
+  /// Gabriel 2026-12-10: Fiesta sin Rock, Baladas, Vallenatos ni lentas:
+  /// carpeta, artista/titulo conocido (TrackGenreClassifier) y marca Lenta.
+  MapEntry<String, String>? _fiestaGenreOf(String path) {
+    final TrackGenre g = TrackGenreClassifier.classify(
+      path.replaceAll('\\', '/').split('/').last,
+    );
+    return g.known ? MapEntry<String, String>(g.stationId!, g.subGenreId!) : null;
+  }
+
+  bool _fiestaOff(String p) => fiestaOffParty(
+    p,
+    genreOf: _fiestaGenreOf,
+    markOf: debugFiestaMarks ?? FiestaMarks.of,
+  );
+
+  Map<String, List<String>> _fiestaParty(Map<String, List<String>> groups) =>
+      fiestaPartyOnly(
+        groups,
+        genreOf: _fiestaGenreOf,
+        markOf: debugFiestaMarks ?? FiestaMarks.of,
+      );
 
   /// 3.2.47: grupos de Fiesta que suenan segun el filtro bailable. Sin
   /// medir aun: en segundo plano se mide (solo el espejo) para la proxima.
