@@ -25,6 +25,15 @@ jobs:
           workspaces: rust
           shared-key: "difogo-rust-test"
 
+      # v3.2.61: la imagen windows-2025-vs2026 20261207 ya no trae unzip y
+      # subosito/flutter-action falla con 'unzip: command not found'.
+      - name: Asegurar unzip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
+          unzip -v | Select-Object -First 1
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -112,6 +121,15 @@ jobs:
 
       - name: Install Flutter Rust Bridge Codegen Fast
         run: cargo binstall flutter_rust_bridge_codegen@2.12.0 cargo-expand --no-confirm
+
+      # v3.2.61: la imagen windows-2025-vs2026 20261207 ya no trae unzip y
+      # subosito/flutter-action falla con 'unzip: command not found'.
+      - name: Asegurar unzip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
+          unzip -v | Select-Object -First 1
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
