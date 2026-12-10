@@ -53,7 +53,8 @@ void main() {
     expect(fiestaSubOfKey('folder:C:/x'), isNull);
   });
 
-  test('una sola cola completa: todos los generos intercalados', () async {
+  // DIF-87 (Gabriel 2026-12-10, revierte pt691u): sets por genero de 8.
+  test('una sola cola completa: bloques de genero de 8', () async {
     final PersistentLists lists = open();
     await lists.store.load();
     final TrackSet s = fiestaQueueFor(
@@ -65,9 +66,12 @@ void main() {
     expect(s.owner, fiestaListKey('bailables', kFiestaAllSub));
     expect(s.paths, hasLength(190));
     expect(s.paths.toSet(), hasLength(190));
-    // Sin bloques de 8: en las primeras 6 ya suenan los 3 generos.
+    String g(String p) => p.split('/')[2];
+    expect(s.paths.take(8).map(g).toSet(), hasLength(1));
+    expect(s.paths.skip(8).take(8).map(g).toSet(), hasLength(1));
+    expect(g(s.paths[8]), isNot(g(s.paths[7])));
     expect(
-      s.paths.take(6).map((String p) => p.split('/')[2]).toSet(),
+      s.paths.take(24).map(g).toSet(),
       <String>{'salsa', 'merengue', 'cumbia'},
     );
   });

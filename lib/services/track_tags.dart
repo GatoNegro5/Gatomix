@@ -27,6 +27,48 @@ class TrackTags {
   });
 
   static const TrackTags empty = TrackTags();
+
+  /// DIF-87: prueba sin motor Rust (ruta -> genero ID3).
+  static String? Function(String path)? debugGenre;
+  static final Map<String, String?> _genreCache = <String, String?>{};
+
+  /// DIF-87: genero de la etiqueta ID3 (TCON) normalizado, o null si no
+  /// tiene o es generico. Solo lectura; cache por ruta.
+  static Future<String?> genreOf(String path) async {
+    final String k = _k(path);
+    if (_genreCache.containsKey(k)) return _genreCache[k];
+    String raw = '';
+    try {
+      final String? Function(String)? f = debugGenre;
+      raw = f != null
+          ? (f(path) ?? '')
+          : await rust_dsp
+                .readAudioGenre(inputPath: path)
+                .timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    final String? g = normalizeGenre(raw);
+    if (_genreCache.length >= 20000) _genreCache.clear();
+    _genreCache[k] = g;
+    return g;
+  }
+
+  static const Set<String> _genericGenres = <String>{
+    'other', 'otros', 'otro', 'unknown', 'desconocido', 'genre', 'genero',
+    'music', 'musica', 'misc', 'varios', 'various', 'default', 'none', 'null',
+  };
+
+  /// DIF-87: 'salsa ' / '(12)Salsa' / 'SALSA' -> 'Salsa'; generico -> null.
+  static String? normalizeGenre(String raw) {
+    String s = raw.replaceAll(RegExp(r'^\(\d+\)'), '').trim();
+    s = s.split(RegExp(r'[;/\u0000]')).first.trim();
+    if (s.isEmpty || RegExp(r'^\d+$').hasMatch(s)) return null;
+    final String low = s.toLowerCase();
+    if (_genericGenres.contains(low.replaceAll('ú', 'u'))) return null;
+    return low
+        .split(RegExp(r'\s+'))
+        .map((String w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+  }
   static final Map<String, TrackTags> _cache = {};
 
   static String _k(String path) => audioPathKey(path);

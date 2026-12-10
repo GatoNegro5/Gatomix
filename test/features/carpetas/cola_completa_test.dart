@@ -185,7 +185,8 @@ void main() {
 
     String sub(String p) => p.split('/')[2];
 
-    test('una sola cola completa con los generos intercalados', () async {
+    // DIF-87 (Gabriel 2026-12-10, revierte pt691u): sets por genero de 8.
+    test('una sola cola completa en bloques de genero de maximo 8', () async {
       final PersistentLists lists = open();
       await lists.store.load();
       final TrackSet s = fiestaQueueFor(
@@ -196,16 +197,23 @@ void main() {
       );
       expect(s.paths, hasLength(190));
       expect(s.paths.toSet(), hasLength(190));
-      // Nada de bloques de 8 del mismo genero: a lo sumo 3 seguidas.
+      // Bloques de 8 del mismo genero; nunca mas de 8 seguidas mientras
+      // quede otro genero (la cola final, de un solo genero, sigue sola).
+      final String tail = sub(s.paths.last);
+      int end = s.paths.length;
+      while (end > 0 && sub(s.paths[end - 1]) == tail) {
+        end--;
+      }
       int run = 1;
       int maxRun = 1;
-      for (int i = 1; i < s.paths.length; i++) {
+      for (int i = 1; i < end; i++) {
         run = sub(s.paths[i]) == sub(s.paths[i - 1]) ? run + 1 : 1;
         maxRun = max(maxRun, run);
       }
-      expect(maxRun, lessThanOrEqualTo(3));
+      expect(maxRun, 8);
+      expect(s.paths.take(8).map(sub).toSet(), hasLength(1));
       expect(
-        s.paths.take(10).map(sub).toSet(),
+        s.paths.take(24).map(sub).toSet(),
         <String>{'salsa', 'merengue', 'cumbia'},
       );
     });

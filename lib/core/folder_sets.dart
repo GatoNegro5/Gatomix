@@ -25,6 +25,15 @@ const String kFiestaOtherSub = 'otros';
 /// Lista unica del Modo Fiesta con todos sus generos intercalados.
 const String kFiestaAllSub = 'todos';
 
+/// DIF-87 (Gabriel 2026-12-10): tope de un set por genero en Fiesta.
+const int kFiestaBlockSize = 8;
+
+/// DIF-87: mix largos (> ~15 min) forman su propio bloque de a uno.
+const String kFiestaLongMixSub = 'Mix largo';
+
+/// DIF-87: pistas sin genero por carpeta, ID3 ni artista conocido.
+const String kFiestaUnknownSub = 'Otros';
+
 /// Set listo para la cola: [owner] es la clave de la lista persistente que
 /// anota como sonadas sus pistas.
 class TrackSet {
@@ -165,6 +174,59 @@ List<String> fiestaInterleave(
   return <String>[for (final (double, int, String) s in slots) s.$3];
 }
 
+/// DIF-87 (Gabriel 2026-12-10, revierte pt691u): como un DJ de fiesta, SETS
+/// por genero de hasta [size] canciones. No cambia de genero antes de
+/// cerrar el bloque mientras a ese genero le queden canciones. Por rondas:
+/// cada genero pone un bloque (primero el de mas pendientes) antes de que
+/// otro repita. Dentro del
+/// bloque, BPM ascendente si todas tienen BPM medido. Los mix largos
+/// ([kFiestaLongMixSub]) van de a uno entre bloques.
+List<String> fiestaBlocks(
+  Map<String, List<String>> groups,
+  PersistentBuildOrder order, {
+  int size = kFiestaBlockSize,
+  double Function(String path) bpmOf = memoryBpm,
+}) {
+  final List<String> subs = groups.keys.toList()..sort();
+  final Map<String, List<String>> left = <String, List<String>>{
+    for (final String s in subs)
+      if (groups[s]!.isNotEmpty) s: order(List<String>.from(groups[s]!)),
+  };
+  final List<String> out = <String>[];
+  String? last;
+  // Ronda: cada genero pone su bloque antes de que otro repita.
+  final Set<String> round = <String>{};
+  while (left.isNotEmpty) {
+    if (left.keys.every(round.contains)) round.clear();
+    String? pick;
+    for (final String s in subs) {
+      final List<String>? xs = left[s];
+      if (xs == null || round.contains(s)) continue;
+      if (s == last && left.length > 1) continue;
+      if (pick == null || xs.length > left[pick]!.length) pick = s;
+    }
+    pick ??= left.keys.first;
+    round.add(pick);
+    final List<String> xs = left[pick]!;
+    final int n = min(pick == kFiestaLongMixSub ? 1 : size, xs.length);
+    final List<String> block = xs.sublist(0, n);
+    xs.removeRange(0, n);
+    if (xs.isEmpty) left.remove(pick);
+    if (block.every((String p) => bpmOf(p) > 0)) {
+      final List<int> ix = List<int>.generate(block.length, (int i) => i);
+      ix.sort((int a, int b) {
+        final int c = bpmOf(block[a]).compareTo(bpmOf(block[b]));
+        return c != 0 ? c : a.compareTo(b);
+      });
+      out.addAll(<String>[for (final int i in ix) block[i]]);
+    } else {
+      out.addAll(block);
+    }
+    last = pick;
+  }
+  return out;
+}
+
 /// Modo Fiesta: cola COMPLETA de [station] con todos sus generos
 /// intercalados ([fiestaInterleave]) en la lista persistente
 /// `fiesta:<estacion>/todos`. Retoma donde quedo; agotada, ciclo nuevo.
@@ -196,7 +258,7 @@ TrackSet fiestaQueueFor(
           )
           .add(p);
     }
-    return fiestaInterleave(g, buildOrder);
+    return fiestaBlocks(g, buildOrder);
   }
 
   final String key = fiestaListKey(station, sub);

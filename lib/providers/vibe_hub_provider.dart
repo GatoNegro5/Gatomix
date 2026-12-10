@@ -1485,6 +1485,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
     final PersistentLists lists = dj.setLists;
     await lists.store.load();
+    groups = await _fiestaBlockGroups(groups);
     final String theme = fiestaThemeSub(subs);
     final String listKey = fiestaListKey(key, theme);
     Future<TrackSet> next(List<String> exclude) async {
@@ -1735,6 +1736,53 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       path.replaceAll('\\', '/').split('/').last,
     );
     return g.known ? MapEntry<String, String>(g.stationId!, g.subGenreId!) : null;
+  }
+
+  /// DIF-87 (Gabriel 2026-12-10): genero de cada pista para los bloques de
+  /// Fiesta, solo de estas fuentes y en este orden: 1) subcarpeta de genero
+  /// (el grupo de [fiestaGroups]); 2) etiqueta ID3 del mp3; 3) artista o
+  /// titulo conocido. Sin genero: 'Otros' (su propio bloque). Los mix largos
+  /// (archivo > 30 MB, ~15 min o mas) van aparte, de a uno.
+  Future<Map<String, List<String>>> _fiestaBlockGroups(
+    Map<String, List<String>> groups,
+  ) async {
+    final Set<String> generic = <String>{kFiestaOtherSub};
+    for (final UniversalStation st in kUniversalStations) {
+      if (st.key != 'fiesta') continue;
+      for (final StationSub sub in st.subs) {
+        // Guaracha es un genero de carpeta; el resto de Fiesta MIX no.
+        if (sub.label.contains('Guaracha')) continue;
+        generic..add(sub.label)..add(sub.terms);
+      }
+    }
+    final Map<String, List<String>> out = <String, List<String>>{};
+    for (final MapEntry<String, List<String>> e in groups.entries) {
+      final bool byFolder = !generic.contains(e.key);
+      for (final String p in e.value) {
+        String g = e.key;
+        if (_fiestaLongMix(p)) {
+          g = kFiestaLongMixSub;
+        } else if (!byFolder) {
+          final String? tag = await TrackTags.genreOf(p);
+          // Item 4: etiqueta Rock/Balada/Vallenato/lenta -> fuera de Fiesta.
+          if (tag != null && fiestaOffPartyName(tag)) continue;
+          final MapEntry<String, String>? art = _fiestaGenreOf(p);
+          g = tag ??
+              (art != null && art.key != 'fiesta' ? art.value : null) ??
+              kFiestaUnknownSub;
+        }
+        out.putIfAbsent(g, () => <String>[]).add(p);
+      }
+    }
+    return out;
+  }
+
+  static bool _fiestaLongMix(String p) {
+    try {
+      return File(p).lengthSync() > 30 * 1024 * 1024;
+    } catch (_) {
+      return false;
+    }
   }
 
   bool _fiestaOff(String p) => fiestaOffParty(
