@@ -1595,3 +1595,7 @@ Plataformas (Win | Mac | Android | iPhone): .
   Cambio: `lib/services/karaoke_engine.dart`: al inicio de `run`, `if (!karaokeAllowedOn(PlatformRegistry.os)) return 0;` (Android/iOS no; Windows/macOS/Linux si). No se borra ningun _K.
   Prueba: `test/karaoke_telefono_dif95_test.dart` (4).
   Sin tag, push ni release.
+- DIF-87 parche Zero-Touch (2026-12-10, sin version): Pedido: Gabriel aprobo explicitamente (2026-12-10 18:51) aplicar `DIF-87_livedj_backfill_fiesta.patch`. El parche no aplicaba con `git apply` (cabecera de hunk sin numeros de linea); se aplico a mano, mismas 3 lineas, misma intencion.
+  Causa: al terminar un lote de medicion de BPM, `LiveDjNotifier._backfillReorder` reordenaba la ventana de 48 con `buildHarmonicShuffle`; en Modo Fiesta eso desarmaba los bloques de genero de 8.
+  Cambio: `lib/providers/livedj_provider.dart` `_backfillReorder`: `if (_lists.activeKey?.startsWith('fiesta:') ?? false) return;` (antes del chequeo de formula). Mas el gancho `@visibleForTesting backfillReorderForTest()` (sin comportamiento; no habia forma publica de disparar el reorden sin Rust). Sin tocar cruce, tempo, EQ ni efectos.
+  Prueba: `test/fiesta_backfill_dif87_test.dart` (2, Live DJ real sonando, sin motor de audio): rojo sin la guarda (la cola de Fiesta cambiaba), verde con ella; control en lista `folder:` sigue reordenando.

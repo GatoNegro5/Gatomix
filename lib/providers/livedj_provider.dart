@@ -1445,6 +1445,9 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
   /// orden (queueEpoch): un cambio manual se respeta hasta el proximo Shuffle.
   void _backfillReorder() {
     if (state.mixStrategy != LiveDjMixStrategy.random || state.radioOn) return;
+    // DIF-87 (Gabriel 2026-12-10): la cola del Modo Fiesta va en bloques de
+    // genero de 8 ya armados; el reorden armonico/BPM los desharia.
+    if (_lists.activeKey?.startsWith('fiesta:') ?? false) return;
     // 3.1.73: Phrase 8 respeta el orden del Shuffle / estacion.
     if (!mixFormulaMayReorderQueue(ref.read(mixFormulaProvider))) return;
     if (!sameQueueEpoch(_backfillEpoch, state.queue)) return;
@@ -1469,6 +1472,11 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     _backfillEpoch = state.queue;
     _saveSnapshot();
   }
+
+  /// DIF-87: solo pruebas; corre el reorden de relleno como lo haria el
+  /// trabajador de BPM al terminar un lote.
+  @visibleForTesting
+  void backfillReorderForTest() => _backfillReorder();
 
   // 3.1.42: el reorden sigue solo en Aleatorio; la cache de la carpeta
   // abierta se recarga para que la lista muestre el BPM recien medido.
