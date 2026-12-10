@@ -18,8 +18,9 @@ class LiveDjSortButton extends ConsumerWidget {
       liveDjProvider.select((s) => s.mixStrategy == LiveDjMixStrategy.random),
     );
     final Color accent = Theme.of(context).colorScheme.secondary;
+    // DIF-90: en Shuffle se veia white24 (casi invisible); white70.
     final Color tint = shuffle
-        ? Colors.white24
+        ? Colors.white70
         : (mode == LiveDjSortMode.manual ? Colors.white70 : accent);
     return PopupMenuButton<LiveDjSortMode>(
       tooltip: shuffle

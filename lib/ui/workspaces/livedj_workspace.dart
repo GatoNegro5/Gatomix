@@ -17,6 +17,7 @@ import 'livedj_bpm_badge.dart';
 import 'livedj_dj_sheet.dart';
 import 'livedj_artist_card.dart';
 import 'livedj_folder_playlist.dart';
+import '../../features/dj/shared/ui/dj_phone_screen.dart' show DjHeaderIcon;
 import 'livedj_mix_marker.dart';
 import 'livedj_spotify_panel.dart';
 import '../../core/audio/cue_preview.dart';
@@ -68,32 +69,21 @@ class LiveDjWorkspace extends ConsumerWidget {
         backgroundColor: GatoMixTheme.bgDark,
         body: Stack(
           children: [
-            const Positioned.fill(child: LiveDjFolderPlaylist()),
-            // 3.1.84: el mismo boton Modo DJ en la vista del disco.
-            const Positioned(
-              top: 10,
-              right: 98,
-              child: LiveDjModeDjButton(compact: true),
-            ),
-            Positioned(
-              top: 8,
-              right: 56,
-              child: Tooltip(
-                message: 'Volver a GatoMix',
-                child: GestureDetector(
+            // DIF-90: Modo DJ y Disco viven DENTRO de la cabecera de la cola
+            // de la vista disco (antes flotaban encima y tapaban "COLA").
+            LiveDjFolderPlaylist(
+              headerActions: <Widget>[
+                const LiveDjModeDjButton(compact: true),
+                DjHeaderIcon(
+                  key: const Key('disco-volver'),
+                  icon: Icons.album,
+                  label: 'Disco',
+                  tooltip: 'Volver a GatoMix',
                   onTap: () =>
                       ref.read(liveDjPlaylistViewProvider.notifier).state =
                           false,
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Icon(
-                      Icons.album,
-                      size: 28,
-                      color: GatoMixTheme.syncActive,
-                    ),
-                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -1810,14 +1800,16 @@ class LiveDjRadioHost extends ConsumerWidget {
             pendingNew: pending,
             onOpenInbox: () => showCuratorInbox(context),
             internetOn: internet,
-            onInternet: (bool on) =>
-                unawaited(ref.read(vibeHubProvider.notifier).setRadioInternet(on)),
+            onInternet: (bool on) => unawaited(
+              ref.read(vibeHubProvider.notifier).setRadioInternet(on),
+            ),
             isInternet: (String path) => isDescubrePending(newKeys, path),
             runReset: (Future<bool> Function() restart) =>
                 runPersistentListReset(context, restart),
             onAddSongs: () => showMusicPickerPanel(
               context,
-              child: (VoidCallback close) => LiveDjMobileLibrary(onClose: close),
+              child: (VoidCallback close) =>
+                  LiveDjMobileLibrary(onClose: close),
             ),
             onDiscView: () =>
                 ref.read(liveDjPlaylistViewProvider.notifier).state = true,
@@ -1843,9 +1835,7 @@ DjPhoneHostPorts liveDjPhonePorts(BuildContext context, WidgetRef ref) {
   final int pending = ref.watch(
     curatorProvider.select((s) => s.pending.length),
   );
-  final String newKeys = ref.watch(
-    curatorProvider.select(descubrePendingKeys),
-  );
+  final String newKeys = ref.watch(curatorProvider.select(descubrePendingKeys));
   return DjPhoneHostPorts(
     stationKey: station,
     listenTab: tab,
@@ -1901,7 +1891,9 @@ FiestaThemePorts liveDjFiestaThemePorts(WidgetRef ref) {
         ),
     ],
     activeStation: active,
-    activeSubs: active == null ? const <String>[] : n.stationSubsChecked(active),
+    activeSubs: active == null
+        ? const <String>[]
+        : n.stationSubsChecked(active),
     onPlayStation: (String key, List<String> subs) {
       n.playStation(key, subs).catchError((Object _) => 0);
     },

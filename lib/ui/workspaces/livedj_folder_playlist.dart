@@ -29,18 +29,24 @@ import '../widgets/radio_track_actions.dart';
 /// El reproductor ocupa 2/3; la cola del Cartridge, el tercio derecho,
 /// solo para verla (tocar una fila no suena ni reordena).
 class LiveDjFolderPlaylist extends StatelessWidget {
-  const LiveDjFolderPlaylist({super.key});
+  const LiveDjFolderPlaylist({
+    super.key,
+    this.headerActions = const <Widget>[],
+  });
+
+  /// DIF-90: botones de la cabecera de la cola (Modo DJ, Disco).
+  final List<Widget> headerActions;
 
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
+    return ColoredBox(
       color: GatoMixTheme.bgDark,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(flex: 2, child: _PlayerPane()),
           VerticalDivider(width: 1, color: Colors.white10),
-          Expanded(flex: 1, child: _QueuePane()),
+          Expanded(flex: 1, child: _QueuePane(headerActions: headerActions)),
         ],
       ),
     );
@@ -423,7 +429,9 @@ String _coverQuery(String artist) {
 
 /// La misma cola del Cartridge. Solo se muestra: no hay play, borrado ni orden.
 class _QueuePane extends ConsumerWidget {
-  const _QueuePane();
+  const _QueuePane({this.headerActions = const <Widget>[]});
+
+  final List<Widget> headerActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -441,34 +449,57 @@ class _QueuePane extends ConsumerWidget {
       color: GatoMixTheme.bgDark,
       child: Column(
         children: [
-          Container(
-            height: 52,
-            // 3.1.84: 144 deja sitio al boton Modo DJ y al disco.
-            padding: const EdgeInsets.only(left: 12, right: 144),
-            alignment: Alignment.centerLeft,
+          // DIF-90 (Gabriel 2026-12-10, Android horizontal): antes una sola
+          // fila con 144 px reservados a la derecha para Modo DJ y Disco que
+          // flotaban encima: "COLA (n)" salia "CO..." y las pastillas Radio y
+          // Nuevas se achicaban. Ahora dos filas: COLA completo + botones con
+          // nombre; debajo las dos pastillas a 44 dp con su texto legible.
+          ColoredBox(
             color: GatoMixTheme.bgPanel,
-            // 3.1.84: chips compactos Radio y Nuevas junto al titulo.
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Flexible(
-                  child: Text(
-                    'COLA (${paths.length})',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: GatoMixTheme.deckB,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      letterSpacing: 1.2,
-                    ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 4, 0),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          'COLA (${paths.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: GatoMixTheme.deckB,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+                      ...headerActions,
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                // 3.1.89: chips flexibles; en telefono acostado se achican
-                // (FittedBox interno) en vez de desbordar la cabecera.
-                const Flexible(child: RadioDiscoveryButton(compact: true)),
-                const SizedBox(width: 4),
-                const Flexible(child: CuratorInboxButton()),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: RadioDiscoveryButton(compact: true),
+                        ),
+                      ),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: SizedBox(
+                          height: 44,
+                          child: CuratorInboxButton(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
