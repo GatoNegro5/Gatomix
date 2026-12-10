@@ -163,6 +163,7 @@ class FiestaModeView extends ConsumerWidget {
       lyrics: lyricsOn
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
+      lyricsFull: lyricsOn ? const DjLyricsPanel(fill: true) : null,
       // DIF-79 (t697u): temas de un toque (cuadros sin musica, fila fija
       // sonando, boton Lenta) y el filtro bailable de siempre.
       underTabs: Column(

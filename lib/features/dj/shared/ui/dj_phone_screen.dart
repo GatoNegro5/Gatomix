@@ -126,6 +126,7 @@ class DjPhoneSlots {
     required this.rowLyric,
     required this.rowNewActions,
     this.lyrics,
+    this.lyricsFull,
     this.underTabs,
   });
 
@@ -140,6 +141,10 @@ class DjPhoneSlots {
 
   /// Letra de la que suena (boton Letras): ocupa el lugar de la portada.
   final Widget? lyrics;
+
+  /// Gabriel 2026-12-10: la misma letra en grande para la pantalla completa
+  /// (si falta, se usa [lyrics]).
+  final Widget? lyricsFull;
 
   /// Fila propia del modo bajo el segmentado (Fiesta: Auto/Manual/Todas).
   final Widget? underTabs;
@@ -264,7 +269,15 @@ class DjPhoneScreen extends StatelessWidget {
     );
   }
 
-  Widget _info({required bool compact}) {
+  Widget _lyricsBox() => _DjLyricsBox(
+    prefix: prefix,
+    lyrics: slots.lyrics!,
+    full: slots.lyricsFull ?? slots.lyrics!,
+  );
+
+  /// [lyricsAbove] (horizontal, Gabriel 2026-12-10): la letra ancha encima
+  /// de la linea de progreso y la linea un poco mas abajo.
+  Widget _info({required bool compact, bool lyricsAbove = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -298,7 +311,12 @@ class DjPhoneScreen extends StatelessWidget {
             slots.nowBpm,
           ],
         ),
-        SizedBox(height: compact ? 6 : 12),
+        if (lyricsAbove && slots.lyrics != null) ...<Widget>[
+          const SizedBox(height: 8),
+          SizedBox(key: _k('lyrics'), child: _lyricsBox()),
+          const SizedBox(height: 14),
+        ] else
+          SizedBox(height: compact ? 6 : 12),
         _DjProgress(prefix: prefix, model: model, onSeek: actions.onSeek),
         _controls(compact: compact),
       ],
@@ -712,13 +730,18 @@ class DjPhoneScreen extends StatelessWidget {
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                if (side >= 96) ...<Widget>[
+                                // Con letra: sin portada, asi la letra usa
+                                // todo el ancho del centro.
+                                if (slots.lyrics == null && side >= 96) ...<Widget>[
                                   _coverBox(side),
                                   const SizedBox(width: 16),
                                 ],
                                 Expanded(
                                   child: SingleChildScrollView(
-                                    child: _info(compact: compact),
+                                    child: _info(
+                                      compact: compact,
+                                      lyricsAbove: true,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -774,7 +797,10 @@ class DjPhoneScreen extends StatelessWidget {
                             ? slots.cover
                             : Align(
                                 alignment: Alignment.topCenter,
-                                child: slots.lyrics,
+                                child: SizedBox(
+                                  key: _k('lyrics'),
+                                  child: _lyricsBox(),
+                                ),
                               ),
                       ),
                     ),
@@ -804,7 +830,7 @@ class DjPhoneScreen extends StatelessWidget {
                             height: 92,
                             child: Align(
                               alignment: Alignment.topCenter,
-                              child: slots.lyrics,
+                              child: _lyricsBox(),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1082,6 +1108,79 @@ class _BarButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Gabriel 2026-12-10: caja de la letra en el telefono con boton de pantalla
+/// completa (y volver). La letra misma (rueda) no cambia.
+class _DjLyricsBox extends StatelessWidget {
+  const _DjLyricsBox({
+    required this.prefix,
+    required this.lyrics,
+    required this.full,
+  });
+
+  final String prefix;
+  final Widget lyrics;
+  final Widget full;
+
+  void _open(BuildContext context) {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: true,
+        pageBuilder: (BuildContext ctx, Animation<double> _, Animation<double> _) =>
+            Scaffold(
+              key: Key('$prefix-lyrics-fullscreen'),
+              backgroundColor: GatoMixTheme.bgDark,
+              body: SafeArea(
+                child: Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 52, 16, 16),
+                        child: full,
+                      ),
+                    ),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: IconButton(
+                        key: Key('$prefix-lyrics-close'),
+                        tooltip: 'Volver',
+                        iconSize: 30,
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(
+                          Icons.fullscreen_exit_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: <Widget>[
+        lyrics,
+        Positioned(
+          top: 0,
+          right: 0,
+          child: IconButton(
+            key: Key('$prefix-lyrics-full'),
+            tooltip: 'Letra en pantalla completa',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _open(context),
+            icon: const Icon(Icons.fullscreen_rounded, color: Colors.white70),
+          ),
+        ),
+      ],
     );
   }
 }

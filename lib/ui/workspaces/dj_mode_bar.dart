@@ -288,9 +288,12 @@ class DjLyricsButton extends ConsumerWidget {
 /// nueva en la mezcla cambia a su letra. Sin letra: "Sin letra" (el audio
 /// no se entera).
 class DjLyricsPanel extends ConsumerWidget {
-  const DjLyricsPanel({super.key, this.compact = false});
+  const DjLyricsPanel({super.key, this.compact = false, this.fill = false});
 
   final bool compact;
+
+  /// Gabriel 2026-12-10: pantalla completa del telefono (todo el alto).
+  final bool fill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -313,7 +316,7 @@ class DjLyricsPanel extends ConsumerWidget {
     }
     return Container(
       key: const Key('dj-lyrics-panel'),
-      height: compact ? 104 : 140,
+      height: fill ? null : (compact ? 104 : 140),
       margin: EdgeInsets.fromLTRB(compact ? 6 : 15, 4, compact ? 6 : 15, 4),
       decoration: BoxDecoration(
         color: GatoMixTheme.bgPanel,

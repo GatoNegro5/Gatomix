@@ -157,6 +157,7 @@ class AutomixModeView extends ConsumerWidget {
       lyrics: lyricsOn
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
+      lyricsFull: lyricsOn ? const DjLyricsPanel(fill: true) : null,
     );
 
     return DjPhoneScreen(
