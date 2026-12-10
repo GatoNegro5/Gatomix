@@ -23,7 +23,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../../../core/audio_path.dart';
+import '../../../core/bailable/bailable_list.dart' show BailableEntry;
 import '../../../core/bailable/bailable_store.dart';
+import '../../../core/fiesta_dance.dart' show kFiestaModelVersion;
 import '../../../core/fiesta_dance_store.dart';
 import '../../../core/library_guard.dart';
 
@@ -49,7 +51,17 @@ class FiestaPrefetchHealth {
   final bool hot;
 }
 
-enum FiestaPrefetchPause { none, lowBattery, hot, stopped }
+/// [busy]: otra instancia (otra ventana o proceso) ya esta analizando.
+enum FiestaPrefetchPause { none, lowBattery, hot, stopped, busy }
+
+/// Candado entre procesos (DIF-83): un solo analizador a la vez. Se toma al
+/// empezar una vuelta, se renueva con cada cancion y se suelta al terminar;
+/// uno sin latido por [kFiestaPrefetchLockStale] es de un proceso muerto.
+const String kFiestaPrefetchLockName = 'fiesta_prefetch.lock';
+const Duration kFiestaPrefetchLockStale = Duration(minutes: 5);
+
+String fiestaPrefetchLockPath() =>
+    '${libraryCacheRoot()}${Platform.pathSeparator}$kFiestaPrefetchLockName';
 
 class FiestaPrefetchReport {
   int analyzed = 0;
@@ -58,6 +70,17 @@ class FiestaPrefetchReport {
   /// Pendientes al empezar la vuelta.
   int pending = 0;
   FiestaPrefetchPause pausedBy = FiestaPrefetchPause.none;
+}
+
+/// Resultado de [FiestaPrefetchWorker.audit] (solo lectura).
+class FiestaPrefetchAudit {
+  int total = 0;
+  int done = 0;
+  int failedKnown = 0;
+  final List<String> missing = <String>[];
+
+  /// Motivo -> cuantas (sin dato, solo marca, tamano cambio, modelo viejo).
+  final Map<String, int> reasons = <String, int>{};
 }
 
 typedef FiestaAnalyzeFn = Future<double?> Function(String path);
@@ -103,6 +126,7 @@ class FiestaPrefetchWorker {
 
   bool _stopped = false;
   bool _running = false;
+  bool _lockHeld = false;
   bool _lastCharging = false;
 
   /// Pausa que se usa ahora entre canciones (por la ultima lectura).
@@ -148,11 +172,11 @@ class FiestaPrefetchWorker {
     } catch (_) {}
   }
 
-  /// Audio de la biblioteca aun sin analizar con el modelo actual (ni
-  /// fallido con la misma firma), sin `_K`. Se lista de nuevo cada vez: lo
-  /// nuevo aparece solo y lo ya hecho se salta.
-  List<String> pending() {
-    final List<String> out = <String>[];
+  /// Revision (solo lectura) de lo que hay en [roots]: total, ya analizadas
+  /// con el modelo actual, fallidas conocidas (misma firma) y las que faltan
+  /// con su motivo. Es la MISMA cuenta que usa [pending].
+  FiestaPrefetchAudit audit() {
+    final FiestaPrefetchAudit a = FiestaPrefetchAudit();
     final Set<String> seen = <String>{};
     final Map<String, String> failed = _failedMap();
     for (final String r in roots()) {
@@ -172,17 +196,43 @@ class FiestaPrefetchWorker {
           } catch (_) {
             continue;
           }
-          if (isAnalyzed(p, size)) continue;
-          if (failed[k] == fiestaPrefetchStamp(size, mt)) continue;
-          out.add(p);
+          a.total++;
+          if (isAnalyzed(p, size)) {
+            a.done++;
+            continue;
+          }
+          if (failed[k] == fiestaPrefetchStamp(size, mt)) {
+            a.failedKnown++;
+            continue;
+          }
+          a.missing.add(p);
+          final String why = _whyMissing(p, size);
+          a.reasons[why] = (a.reasons[why] ?? 0) + 1;
         }
       } catch (e) {
         debugPrint('[FIESTA-PREFETCH] no se pudo listar $r: $e');
       }
     }
-    out.sort();
-    return out;
+    a.missing.sort();
+    return a;
   }
+
+  /// Por que una cancion no cuenta como analizada.
+  String _whyMissing(String path, int size) {
+    try {
+      final BailableEntry? e = BailableStore.forPath(path)?.entryOf(path);
+      if (e == null) return 'sin dato';
+      if (!e.hasAnalysis) return 'solo marca';
+      if (e.size != size) return 'tamano cambio';
+      if (e.model != kFiestaModelVersion) return 'modelo viejo';
+    } catch (_) {}
+    return 'sin dato';
+  }
+
+  /// Audio de la biblioteca aun sin analizar con el modelo actual (ni
+  /// fallido con la misma firma), sin `_K`. Se lista de nuevo cada vez: lo
+  /// nuevo aparece solo y lo ya hecho se salta.
+  List<String> pending() => audit().missing;
 
   /// Motivo para no analizar ahora (none = se puede).
   Future<FiestaPrefetchPause> checkPause() async {
@@ -203,6 +253,46 @@ class FiestaPrefetchWorker {
     return FiestaPrefetchPause.none;
   }
 
+  /// Toma el candado (true) o dice que otra instancia analiza (false).
+  bool _acquireLock() {
+    final File f = File(fiestaPrefetchLockPath());
+    for (int i = 0; i < 2; i++) {
+      try {
+        f.parent.createSync(recursive: true);
+        f.createSync(exclusive: true);
+        f.writeAsStringSync('$pid|${DateTime.now().millisecondsSinceEpoch}');
+        _lockHeld = true;
+        return true;
+      } catch (_) {}
+      try {
+        final DateTime at = f.statSync().modified;
+        if (DateTime.now().difference(at) < kFiestaPrefetchLockStale) {
+          return false;
+        }
+        f.deleteSync();
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  void _touchLock() {
+    if (!_lockHeld) return;
+    try {
+      File(fiestaPrefetchLockPath()).setLastModifiedSync(DateTime.now());
+    } catch (_) {}
+  }
+
+  void _releaseLock() {
+    if (!_lockHeld) return;
+    _lockHeld = false;
+    try {
+      final File f = File(fiestaPrefetchLockPath());
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
   /// Una vuelta: lista lo pendiente y lo analiza de a una hasta [max] o
   /// hasta una pausa (se revisa ANTES de cada cancion). Guarda cada
   /// [flushEvery] y al salir, para retomar donde quedo.
@@ -214,14 +304,19 @@ class FiestaPrefetchWorker {
       rep.pausedBy = first;
       return rep;
     }
-    // DIF-82: otro dispositivo pudo pisar la lista o dejar copias `(1)`.
-    try {
-      await BailableStore.refreshAll();
-    } catch (_) {}
-    final List<String> todo = pending();
-    rep.pending = todo.length;
+    // DIF-83: un solo analizador a la vez (otra ventana u otro proceso).
+    if (!_acquireLock()) {
+      rep.pausedBy = FiestaPrefetchPause.busy;
+      return rep;
+    }
     bool failedDirty = false;
     try {
+      // DIF-82: otro dispositivo pudo pisar la lista o dejar copias `(1)`.
+      try {
+        await BailableStore.refreshAll();
+      } catch (_) {}
+      final List<String> todo = pending();
+      rep.pending = todo.length;
       for (final String p in todo) {
         if (rep.analyzed + rep.failed >= max) break;
         final FiestaPrefetchPause why = await checkPause();
@@ -229,6 +324,7 @@ class FiestaPrefetchWorker {
           rep.pausedBy = why;
           break;
         }
+        _touchLock();
         double? prob;
         try {
           prob = await analyze(p);
@@ -253,8 +349,12 @@ class FiestaPrefetchWorker {
         if (g > Duration.zero) await Future<void>.delayed(g);
       }
     } finally {
-      if (rep.analyzed > 0) await flush();
-      if (failedDirty) await _saveFailed();
+      try {
+        if (rep.analyzed > 0) await flush();
+        if (failedDirty) await _saveFailed();
+      } finally {
+        _releaseLock();
+      }
     }
     return rep;
   }

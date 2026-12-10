@@ -35,12 +35,21 @@ Future<FiestaPrefetchHealth> _health() async {
   return FiestaPrefetchHealth(battery: battery, charging: charging, hot: hot);
 }
 
-/// Arranca el trabajador (solo Android).
+/// DIF-83: el trabajador corre en Android y en la laptop Windows.
+bool fiestaPrefetchEnabledOn(TargetOs os) =>
+    os == TargetOs.android || os == TargetOs.windows;
+
+/// Arranca el trabajador (Android y Windows; una sola vez por proceso).
 void startFiestaPrefetch() {
-  if (PlatformRegistry.os != TargetOs.android || _worker != null) return;
+  if (!fiestaPrefetchEnabledOn(PlatformRegistry.os) || _worker != null) return;
+  final bool android = PlatformRegistry.os == TargetOs.android;
   try {
-    _worker = FiestaPrefetchWorker(roots: libraryRoots, health: _health)
-      ..start();
+    // Windows: sin bateria que mirar; pausa corta (2 s) entre canciones.
+    _worker = FiestaPrefetchWorker(
+      roots: libraryRoots,
+      health: android ? _health : null,
+      gapBattery: Duration(seconds: android ? 5 : 2),
+    )..start();
   } catch (e) {
     debugPrint('[FIESTA-PREFETCH] no arranco: $e');
   }
