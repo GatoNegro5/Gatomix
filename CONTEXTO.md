@@ -1511,3 +1511,9 @@ Plataformas (Win | Mac | Android | iPhone): .
   Pruebas: `test/core/bailable/` (29 nuevas: 500 sobre 40 = 540, copia (1), marcas en conflicto, ruta+tamano sin mtime, tamano cambiado, instalacion vacia, archivo roto, creacion t713u, Sync LAN, determinismo del puntaje), freeze 47 verdes, suite completa 1355 verdes y 3 omitidas.
   No verificado: permiso de Musica en Android (crear/renombrar/borrar), decodificador Rust en el telefono, Sync LAN real entre dispositivos. Sin tag, push ni version.
   Se conserva: sonido de las mezclas, FRB, `test/freeze/`, reglas de Fiesta (corte 0.70, la MIX entra, las marcas mandan). Se elimina: NADA (la cache vieja queda en disco).
+- 3.2.60 (pubspec `3.2.60+30260`, 2026-12-10): Pedido: Gabriel (pt718u "sube la version para probar"): sacar una version nueva para probar DIF-82.
+  Contenido: todo lo de v3.2.59 mas `eeeeb64` DIF-82: lista bailable portatil `.gatomix_bailable.json` en la raiz de Musica (mezcla entre dispositivos, copia maestra interna, copias (1) mezcladas, creada vacia desde la instalacion, Sync LAN lleva los datos con `bl`).
+  Cambio: solo `pubspec.yaml` `version: 3.2.59+30259` -> `3.2.60+30260` y este CONTEXTO.md. Sin tocar codigo de la app. Commit SIN `[solo-android]` para que el CI compile Android + Windows + macOS; tag anotado `v3.2.60`.
+  Pruebas: suite completa local 1355 verdes, 0 fallas, 3 omitidas; congeladas 47 verdes; dependency_guard verde.
+  Se conserva: tags `v3.2.58` y `v3.2.59`, applicationId/namespace, nombres de artefactos, FRB sin regenerar, sonido de las mezclas, `test/freeze/`.
+  Se mueve/compacta: nada. Se elimina: NADA.
