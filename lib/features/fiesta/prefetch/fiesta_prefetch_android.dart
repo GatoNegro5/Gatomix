@@ -1,13 +1,13 @@
 // DIF-81: arranque del analisis bailable en segundo plano (solo Android, la
-// plataforma de control). Cargador y temperatura por el canal nativo que ya
-// existe (gatomix/thermal: "battery", "status", "headroom"); no suena musica
-// por el estado del reproductor. Nunca lanza ni bloquea el arranque.
+// plataforma de control). Bateria, cargador y temperatura por el canal nativo
+// que ya existe (gatomix/thermal: "battery", "status", "headroom"). Sigue con
+// musica sonando y con la app en segundo plano (t704u/t705u): no mira el
+// reproductor ni el ciclo de vida. Nunca lanza ni bloquea el arranque.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show MethodChannel;
 
-import '../../../core/audio/dj_audio_handler.dart' show globalAudioHandler;
 import '../../../core/library_guard.dart' show libraryRoots;
 import '../../../core/platform/platform_registry.dart';
 import '../../../core/thermal_status.dart';
@@ -35,23 +35,12 @@ Future<FiestaPrefetchHealth> _health() async {
   return FiestaPrefetchHealth(battery: battery, charging: charging, hot: hot);
 }
 
-bool _playing() {
-  try {
-    return globalAudioHandler.playbackState.value.playing;
-  } catch (_) {
-    return false;
-  }
-}
-
 /// Arranca el trabajador (solo Android).
 void startFiestaPrefetch() {
   if (PlatformRegistry.os != TargetOs.android || _worker != null) return;
   try {
-    _worker = FiestaPrefetchWorker(
-      roots: libraryRoots,
-      health: _health,
-      isPlaying: _playing,
-    )..start();
+    _worker = FiestaPrefetchWorker(roots: libraryRoots, health: _health)
+      ..start();
   } catch (e) {
     debugPrint('[FIESTA-PREFETCH] no arranco: $e');
   }

@@ -1,8 +1,15 @@
 // DIF-81 (Gabriel pt702u, 2026-12-09): el telefono analiza en segundo plano
 // el puntaje bailable de TODA la carpeta Musica para que Fiesta ya lo
-// encuentre hecho al abrir un tema (sin "analizando..."): solo con el
-// cargador puesto, sin calor, sin musica sonando (no compite con la mezcla)
-// y de a UNA cancion con pausa entre una y otra. Reanudable: lo ya analizado
+// encuentre hecho al abrir un tema (sin "analizando...").
+// Gabriel t704u/t705u (2026-12-09): "en 2do plano significa que puede estar
+// escuchando musica en cualquier forma ... y debe seguir trabajando": NO
+// espera cargador ni silencio. Sigue con musica sonando en cualquier modo, con
+// la app minimizada o la pantalla apagada (no depende del ciclo de vida de la
+// app: solo temporizadores del isolate, que sigue vivo mientras el servicio de
+// audio mantiene el proceso). Se detiene SOLO con bateria < 20 % sin cargador
+// o con el telefono caliente. Para no cortar el audio: de a UNA cancion, los
+// rasgos fuera del hilo de la pantalla (offMain) y una pausa mas larga sin
+// cargador (5 s) que cargando (2 s). Reanudable: lo ya analizado
 // vive en la misma cache del espejo que usa Fiesta (FiestaFeatureCache, por
 // ruta + mtime + version del modelo) y lo que no se pudo decodificar se
 // anota por ruta + tamano + mtime para no reintentarlo hasta que cambie.
@@ -39,9 +46,8 @@ const Set<String> kFiestaPrefetchSkipDirs = <String>{
   'djstudio_lab',
 };
 
-/// Con el cargador puesto pero la bateria por debajo de esto, se espera a
-/// que cargue un poco (como "bateria no baja" de Android).
-const int kFiestaPrefetchMinBattery = 15;
+/// Sin cargador, con la bateria por debajo de esto (%) se detiene (t704u).
+const int kFiestaPrefetchMinBattery = 20;
 
 /// Archivo del estado propio (fallidas) en el espejo.
 const String kFiestaPrefetchStateName = 'fiesta_prefetch_state.json';
@@ -62,14 +68,7 @@ class FiestaPrefetchHealth {
   final bool hot;
 }
 
-enum FiestaPrefetchPause {
-  none,
-  notCharging,
-  lowBattery,
-  hot,
-  playing,
-  stopped,
-}
+enum FiestaPrefetchPause { none, lowBattery, hot, stopped }
 
 class FiestaPrefetchReport {
   int analyzed = 0;
@@ -91,9 +90,9 @@ class FiestaPrefetchWorker {
     FiestaAnalyzeFn? analyze,
     bool Function(String path, int mtimeMs)? isAnalyzed,
     this.health,
-    this.isPlaying,
     Future<void> Function()? flush,
-    this.gap = const Duration(seconds: 2),
+    this.gapCharging = const Duration(seconds: 2),
+    this.gapBattery = const Duration(seconds: 5),
     this.pauseWait = const Duration(minutes: 2),
     this.idleWait = const Duration(minutes: 20),
     this.flushEvery = 10,
@@ -109,17 +108,24 @@ class FiestaPrefetchWorker {
   final FiestaAnalyzeFn analyze;
   final bool Function(String path, int mtimeMs) isAnalyzed;
 
-  /// null = no se sabe si carga: no se analiza (solo con cargador).
+  /// Bateria y calor. Sin dato (null o error) no se detiene (solo el calor y
+  /// la bateria conocida frenan) y se usa la pausa larga.
   final Future<FiestaPrefetchHealth> Function()? health;
-  final bool Function()? isPlaying;
   final Future<void> Function() flush;
-  final Duration gap;
+
+  /// Pausa entre canciones: con cargador / sin cargador o sin dato.
+  final Duration gapCharging;
+  final Duration gapBattery;
   final Duration pauseWait;
   final Duration idleWait;
   final int flushEvery;
 
   bool _stopped = false;
   bool _running = false;
+  bool _lastCharging = false;
+
+  /// Pausa que se usa ahora entre canciones (por la ultima lectura).
+  Duration get currentGap => _lastCharging ? gapCharging : gapBattery;
   Map<String, String>? _failed;
 
   /// Ultimo reporte (diagnostico).
@@ -220,17 +226,17 @@ class FiestaPrefetchWorker {
   /// Motivo para no analizar ahora (none = se puede).
   Future<FiestaPrefetchPause> checkPause() async {
     if (_stopped) return FiestaPrefetchPause.stopped;
-    if (isPlaying?.call() ?? false) return FiestaPrefetchPause.playing;
     FiestaPrefetchHealth? h;
     try {
       h = await health?.call();
     } catch (_) {
       h = null;
     }
-    if (h == null || !h.charging) return FiestaPrefetchPause.notCharging;
+    _lastCharging = h?.charging ?? false;
+    if (h == null) return FiestaPrefetchPause.none;
     if (h.hot) return FiestaPrefetchPause.hot;
     final int? b = h.battery;
-    if (b != null && b < kFiestaPrefetchMinBattery) {
+    if (!h.charging && b != null && b < kFiestaPrefetchMinBattery) {
       return FiestaPrefetchPause.lowBattery;
     }
     return FiestaPrefetchPause.none;
@@ -278,7 +284,8 @@ class FiestaPrefetchWorker {
             failedDirty = true;
           } catch (_) {}
         }
-        if (gap > Duration.zero) await Future<void>.delayed(gap);
+        final Duration g = currentGap;
+        if (g > Duration.zero) await Future<void>.delayed(g);
       }
     } finally {
       if (rep.analyzed > 0) await flush();

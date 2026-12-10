@@ -92,7 +92,21 @@ void main() {
     );
     expect(borrar, greaterThan(0));
     expect(reset, greaterThan(borrar));
-    expect(lw.contains('.restartActivePersistentList(),'), isTrue);
+    // DIF-80: el boton llama liveDjRestartList(ref), que con un tema de
+    // Fiesta reinicia solo su cola y si no la lista activa de Live DJ.
+    expect(
+      lw.contains(
+        'PersistentListResetButton(onRestart:()=>liveDjRestartList(ref),',
+      ),
+      isTrue,
+    );
+    final String restart = _body(
+      lw,
+      'Future<bool>liveDjRestartList(',
+      'classLiveDjFiestaHost',
+    );
+    expect(restart.contains('dj.restartActivePersistentList()'), isTrue);
+    expect(restart.contains('restartFiestaList()'), isTrue);
   });
 
   test('Hub y providers: reinicio con confirmacion y recarga', () {

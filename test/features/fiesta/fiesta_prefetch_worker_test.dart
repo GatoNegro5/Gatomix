@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/fiesta_dance.dart';
 import 'package:gatomix/core/fiesta_dance_store.dart';
@@ -55,15 +56,20 @@ void main() {
     return f;
   }
 
-  FiestaPrefetchWorker worker({
-    FiestaPrefetchHealth Function()? health,
-    bool Function()? playing,
-  }) => FiestaPrefetchWorker(
-    roots: () => <String>[music],
-    health: () async => (health ?? () => _plugged)(),
-    isPlaying: playing,
-    gap: Duration.zero,
-  );
+  FiestaPrefetchWorker worker({FiestaPrefetchHealth Function()? health}) =>
+      FiestaPrefetchWorker(
+        roots: () => <String>[music],
+        health: () async => (health ?? () => _plugged)(),
+        gapCharging: Duration.zero,
+        gapBattery: Duration.zero,
+      );
+
+  /// Olvida lo analizado (memoria y archivo del espejo).
+  void forgetAnalysis() {
+    FiestaFeatureCache.debugReset();
+    final File f = File(fiestaFeatsPath());
+    if (f.existsSync()) f.deleteSync();
+  }
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmxdif81_');
@@ -108,53 +114,133 @@ void main() {
     },
   );
 
-  test(
-    'solo con el cargador: desenchufado o sin dato no analiza nada',
-    () async {
-      song('Salsa/A.mp3');
-      final FiestaPrefetchReport r1 = await worker(
-        health: () => _unplugged,
-      ).runBatch();
-      expect(r1.pausedBy, FiestaPrefetchPause.notCharging);
-      final FiestaPrefetchReport r2 = await FiestaPrefetchWorker(
-        roots: () => <String>[music],
-        gap: Duration.zero,
-      ).runBatch();
-      expect(r2.pausedBy, FiestaPrefetchPause.notCharging);
-      final FiestaPrefetchReport r3 = await worker(
-        health: () => const FiestaPrefetchHealth(battery: 9, charging: true),
-      ).runBatch();
-      expect(r3.pausedBy, FiestaPrefetchPause.lowBattery);
-      final FiestaPrefetchReport r4 = await worker(
-        health: () =>
-            const FiestaPrefetchHealth(battery: 80, charging: true, hot: true),
-      ).runBatch();
-      expect(r4.pausedBy, FiestaPrefetchPause.hot);
-      final FiestaPrefetchReport r5 = await worker(
-        playing: () => true,
-      ).runBatch();
-      expect(r5.pausedBy, FiestaPrefetchPause.playing);
-      expect(analyzed, isEmpty);
-    },
-  );
+  test('t704u: analiza con la musica sonando, sin cargador y con bateria >= '
+      '20 % (ya no exige cargador ni silencio)', () async {
+    song('Salsa/A.mp3');
+    song('Salsa/B.mp3');
+    // El worker ya no consulta el reproductor: suene lo que suene analiza.
+    final FiestaPrefetchReport r1 = await worker(
+      health: () => _unplugged,
+    ).runBatch();
+    expect(r1.pausedBy, FiestaPrefetchPause.none);
+    expect(r1.analyzed, 2);
+    expect(analyzed, hasLength(2));
+    // Justo en 20 % sin cargador todavia sigue.
+    forgetAnalysis();
+    final FiestaPrefetchReport r2 = await worker(
+      health: () => const FiestaPrefetchHealth(battery: 20, charging: false),
+    ).runBatch();
+    expect(r2.pausedBy, FiestaPrefetchPause.none);
+    expect(r2.analyzed, 2);
+    // Sin dato de bateria (error del canal) tampoco se detiene.
+    forgetAnalysis();
+    final FiestaPrefetchReport r3 = await FiestaPrefetchWorker(
+      roots: () => <String>[music],
+      health: () async => throw StateError('canal'),
+      gapCharging: Duration.zero,
+      gapBattery: Duration.zero,
+    ).runBatch();
+    expect(r3.pausedBy, FiestaPrefetchPause.none);
+    expect(r3.analyzed, 2);
+  });
 
-  test('al desenchufar a mitad para antes de la siguiente cancion', () async {
-    for (int i = 0; i < 6; i++) {
+  test('se detiene solo con bateria < 20 % sin cargador o con calor', () async {
+    song('Salsa/A.mp3');
+    final FiestaPrefetchReport r1 = await worker(
+      health: () => const FiestaPrefetchHealth(battery: 19, charging: false),
+    ).runBatch();
+    expect(r1.pausedBy, FiestaPrefetchPause.lowBattery);
+    // Cargando, con la bateria baja SI analiza.
+    final FiestaPrefetchReport r2 = await worker(
+      health: () => const FiestaPrefetchHealth(battery: 5, charging: true),
+    ).runBatch(max: 1);
+    expect(r2.pausedBy, FiestaPrefetchPause.none);
+    expect(r2.analyzed, 1);
+    FiestaFeatureCache.debugReset();
+    final FiestaPrefetchReport r3 = await worker(
+      health: () =>
+          const FiestaPrefetchHealth(battery: 80, charging: true, hot: true),
+    ).runBatch();
+    expect(r3.pausedBy, FiestaPrefetchPause.hot);
+    final FiestaPrefetchReport r4 = await worker(
+      health: () =>
+          const FiestaPrefetchHealth(battery: 80, charging: false, hot: true),
+    ).runBatch();
+    expect(r4.pausedBy, FiestaPrefetchPause.hot);
+    expect(analyzed, hasLength(1));
+  });
+
+  test('pausa mas larga sin cargador (5 s) que cargando (2 s)', () async {
+    song('Salsa/A.mp3');
+    final FiestaPrefetchWorker w = FiestaPrefetchWorker(
+      roots: () => <String>[music],
+      health: () async => _unplugged,
+    );
+    await w.checkPause();
+    expect(w.currentGap, const Duration(seconds: 5));
+    final FiestaPrefetchWorker c = FiestaPrefetchWorker(
+      roots: () => <String>[music],
+      health: () async => _plugged,
+    );
+    await c.checkPause();
+    expect(c.currentGap, const Duration(seconds: 2));
+  });
+
+  test('sigue trabajando con la app en segundo plano o pantalla apagada '
+      '(ciclo de vida paused/hidden/inactive)', () async {
+    final TestWidgetsFlutterBinding b =
+        TestWidgetsFlutterBinding.ensureInitialized();
+    for (int i = 0; i < 4; i++) {
       song('Salsa/T$i.mp3');
     }
-    bool plugged = true;
-    debugFiestaAnalyze = (String p) async {
-      analyzed.add(p);
-      if (analyzed.length == 2) plugged = false;
-      return 0.9;
-    };
-    final FiestaPrefetchReport r = await worker(
-      health: () => plugged ? _plugged : _unplugged,
-    ).runBatch();
-    expect(r.analyzed, 2);
-    expect(r.pausedBy, FiestaPrefetchPause.notCharging);
-    expect(analyzed, hasLength(2));
+    final FiestaPrefetchWorker w = FiestaPrefetchWorker(
+      roots: () => <String>[music],
+      health: () async => _unplugged,
+      gapCharging: const Duration(milliseconds: 5),
+      gapBattery: const Duration(milliseconds: 5),
+      idleWait: const Duration(milliseconds: 20),
+    );
+    b.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    b.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    b.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(() {
+      w.stop();
+      b.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    w.start(delay: Duration.zero);
+    for (int i = 0; i < 200 && analyzed.length < 4; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(analyzed, hasLength(4), reason: 'el bucle no depende de la app');
+    // Llega una nueva con la app aun en segundo plano: tambien la toma.
+    final File nueva = song('Cumbias/Nueva.mp3');
+    for (int i = 0; i < 200 && analyzed.length < 5; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(analyzed.last, nueva.path);
+    w.stop();
   });
+
+  test(
+    'al bajar la bateria a mitad para antes de la siguiente cancion',
+    () async {
+      for (int i = 0; i < 6; i++) {
+        song('Salsa/T$i.mp3');
+      }
+      int level = 60;
+      debugFiestaAnalyze = (String p) async {
+        analyzed.add(p);
+        if (analyzed.length == 2) level = 19;
+        return 0.9;
+      };
+      final FiestaPrefetchReport r = await worker(
+        health: () => FiestaPrefetchHealth(battery: level, charging: false),
+      ).runBatch();
+      expect(r.analyzed, 2);
+      expect(r.pausedBy, FiestaPrefetchPause.lowBattery);
+      expect(analyzed, hasLength(2));
+    },
+  );
 
   test(
     'reanuda donde quedo (incluso tras reiniciar) y toma las nuevas',
