@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:gatomix/src/rust/api/core_dsp.dart' show decodeMonoPcm;
@@ -269,8 +270,13 @@ class FiestaFeatureCache {
 
 /// DIF-80: analiza [path] con el modelo bailable (ventanas
 /// [kFiestaFeatureStarts], una sola pasada; cacheado por mtime). Devuelve
-/// la probabilidad o null si no se pudo decodificar.
-Future<double?> analyzeFiestaFeatures(String path) async {
+/// la probabilidad o null si no se pudo decodificar. DIF-81: [offMain]
+/// calcula los rasgos (Dart puro) en otro isolate para no trabar la
+/// pantalla (analisis en segundo plano); el resultado es el mismo.
+Future<double?> analyzeFiestaFeatures(
+  String path, {
+  bool offMain = false,
+}) async {
   final int mt = _mtimeOf(path);
   final double? cached = FiestaFeatureCache.peekProb(path, mtimeMs: mt);
   if (cached != null) return cached;
@@ -294,7 +300,9 @@ Future<double?> analyzeFiestaFeatures(String path) async {
       if (pcm.isNotEmpty) wins.add(pcm);
     } catch (_) {}
   }
-  final Map<String, double>? f = fiestaFeaturesFromPcm(wins, kDancePcmRate);
+  final Map<String, double>? f = offMain
+      ? await Isolate.run(() => fiestaFeaturesFromPcm(wins, kDancePcmRate))
+      : fiestaFeaturesFromPcm(wins, kDancePcmRate);
   if (f == null) return null;
   final double p = fiestaDanceProb(f);
   FiestaFeatureCache.put(path, f, p, mt);
