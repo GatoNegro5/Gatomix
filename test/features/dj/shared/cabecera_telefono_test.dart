@@ -40,6 +40,13 @@ class _Live extends LiveDjNotifier {
   void clearQueue() => clears++;
 }
 
+/// Las medidas de texto (cortes, alturas) solo valen con Segoe UI (laptop de
+/// Gabriel); en CI Linux cae a la fuente de prueba y mide distinto.
+final bool _hasUiFont = File(
+  '${Platform.environment['WINDIR'] ?? r'C:\Windows'}\\Fonts\\segoeui.ttf',
+).existsSync();
+// _noFont: sin Segoe UI (CI Linux) se omite; se mide en la laptop.
+
 void main() {
   late Directory tmp;
   late String root;
@@ -247,6 +254,7 @@ void main() {
             expect(t.takeException(), isNull, reason: 'overflow o error');
             await drain(t);
           },
+          skip: !_hasUiFont, // sin Segoe UI (CI Linux) se omite
         );
       }
 
