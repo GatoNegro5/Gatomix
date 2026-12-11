@@ -61,7 +61,11 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // elegir la siguiente de la Radio. Antes: c8f88479d232be3f (v3.2.44).
     // DIF-51 B2 (OK de Gabriel t419s2009): Stealth recibe la voz del perfil
     // de frases de la entrante. Antes: 43fe7289949a9b6f (DIF-51 A).
-    'lib/providers/livedj_provider.dart': 'a3c590d3f9c0d800',
+    // DIF-87 (OK explicito de Gabriel 2026-12-10 18:51, parche Zero-Touch
+    // nombrando este archivo): _backfillReorder no reordena la cola de
+    // Fiesta + gancho @visibleForTesting. No toca cruce, tempo, EQ ni
+    // efectos. Antes: a3c590d3f9c0d800.
+    'lib/providers/livedj_provider.dart': '97f83ef46acb0bb2',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

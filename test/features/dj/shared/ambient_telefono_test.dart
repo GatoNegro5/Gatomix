@@ -178,6 +178,8 @@ void main() {
     await t.runAsync(() async {
       final ui.Image img = await b.toImage();
       final ByteData? d = await img.toByteData(format: ui.ImageByteFormat.png);
+      // Solo en la laptop de Gabriel; en CI (Linux) no se escribe nada.
+      if (!Directory(r'C:\Users\ASUS\Music\Laboratorio').existsSync()) return;
       final Directory out = Directory(_caps)..createSync(recursive: true);
       File('${out.path}\\$name.png').writeAsBytesSync(d!.buffer.asUint8List());
     });
