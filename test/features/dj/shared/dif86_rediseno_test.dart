@@ -129,7 +129,7 @@ void main() {
     ];
     final _Live live = _Live(
       LiveDjState(
-        currentTrackPath: '$root${_sep}Despecha Remix - Rosalia (98 BPM).mp3',
+        currentTrackPath: '$root${_sep}Rosalía - Despechá (Remix) (98 BPM).mp3',
         isPlaying: true,
         mixStrategy: LiveDjMixStrategy.sequential,
         position: const Duration(seconds: 74),
