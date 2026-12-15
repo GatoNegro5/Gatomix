@@ -296,6 +296,7 @@ class DjPhoneScreen extends StatelessWidget {
     required bool compact,
     bool lyricsAbove = false,
     bool big = false,
+    bool small = false,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -311,7 +312,7 @@ class DjPhoneScreen extends StatelessWidget {
           style: TextStyle(
             color: Colors.white,
             // Gabriel t771u: titulo mas grande en horizontal.
-            fontSize: big ? 28 : (compact ? 16 : 19),
+            fontSize: small ? 15 : (big ? 28 : (compact ? 16 : 19)),
             fontWeight: FontWeight.bold,
             height: 1.2,
           ),
@@ -324,7 +325,10 @@ class DjPhoneScreen extends StatelessWidget {
                 model.artist.isEmpty ? '—' : model.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: _muted, fontSize: big ? 18 : 14),
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: small ? 13 : (big ? 18 : 14),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -749,13 +753,29 @@ class DjPhoneScreen extends StatelessWidget {
                               math.min(c.maxWidth * 0.56, 380),
                             );
                             final bool compact = c.maxHeight < 230;
+                            // Gabriel 2026-12-15: con Letras, la letra amplia
+                            // ocupa el lugar de la portada y el titulo; debajo
+                            // quedan la cancion en pequeno, el progreso y los
+                            // controles.
+                            if (slots.lyrics != null) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  Expanded(
+                                    child: KeyedSubtree(
+                                      key: _k('lyrics'),
+                                      child: slots.lyrics!,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  _info(compact: true, small: true),
+                                ],
+                              );
+                            }
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                // Con letra: sin portada, asi la letra usa
-                                // todo el ancho del centro.
-                                if (slots.lyrics == null &&
-                                    side >= 96) ...<Widget>[
+                                if (side >= 96) ...<Widget>[
                                   _coverBox(side),
                                   const SizedBox(width: 16),
                                 ],

@@ -13,6 +13,7 @@ import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
 
 import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
 import '../../../shared/ui/dj_options_menu.dart';
+import '../../../shared/ui/dj_landscape_lyrics.dart';
 import '../logic/radio_up_next.dart';
 import 'radio_cover.dart';
 import 'radio_host_ports.dart';
@@ -158,7 +159,7 @@ class RadioModeView extends ConsumerWidget {
       nowBpm: LiveDjBpmChip(path: path),
       rowBpm: (String p) => LiveDjBpmBadge(path: p),
       lyrics: !portraitPhone && lyricsOn && djLyricsReady(ref)
-          ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
+          ? const DjLandscapeLyrics(prefix: 'radio')
           : null,
     );
 

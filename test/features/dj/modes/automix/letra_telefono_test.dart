@@ -205,6 +205,12 @@ void main() {
         expect(l.left, closeTo(p.left, 24), reason: 'misma columna');
       }
       expect(find.text('From Kintore East to Yuendumu'), findsWidgets);
+      // Gabriel 2026-12-15: en horizontal la letra amplia ocupa el lugar de
+      // la portada y el titulo; ya no lleva el boton de pantalla completa.
+      expect(find.byKey(const Key('automix-lyrics-full')), findsNothing);
+      expect(find.byKey(const Key('automix-cover')), findsNothing);
+      await drain(t);
+      return;
       // Pantalla completa y volver.
       await t.tap(find.byKey(const Key('automix-lyrics-full')));
       await t.pumpAndSettle(const Duration(milliseconds: 100));

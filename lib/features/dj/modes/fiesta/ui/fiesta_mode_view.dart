@@ -21,6 +21,7 @@ import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
 import '../../../shared/ui/dj_cover.dart';
 import '../../../shared/ui/dj_phone_ports.dart';
 import '../../../shared/ui/dj_options_menu.dart';
+import '../../../shared/ui/dj_landscape_lyrics.dart';
 import '../../../shared/ui/dj_phone_screen.dart';
 import 'fiesta_theme_picker.dart';
 
@@ -170,7 +171,7 @@ class FiestaModeView extends ConsumerWidget {
       rowLyric: (String p) => ApproxLyricIcon(path: p),
       rowNewActions: ports.newActions,
       lyrics: !portraitPhone && lyricsOn && djLyricsReady(ref)
-          ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
+          ? const DjLandscapeLyrics(prefix: 'fiesta')
           : null,
       lyricsFull: !portraitPhone && lyricsOn && djLyricsReady(ref)
           ? const DjLyricsPanel(fill: true)

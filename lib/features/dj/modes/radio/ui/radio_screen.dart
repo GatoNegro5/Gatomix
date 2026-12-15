@@ -445,7 +445,7 @@ class RadioScreen extends StatelessWidget {
     );
   }
 
-  Widget _info({required bool compact, bool big = false}) {
+  Widget _info({required bool compact, bool big = false, bool small = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,7 +459,7 @@ class RadioScreen extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.white,
-            fontSize: compact ? 16 : (big ? 28 : 19),
+            fontSize: small ? 15 : (compact ? 16 : (big ? 28 : 19)),
             fontWeight: FontWeight.bold,
             height: 1.2,
           ),
@@ -472,7 +472,10 @@ class RadioScreen extends StatelessWidget {
                 model.artist.isEmpty ? '—' : model.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: _muted, fontSize: big ? 18 : 14),
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: small ? 13 : (big ? 18 : 14),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -867,24 +870,47 @@ class RadioScreen extends StatelessWidget {
                         math.min(c.maxWidth * 0.56, 380),
                       );
                       final bool compact = rowH < 230;
+                      // Gabriel 2026-12-15: con Letras, la letra amplia ocupa
+                      // el lugar de la portada y el titulo; debajo quedan la
+                      // cancion en pequeno, el progreso y los controles.
+                      final bool lyricsWide = slots.lyrics != null;
                       return Column(
                         children: <Widget>[
                           SizedBox(
                             height: rowH,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                if (side >= 96) ...<Widget>[
-                                  _coverBox(side),
-                                  const SizedBox(width: 16),
-                                ],
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    child: _info(compact: compact, big: true),
+                            child: lyricsWide
+                                ? Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: KeyedSubtree(
+                                          key: const Key('radio-lyrics'),
+                                          child: slots.lyrics!,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      _info(compact: true, small: true),
+                                    ],
+                                  )
+                                : Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      if (side >= 96) ...<Widget>[
+                                        _coverBox(side),
+                                        const SizedBox(width: 16),
+                                      ],
+                                      Expanded(
+                                        child: SingleChildScrollView(
+                                          child: _info(
+                                            compact: compact,
+                                            big: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
                           ),
                           const SizedBox(height: gap),
                           _nextCard(),
