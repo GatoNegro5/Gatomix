@@ -213,7 +213,13 @@ void main() {
       expect(c.read(vibeHubProvider).activeStation, 'ochenteras');
       // La mezcla termina: sin ningun evento, entra sola.
       loadOk = true;
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      // CI Linux 2026-12-15 (v3.2.66): 120 ms fijos no alcanzaban en un runner
+      // cargado. Se espera (tope 5 s) a que el reintento solo haga entrar Momento.
+      final Stopwatch sw = Stopwatch()..start();
+      while (c.read(vibeHubProvider).activeStation != 'momento' &&
+          sw.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       await hub.stationsSettled;
       final VibeHubState s = c.read(vibeHubProvider);
       expect(s.activeStation, 'momento');
