@@ -13,7 +13,6 @@ import '../providers/livedj_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/vibe_hub_provider.dart';
 import 'curator_inbox_dialog.dart';
-import 'fiesta_review_dialog.dart';
 import 'folder_listen_view.dart';
 
 part 'vibe_hub_android_picker.dart';
@@ -210,14 +209,15 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
             ),
           ),
           const Divider(height: 1, color: Colors.white10),
-          // 3.2.10: tarjeta fija /DESCUBRE al tope de las estaciones.
-          DescubreStationCard(onPlayed: widget.onPlayed),
+          // DIF-86 (Gabriel 2026-12-10): la tarjeta /DESCUBRE y su Revisar
+          // salen de la vista; Canciones nuevas (opcional) vive en el menu
+          // de tres puntos de la pantalla Dj.
           ListenTabs(
             tab: s.listenTab,
             onTab: (String t) => unawaited(n.setListenTab(t)),
           ),
-          // 3.2.47: Revisar Fiesta en el Hub (solo con Fiesta encendida).
-          if (s.fiestaMode) const FiestaReviewHubButton(),
+          // DIF-86: Revisar Fiesta es opcional y vive en el menu de tres
+          // puntos (antes enlace aqui).
           if (folders)
             Expanded(child: FolderListenPanel(onPlayed: widget.onPlayed))
           else ...<Widget>[
@@ -277,7 +277,8 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
                   vertical: 2,
                 ),
                 child: Text(
-                  s.message!,
+                  // DIF-86: sin el texto de estado 'Modo Fiesta: ...' (ruido).
+                  s.message!.startsWith('Modo Fiesta') ? '' : s.message!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white54, fontSize: 10),

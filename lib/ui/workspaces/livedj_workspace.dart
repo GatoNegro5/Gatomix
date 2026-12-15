@@ -44,6 +44,8 @@ import '../../features/dj/modes/fiesta/ui/fiesta_mode_view.dart';
 import '../../features/dj/modes/fiesta/ui/fiesta_theme_picker.dart'
     show FiestaThemePorts;
 import '../../features/dj/shared/ui/dj_phone_ports.dart';
+import '../../features/dj/shared/ui/dj_desktop_host.dart'
+    show DjDesktopHost, djIsDesktopOs;
 
 /// Texto del buscador de la cola (solo filtra la vista; la cola real no cambia).
 final liveDjQueueSearchProvider = StateProvider<String>((ref) => '');
@@ -65,6 +67,10 @@ class LiveDjWorkspace extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // DIF-92: letras proactivas (apagadas por defecto; solo Windows/macOS).
     ref.watch(proactiveLyricsProvider);
+    // DIF-86: el menu de tres puntos recibe las acciones de otros modulos
+    // desde dj_mode_bar.dart (dj/shared no los importa).
+    djMenuOpenInbox = showCuratorInbox;
+    djRegisterMenuPorts();
     final compact = liveDjIsMobile();
     final bool playlist = ref.watch(liveDjPlaylistViewProvider);
     // 3.1.48: la vista de la cancion (disco) vuelve tambien al celular.
@@ -93,8 +99,22 @@ class LiveDjWorkspace extends ConsumerWidget {
         ),
       );
     }
+    // DIF-86 (Gabriel 2026-12-10): escritorio (Windows y macOS) con la
+    // pantalla nueva al estilo Spotify; la vista clasica de carpetas sigue
+    // con el layout de siempre.
+    if (!compact &&
+        djIsDesktopOs() &&
+        !ref.watch(liveDjClassicFolderViewProvider)) {
+      return Scaffold(
+        backgroundColor: GatoMixTheme.bgDark,
+        body: DjDesktopHost(
+          ports: liveDjPhonePorts(context, ref),
+          library: const VibeHubView(),
+        ),
+      );
+    }
     // DIF-49 / DIF-52: en el telefono cada modo tiene su propia pantalla
-    // (lib/features/dj/modes/<modo>). Escritorio sigue igual.
+    // (lib/features/dj/modes/<modo>).
     if (compact) {
       switch (ref.watch(djUiProvider.select((DjUiState s) => s.mode))) {
         case DjMode.radio:

@@ -9,7 +9,6 @@ import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/ui/widgets/approx_lyric_icon.dart';
 import 'package:gatomix/ui/workspaces/dj_mode_bar.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
-import 'package:gatomix/ui/workspaces/livedj_dj_sheet.dart';
 import 'package:gatomix/ui/workspaces/livedj_layout.dart'
     show liveDjNowNextPaths;
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
@@ -21,6 +20,7 @@ import '../../../shared/logic/dj_text.dart';
 import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
 import '../../../shared/ui/dj_cover.dart';
 import '../../../shared/ui/dj_phone_ports.dart';
+import '../../../shared/ui/dj_options_menu.dart';
 import '../../../shared/ui/dj_phone_screen.dart';
 
 /// DIF-52: pantalla Dj en modo Automix en el telefono, con el diseno de la
@@ -142,7 +142,7 @@ class AutomixModeView extends ConsumerWidget {
         ),
         const DjLyricsButton(compact: true),
         const SizedBox(width: 4),
-        const LiveDjModeDjButton(compact: true),
+        const DjOptionsMenu(compact: true),
       ],
       cover: DjCover(artist: now.artist),
       ambient: djAmbientSlot(

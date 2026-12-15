@@ -9,7 +9,6 @@ import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/ui/widgets/approx_lyric_icon.dart';
 import 'package:gatomix/ui/workspaces/dj_mode_bar.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
-import 'package:gatomix/ui/workspaces/livedj_dj_sheet.dart';
 import 'package:gatomix/ui/workspaces/livedj_layout.dart'
     show liveDjNowNextPaths;
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
@@ -21,6 +20,7 @@ import '../../../shared/logic/dj_text.dart';
 import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
 import '../../../shared/ui/dj_cover.dart';
 import '../../../shared/ui/dj_phone_ports.dart';
+import '../../../shared/ui/dj_options_menu.dart';
 import '../../../shared/ui/dj_phone_screen.dart';
 import 'fiesta_theme_picker.dart';
 
@@ -148,7 +148,7 @@ class FiestaModeView extends ConsumerWidget {
         ),
         const DjLyricsButton(compact: true),
         const SizedBox(width: 4),
-        const LiveDjModeDjButton(compact: true),
+        const DjOptionsMenu(compact: true),
       ],
       cover: DjCover(artist: now.artist),
       ambient: djAmbientSlot(
@@ -178,7 +178,8 @@ class FiestaModeView extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           if (themes != null) FiestaThemeHost(ports: themes!),
-          const FiestaDanceBar(compact: true),
+          // DIF-86: la fila Auto | Manual | Todas y Revisar sale de la
+          // vista; vive en el menu de tres puntos (Auto por defecto).
         ],
       ),
     );

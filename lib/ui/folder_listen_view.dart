@@ -404,45 +404,17 @@ class FolderListenPanel extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
             child: Text(
-              s.message!,
+              // DIF-86: sin el texto de estado 'Modo Fiesta: ...' (ruido).
+              s.message!.startsWith('Modo Fiesta') ? '' : s.message!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white54, fontSize: 10),
             ),
           ),
-        if (motherView)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-            child: SizedBox(
-              height: 48,
-              child: ElevatedButton.icon(
-                key: const Key('folder-play-mother'),
-                onPressed: s.busy || total == 0
-                    ? null
-                    : () async {
-                        final int got = await n.playMotherFolder(dir);
-                        if (got > 0) onPlayed?.call();
-                      },
-                icon: const Icon(Icons.queue_music, size: 20),
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    total == null
-                        ? 'Escuchar $name completa'
-                        : 'Escuchar $name completa (${listDir == dir && kids.hasValue ? motherIncludedCount(total, kids.requireValue, (String p) => n.motherSubOff(dir, p)) : total})',
-                    maxLines: 1,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _neon,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
-            ),
-          )
-        else if (radio)
+        // DIF-86 (Gabriel 2026-12-10): sin el boton inferior 'Escuchar X
+        // completa (N)' (ruido). La madre se reproduce con su boton de la
+        // fila en ReGenial; los ✓/✗ de las subcarpetas se aplican en vivo.
+        if (radio)
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           child: SizedBox(

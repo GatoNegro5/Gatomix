@@ -317,7 +317,6 @@ const Set<String> excepcionesHeredadas = <String>{
   // estaciones -> fiesta [feature -> feature (§5.1)]
   'providers/vibe_hub_provider.dart -> core/fiesta_dance.dart',
   'providers/vibe_hub_provider.dart -> core/fiesta_dance_store.dart',
-  'ui/vibe_hub_view.dart -> ui/fiesta_review_dialog.dart',
   // estaciones -> radio [feature -> feature (§5.1)]
   'providers/vibe_hub_provider.dart -> core/gatomix_radio.dart',
   'providers/vibe_hub_provider.dart -> core/radio_listen.dart',

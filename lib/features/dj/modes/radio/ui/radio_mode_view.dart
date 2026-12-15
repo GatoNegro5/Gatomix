@@ -8,11 +8,11 @@ import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/ui/workspaces/dj_mode_bar.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
-import 'package:gatomix/ui/workspaces/livedj_dj_sheet.dart';
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
     show spotifyStationBadge, spotifyTrackLabels;
 
 import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
+import '../../../shared/ui/dj_options_menu.dart';
 import '../logic/radio_up_next.dart';
 import 'radio_cover.dart';
 import 'radio_host_ports.dart';
@@ -142,7 +142,7 @@ class RadioModeView extends ConsumerWidget {
       headerActions: const <Widget>[
         DjLyricsButton(compact: true),
         SizedBox(width: 4),
-        LiveDjModeDjButton(compact: true),
+        DjOptionsMenu(compact: true),
       ],
       cover: RadioCover(artist: now.artist),
       ambient: djAmbientSlot(

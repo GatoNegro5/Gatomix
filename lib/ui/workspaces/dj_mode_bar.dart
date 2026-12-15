@@ -9,6 +9,8 @@ import '../../providers/theme_provider.dart';
 import '../../providers/vibe_hub_provider.dart';
 import '../fiesta_review_dialog.dart';
 import '../widgets/theater_lyrics_view.dart';
+import '../../features/dj/shared/ui/dj_options_menu.dart'
+    show DjMenuPorts, djMenuPortsBuilder;
 
 /// 3.2.30: etiquetas del segmentado de Dj.
 const Map<DjMode, String> kDjModeLabels = <DjMode, String>{
@@ -378,4 +380,26 @@ class _DjLyricsWheel extends ConsumerWidget {
       compact: compact,
     );
   }
+}
+
+/// DIF-86: puertos del menu de tres puntos (acciones de Fiesta y Descubre).
+/// Vive aqui porque este archivo ya importa esos modulos.
+/// Lo fija livedj_workspace.dart, que ya importa la bandeja de Descubre.
+void Function(BuildContext context)? djMenuOpenInbox;
+
+void djRegisterMenuPorts() {
+  djMenuPortsBuilder = (WidgetRef r) => DjMenuPorts(
+    danceIndex: FiestaDanceMode.values.indexOf(
+      r.watch(vibeHubProvider.select((VibeHubState h) => h.fiestaDance)),
+    ),
+    danceLabels: <String>[
+      for (final FiestaDanceMode m in FiestaDanceMode.values)
+        kFiestaDanceLabels[m]!,
+    ],
+    setDance: (int i) => r
+        .read(vibeHubProvider.notifier)
+        .setFiestaDance(FiestaDanceMode.values[i]),
+    openReview: (BuildContext c) => showFiestaReviewDialog(c),
+    openInbox: djMenuOpenInbox!,
+  );
 }
