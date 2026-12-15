@@ -182,6 +182,15 @@ void main() {
         'completa que abre y cierra', (WidgetTester t) async {
       await pumpAt(t, size, os: TargetOs.android);
       await lyricsOn(t);
+      if (how == 'vertical') {
+        // Gabriel 2026-12-14 (t772u): en vertical no sale la letra ni empuja la cola.
+        expect(find.byKey(const Key('automix-lyrics')), findsNothing);
+        expect(find.byKey(const Key('dj-lyrics-toggle')), findsNothing);
+        expect(find.byKey(const Key('automix-progress')), findsOneWidget);
+        expect(t.takeException(), isNull, reason: 'overflow o error');
+        await drain(t);
+        return;
+      }
       final Finder box = find.byKey(const Key('automix-lyrics'));
       final Finder bar = find.byKey(const Key('automix-progress'));
       expect(box, findsOneWidget);

@@ -238,7 +238,8 @@ class DjDesktopHost extends ConsumerWidget {
         return Row(
           children: <Widget>[
             if (showLibrary) ...<Widget>[
-              SizedBox(width: 300, child: library),
+              // Gabriel t771u: panel de estaciones mas angosto y discreto.
+              SizedBox(width: 280, child: library),
               const VerticalDivider(width: 1, color: Colors.white10),
             ],
             Expanded(child: screen),

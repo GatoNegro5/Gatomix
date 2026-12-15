@@ -413,14 +413,20 @@ void main() {
         expect(find.text('Radio'), findsOneWidget);
         expect(find.text('Fiesta'), findsOneWidget);
         expect(find.byKey(const Key('dj-lyrics-panel')), findsNothing);
-        await t.tap(find.byKey(const Key('dj-lyrics-toggle')));
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 50));
+        // Gabriel 2026-12-14 (t772u): en el telefono vertical no hay boton Letras.
+        final bool portraitPhone = v.$3 && v.$2.height >= v.$2.width;
+        if (portraitPhone) {
+          expect(find.byKey(const Key('dj-lyrics-toggle')), findsNothing);
+        } else {
+          await t.tap(find.byKey(const Key('dj-lyrics-toggle')));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 50));
+        }
         // DIF-89 (Gabriel 2026-12-10): sin letra no hay caja ni aviso.
         expect(find.byKey(const Key('dj-lyrics-panel')), findsNothing);
         expect(find.text(kDjNoLyrics), findsNothing);
         expect(t.takeException(), isNull, reason: 'overflow letras ${v.$1}');
-        expect(saved()['lyrics'], isTrue);
+        if (!portraitPhone) expect(saved()['lyrics'], isTrue);
         expect(calls, isEmpty, reason: 'Letras no toca el audio');
         if (realFont && v.$3) {
           final Rect b = t.getRect(find.byKey(const Key('dj-mode-bar')));
@@ -440,7 +446,8 @@ void main() {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(jsonEncode(<String, Object?>{'lyrics': true}));
       await t.runAsync(() async {
-        await pumpAt(t, const Size(393, 852), true, current: cur);
+        // Gabriel 2026-12-14 (t772u): las letras quedan para el horizontal.
+        await pumpAt(t, const Size(852, 393), true, current: cur);
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await t.pump();

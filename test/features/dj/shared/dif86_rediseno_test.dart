@@ -1,3 +1,5 @@
+import 'package:gatomix/ui/workspaces/dj_mode_bar.dart';
+import 'package:gatomix/ui/vibe_hub_view.dart';
 // DIF-86 (Gabriel 2026-12-10): regresion del rediseno de la pantalla Dj.
 import 'dart:io';
 
@@ -347,4 +349,154 @@ void main() {
       },
     );
   });
+
+  // Gabriel 2026-12-14 (t771u): proporciones nuevas; lo que suena manda.
+  for (final (String label, TargetOs os) p in <(String, TargetOs)>[
+    ('Windows', TargetOs.windows),
+    ('macOS', TargetOs.macos),
+  ]) {
+    testWidgets(
+      'DIF-86 ${p.$1} Fiesta: proporciones t771u (portada, titulo, progreso, panel, cola)',
+      (WidgetTester t) async {
+        await scene(
+          t,
+          os: p.$2,
+          size: win,
+          mode: DjMode.fiesta,
+          body: (WidgetTester t, ProviderContainer c) async {
+            final Size cover = t.getSize(find.byKey(const Key('fiesta-cover')));
+            expect(
+              cover.height,
+              greaterThanOrEqualTo(440),
+              reason: 'portada chica: $cover',
+            );
+            expect(cover.width, closeTo(cover.height, 1));
+            final Text title = t.widget<Text>(
+              find.byKey(const Key('fiesta-title')),
+            );
+            expect(title.style?.fontSize ?? 0, greaterThanOrEqualTo(40));
+            final Text artist = t.widget<Text>(
+              find.byKey(const Key('fiesta-artist')),
+            );
+            expect(artist.style?.fontSize ?? 0, greaterThanOrEqualTo(20));
+            final SliderThemeData st = t
+                .widget<SliderTheme>(
+                  find.descendant(
+                    of: find.byKey(const Key('fiesta-progress')),
+                    matching: find.byType(SliderTheme),
+                  ),
+                )
+                .data;
+            expect(st.trackHeight ?? 0, greaterThanOrEqualTo(8));
+            final RoundSliderThumbShape thumb =
+                st.thumbShape! as RoundSliderThumbShape;
+            expect(thumb.enabledThumbRadius, greaterThanOrEqualTo(9));
+            final double progW = t
+                .getSize(find.byKey(const Key('fiesta-progress')))
+                .width;
+            expect(progW, greaterThanOrEqualTo(500));
+            final double libW = t.getSize(find.byType(VibeHubView)).width;
+            expect(
+              libW,
+              lessThanOrEqualTo(280),
+              reason: 'panel izquierdo ancho: $libW',
+            );
+            final Rect stage = t.getRect(find.byKey(const Key('fiesta-cover')));
+            final Rect q = t.getRect(
+              find.byKey(const Key('fiesta-queue-list')),
+            );
+            expect(
+              stage.height,
+              greaterThan(q.height * 2),
+              reason: 'la cola ocupa demasiado',
+            );
+            final double rowH = t
+                .getSize(find.byKey(const Key('fiesta-queue-row-0')))
+                .height;
+            expect(rowH, lessThanOrEqualTo(52));
+            expect(t.takeException(), isNull);
+          },
+        );
+      },
+    );
+  }
+
+  for (final (String label, TargetOs os) p in <(String, TargetOs)>[
+    ('Android', TargetOs.android),
+    ('iPhone', TargetOs.ios),
+  ]) {
+    testWidgets('DIF-86 ${p.$1} horizontal Fiesta: proporciones t771u', (
+      WidgetTester t,
+    ) async {
+      await scene(
+        t,
+        os: p.$2,
+        size: land,
+        mode: DjMode.fiesta,
+        body: (WidgetTester t, ProviderContainer c) async {
+          final Size cover = t.getSize(find.byKey(const Key('fiesta-cover')));
+          expect(
+            cover.height,
+            greaterThanOrEqualTo(300),
+            reason: 'portada chica: $cover',
+          );
+          final Text title = t.widget<Text>(
+            find.byKey(const Key('fiesta-title')),
+          );
+          expect(title.style?.fontSize ?? 0, greaterThanOrEqualTo(26));
+          final SliderThemeData st = t
+              .widget<SliderTheme>(
+                find.descendant(
+                  of: find.byKey(const Key('fiesta-progress')),
+                  matching: find.byType(SliderTheme),
+                ),
+              )
+              .data;
+          expect(st.trackHeight ?? 0, greaterThanOrEqualTo(5));
+          final double qW = t
+              .getSize(find.byKey(const Key('fiesta-queue-list')))
+              .width;
+          expect(
+            qW,
+            lessThanOrEqualTo(land.width * 0.37),
+            reason: 'cola ancha: $qW',
+          );
+          expect(t.takeException(), isNull);
+        },
+      );
+    });
+
+    // Gabriel 2026-12-14 (t772u): en el telefono vertical no salen las letras.
+    testWidgets(
+      'DIF-86 ${p.$1} vertical Fiesta: sin panel ni boton de Letras, cola quieta',
+      (WidgetTester t) async {
+        await scene(
+          t,
+          os: p.$2,
+          size: const Size(412, 915),
+          mode: DjMode.fiesta,
+          body: (WidgetTester t, ProviderContainer c) async {
+            expect(find.byKey(const Key('dj-lyrics-toggle')), findsNothing);
+            final Rect q0 = t.getRect(
+              find.byKey(const Key('fiesta-queue-list')),
+            );
+            // Aunque Letras quedo activado (p. ej. desde el horizontal), en vertical no se muestra.
+            c.read(djUiProvider.notifier).toggleLyrics();
+            await settle(t, 10);
+            expect(c.read(djUiProvider).lyrics, isTrue);
+            expect(find.byKey(const Key('fiesta-lyrics')), findsNothing);
+            expect(find.byType(DjLyricsPanel), findsNothing);
+            expect(find.byKey(const Key('fiesta-cover')), findsOneWidget);
+            expect(t.getRect(find.byKey(const Key('fiesta-queue-list'))), q0);
+            // Al girar a horizontal, las letras vuelven con su boton.
+            t.view.physicalSize = land;
+            await settle(t, 10);
+            expect(find.byKey(const Key('dj-lyrics-toggle')), findsOneWidget);
+            expect(find.byKey(const Key('fiesta-lyrics')), findsOneWidget);
+            expect(t.takeException(), isNull);
+          },
+        );
+      },
+    );
+  }
 }

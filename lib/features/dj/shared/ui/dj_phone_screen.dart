@@ -292,7 +292,11 @@ class DjPhoneScreen extends StatelessWidget {
 
   /// [lyricsAbove] (horizontal, Gabriel 2026-12-10): la letra ancha encima
   /// de la linea de progreso y la linea un poco mas abajo.
-  Widget _info({required bool compact, bool lyricsAbove = false}) {
+  Widget _info({
+    required bool compact,
+    bool lyricsAbove = false,
+    bool big = false,
+  }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,7 +310,8 @@ class DjPhoneScreen extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.white,
-            fontSize: compact ? 16 : 19,
+            // Gabriel t771u: titulo mas grande en horizontal.
+            fontSize: big ? 28 : (compact ? 16 : 19),
             fontWeight: FontWeight.bold,
             height: 1.2,
           ),
@@ -319,7 +324,7 @@ class DjPhoneScreen extends StatelessWidget {
                 model.artist.isEmpty ? '—' : model.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _muted, fontSize: 14),
+                style: TextStyle(color: _muted, fontSize: big ? 18 : 14),
               ),
             ),
             const SizedBox(width: 8),
@@ -721,7 +726,8 @@ class DjPhoneScreen extends StatelessWidget {
   // ---- armado ----
 
   Widget _landscape(double width) {
-    final double queueW = (width * 0.44).clamp(320.0, 480.0);
+    // Gabriel t771u: la cola toma menos ancho; lo que suena es protagonista.
+    final double queueW = (width * 0.36).clamp(280.0, 400.0);
     return Column(
       children: <Widget>[
         _header(withTabs: true),
@@ -740,7 +746,7 @@ class DjPhoneScreen extends StatelessWidget {
                           builder: (BuildContext context, BoxConstraints c) {
                             final double side = math.min(
                               c.maxHeight,
-                              math.min(c.maxWidth * 0.46, 300),
+                              math.min(c.maxWidth * 0.56, 380),
                             );
                             final bool compact = c.maxHeight < 230;
                             return Row(
@@ -758,6 +764,7 @@ class DjPhoneScreen extends StatelessWidget {
                                     child: _info(
                                       compact: compact,
                                       lyricsAbove: true,
+                                      big: true,
                                     ),
                                   ),
                                 ),
@@ -1041,12 +1048,12 @@ class _DjProgressState extends State<_DjProgress> {
           height: 24,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
+              trackHeight: 5,
               activeTrackColor: _fire,
               inactiveTrackColor: Colors.white12,
               thumbColor: Colors.white,
               overlayShape: SliderComponentShape.noOverlay,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
             ),
             child: Stack(
               alignment: Alignment.center,

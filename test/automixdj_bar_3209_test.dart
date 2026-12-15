@@ -154,10 +154,7 @@ void main() {
       // Vista unica Spotify Pro: sin conmutador.
       expect(find.byKey(const Key('livedj-spotify-toggle')), findsNothing);
       // DIF-52: en el telefono Automix tiene su pantalla propia.
-      expect(
-        find.byKey(const Key('automix-screen')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('automix-screen')), findsOneWidget);
       // Disco / pantalla completa intacto.
       // El disco de la barra movil sigue intacto.
       if (v.$3) expect(find.byIcon(Icons.album), findsWidgets);
@@ -169,9 +166,15 @@ void main() {
       // DIF-86 (Gabriel 2026-12-10): Modo DJ pasa al menu de tres puntos.
       final Finder dj = find.byKey(const Key('dj-options-menu'));
       expect(bar, findsOneWidget);
-      expect(letras, findsOneWidget);
       expect(dj, findsOneWidget);
-      final Rect r = t.getRect(letras);
+      // Gabriel 2026-12-14 (t772u): en el telefono vertical no hay boton Letras.
+      final bool portraitPhone = v.$3 && v.$2.height >= v.$2.width;
+      if (portraitPhone) {
+        expect(letras, findsNothing);
+      } else {
+        expect(letras, findsOneWidget);
+      }
+      final Rect r = portraitPhone ? t.getRect(dj) : t.getRect(letras);
       final Rect d = t.getRect(dj);
       final Rect b = t.getRect(bar);
       expect((r.center.dy - d.center.dy).abs(), lessThan(16));

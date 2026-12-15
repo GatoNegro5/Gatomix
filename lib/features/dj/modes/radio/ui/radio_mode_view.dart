@@ -45,6 +45,10 @@ class RadioModeView extends ConsumerWidget {
       djUiProvider.select((DjUiState u) => u.lyrics),
     );
     final bool menuOpen = ref.watch(mobileNavOpenProvider);
+    // Gabriel 2026-12-14 (t772u): en el telefono vertical no salen las letras
+    // (ni el boton Letras); quedan para el horizontal y el escritorio.
+    final bool portraitPhone =
+        MediaQuery.orientationOf(context) == Orientation.portrait;
 
     final List<String> queuePaths = <String>[
       for (final File f in s.queue) f.path,
@@ -139,8 +143,8 @@ class RadioModeView extends ConsumerWidget {
         onTap: () => ref.read(mobileNavOpenProvider.notifier).state = !menuOpen,
       ),
       modeTabs: const DjModeBar(compact: true),
-      headerActions: const <Widget>[
-        DjLyricsButton(compact: true),
+      headerActions: <Widget>[
+        if (!portraitPhone) DjLyricsButton(compact: true),
         SizedBox(width: 4),
         DjOptionsMenu(compact: true),
       ],
@@ -153,7 +157,7 @@ class RadioModeView extends ConsumerWidget {
       ),
       nowBpm: LiveDjBpmChip(path: path),
       rowBpm: (String p) => LiveDjBpmBadge(path: p),
-      lyrics: lyricsOn && djLyricsReady(ref)
+      lyrics: !portraitPhone && lyricsOn && djLyricsReady(ref)
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
     );

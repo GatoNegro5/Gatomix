@@ -45,6 +45,10 @@ class FiestaModeView extends ConsumerWidget {
       djUiProvider.select((DjUiState u) => u.lyrics),
     );
     final bool menuOpen = ref.watch(mobileNavOpenProvider);
+    // Gabriel 2026-12-14 (t772u): en el telefono vertical no salen las letras
+    // (ni el boton Letras); quedan para el horizontal y el escritorio.
+    final bool portraitPhone =
+        MediaQuery.orientationOf(context) == Orientation.portrait;
     final String query = ref.watch(liveDjQueueSearchProvider);
 
     // La misma lista que dibuja la cola de siempre.
@@ -146,7 +150,7 @@ class FiestaModeView extends ConsumerWidget {
           tooltip: 'Vista disco',
           onTap: ports.onDiscView,
         ),
-        const DjLyricsButton(compact: true),
+        if (!portraitPhone) const DjLyricsButton(compact: true),
         const SizedBox(width: 4),
         const DjOptionsMenu(compact: true),
       ],
@@ -165,10 +169,10 @@ class FiestaModeView extends ConsumerWidget {
       rowBpm: (String p) => LiveDjBpmBadge(path: p),
       rowLyric: (String p) => ApproxLyricIcon(path: p),
       rowNewActions: ports.newActions,
-      lyrics: lyricsOn && djLyricsReady(ref)
+      lyrics: !portraitPhone && lyricsOn && djLyricsReady(ref)
           ? const SingleChildScrollView(child: DjLyricsPanel(compact: true))
           : null,
-      lyricsFull: lyricsOn && djLyricsReady(ref)
+      lyricsFull: !portraitPhone && lyricsOn && djLyricsReady(ref)
           ? const DjLyricsPanel(fill: true)
           : null,
       // DIF-79 (t697u): temas de un toque (cuadros sin musica, fila fija

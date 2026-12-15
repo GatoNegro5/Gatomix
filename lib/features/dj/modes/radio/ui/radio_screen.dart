@@ -445,7 +445,7 @@ class RadioScreen extends StatelessWidget {
     );
   }
 
-  Widget _info({required bool compact}) {
+  Widget _info({required bool compact, bool big = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,7 +459,7 @@ class RadioScreen extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.white,
-            fontSize: compact ? 16 : 19,
+            fontSize: compact ? 16 : (big ? 28 : 19),
             fontWeight: FontWeight.bold,
             height: 1.2,
           ),
@@ -472,7 +472,7 @@ class RadioScreen extends StatelessWidget {
                 model.artist.isEmpty ? '—' : model.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _muted, fontSize: 14),
+                style: TextStyle(color: _muted, fontSize: big ? 18 : 14),
               ),
             ),
             const SizedBox(width: 8),
@@ -843,7 +843,8 @@ class RadioScreen extends StatelessWidget {
   // ---- armado ----
 
   Widget _landscape(BuildContext context, double width) {
-    final double queueW = (width * 0.42).clamp(300.0, 470.0);
+    // Gabriel t771u: la cola toma menos ancho.
+    final double queueW = (width * 0.36).clamp(280.0, 400.0);
     return Column(
       children: <Widget>[
         _header(withTabs: true),
@@ -863,7 +864,7 @@ class RadioScreen extends StatelessWidget {
                       );
                       final double side = math.min(
                         rowH,
-                        math.min(c.maxWidth * 0.46, 300),
+                        math.min(c.maxWidth * 0.56, 380),
                       );
                       final bool compact = rowH < 230;
                       return Column(
@@ -879,7 +880,7 @@ class RadioScreen extends StatelessWidget {
                                 ],
                                 Expanded(
                                   child: SingleChildScrollView(
-                                    child: _info(compact: compact),
+                                    child: _info(compact: compact, big: true),
                                   ),
                                 ),
                               ],
@@ -986,12 +987,12 @@ class _RadioProgressState extends State<_RadioProgress> {
           height: 24,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
+              trackHeight: 5,
               activeTrackColor: _fire,
               inactiveTrackColor: Colors.white12,
               thumbColor: Colors.white,
               overlayShape: SliderComponentShape.noOverlay,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
             ),
             child: Stack(
               alignment: Alignment.center,

@@ -105,7 +105,9 @@ class DjDesktopScreen extends StatelessWidget {
     final Widget body = LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         // Alto fijo del escenario: la letra o la portada nunca lo mueven.
-        final double stageH = (c.maxHeight * 0.42).clamp(270.0, 340.0);
+        // Gabriel t771u: lo que suena es lo protagonista; la zona superior
+        // toma la mayor parte del alto y la cola queda mas baja.
+        final double stageH = (c.maxHeight * 0.62).clamp(270.0, 620.0);
         return Column(
           children: <Widget>[
             _header(),
@@ -168,10 +170,10 @@ class DjDesktopScreen extends StatelessWidget {
       builder: (BuildContext context, BoxConstraints c) {
         final double side = math.max(
           120,
-          math.min(stageH - 24, (c.maxWidth - 64) * 0.42),
+          math.min(stageH - 16, (c.maxWidth - 64) * 0.46),
         );
         return Padding(
-          padding: const EdgeInsets.fromLTRB(32, 0, 32, 12),
+          padding: const EdgeInsets.fromLTRB(32, 0, 32, 8),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -269,7 +271,7 @@ class DjDesktopScreen extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 30,
+                  fontSize: 44,
                   fontWeight: FontWeight.w800,
                   height: 1.15,
                 ),
@@ -283,7 +285,7 @@ class DjDesktopScreen extends StatelessWidget {
                       key: _k('artist'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 18),
+                      style: const TextStyle(color: _muted, fontSize: 22),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -356,8 +358,8 @@ class DjDesktopScreen extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: can ? actions.onTogglePlay : null,
             child: SizedBox(
-              width: 60,
-              height: 60,
+              width: 68,
+              height: 68,
               child: Icon(
                 model.isPlaying
                     ? Icons.pause_rounded
@@ -559,7 +561,7 @@ class _DeskRowState extends State<_DeskRow> {
         borderRadius: BorderRadius.circular(8),
         onTap: play == null ? null : () => play(r.index),
         child: Container(
-          height: 60,
+          height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: _hover ? const Color(0x0DFFFFFF) : Colors.transparent,
@@ -680,15 +682,15 @@ class _DeskProgressState extends State<_DeskProgress> {
       children: <Widget>[
         SizedBox(
           key: Key('${widget.prefix}-progress'),
-          height: 24,
+          height: 28,
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              trackHeight: 4,
+              trackHeight: 8,
               activeTrackColor: widget.accent,
               inactiveTrackColor: Colors.white12,
               thumbColor: Colors.white,
               overlayShape: SliderComponentShape.noOverlay,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
             ),
             child: Stack(
               alignment: Alignment.center,
@@ -714,12 +716,12 @@ class _DeskProgressState extends State<_DeskProgress> {
           children: <Widget>[
             Text(
               _clock(Duration(milliseconds: value.round())),
-              style: const TextStyle(color: _muted, fontSize: 12),
+              style: const TextStyle(color: _muted, fontSize: 14),
             ),
             const Spacer(),
             Text(
               _clock(dur),
-              style: const TextStyle(color: _muted, fontSize: 12),
+              style: const TextStyle(color: _muted, fontSize: 14),
             ),
           ],
         ),
