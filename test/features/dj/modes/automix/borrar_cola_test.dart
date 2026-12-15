@@ -139,7 +139,13 @@ void main() {
     expect(c.read(liveDjProvider).queue, hasLength(4));
     expect(find.textContaining('Actualidad Ingles_'), findsWidgets);
 
-    await t.tap(find.byTooltip('Borrar Cola'));
+    // DIF-86: Borrar cola vive en el menu de tres puntos.
+    await t.tap(find.byKey(const Key('dj-options-menu')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.byKey(const Key('dj-menu-borrar')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     await t.pump();
     // Tiempo de sobra para que un relleno del Hub (asincrono) entrara.
     await settle(() => false, n: 40);

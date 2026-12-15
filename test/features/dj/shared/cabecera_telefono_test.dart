@@ -221,7 +221,7 @@ void main() {
             }
             // 3) Iconos de la cabecera con nombre visible y >= 40 dp de alto.
             final Map<String, String> named = <String, String>{
-              'livedj-mode-dj-button': 'Modo DJ',
+              // DIF-86: el menu de tres puntos reemplaza a Modo DJ (icono).
               'dj-lyrics-toggle': 'Letras',
               if (m != DjMode.radio) '$p-disc': 'Disco',
             };
@@ -264,11 +264,12 @@ void main() {
     t.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await pumpAt(t, const Size(844, 390), os: TargetOs.ios);
-    for (final String k in <String>['automix-disc', 'livedj-mode-dj-button']) {
+    for (final String k in <String>['automix-disc', 'dj-options-menu']) {
       expect(t.getRect(find.byKey(Key(k))).height, greaterThanOrEqualTo(40));
     }
     expect(find.text('Disco'), findsOneWidget);
-    expect(find.text('Modo DJ'), findsOneWidget);
+    // DIF-86: Modo DJ vive dentro del menu de tres puntos.
+    expect(find.text('Modo DJ'), findsNothing);
     expect(t.takeException(), isNull);
     await drain(t);
   });

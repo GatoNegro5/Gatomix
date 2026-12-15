@@ -135,18 +135,29 @@ class DjDesktopScreen extends StatelessWidget {
     return SizedBox(
       key: _k('header'),
       height: 64,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Row(
-          children: <Widget>[
-            slots.leading,
-            const SizedBox(width: 12),
-            slots.modeTabs,
-            const Spacer(),
-            slots.lyricsButton,
-            const SizedBox(width: 4),
-            slots.menu,
-          ],
+      // Ventanas angostas: la cabecera se achica en vez de desbordar.
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints hc) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: hc.maxWidth < 720 ? 720 : hc.maxWidth,
+            height: 64,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: <Widget>[
+                  slots.leading,
+                  const SizedBox(width: 12),
+                  slots.modeTabs,
+                  const Spacer(),
+                  slots.lyricsButton,
+                  const SizedBox(width: 4),
+                  slots.menu,
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -190,7 +201,12 @@ class DjDesktopScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 32),
-              Expanded(child: _info(side)),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (BuildContext _, BoxConstraints ic) =>
+                      _info(side, ic.maxWidth),
+                ),
+              ),
             ],
           ),
         );
@@ -198,7 +214,7 @@ class DjDesktopScreen extends StatelessWidget {
     );
   }
 
-  Widget _info(double side) {
+  Widget _info(double side, double infoWidth) {
     final String? nextText =
         slots.nextLabel ??
         (model.rows.isEmpty
@@ -208,102 +224,111 @@ class DjDesktopScreen extends StatelessWidget {
                   : '${model.rows.first.title} · ${model.rows.first.artist}'));
     return SizedBox(
       height: side,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+      // Ventanas bajas (1024x600): se achica un poco en vez de desbordar.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: infoWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  model.chipLabel,
-                  key: _k('chip'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            model.title,
-            key: _k('title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 30,
-              fontWeight: FontWeight.w800,
-              height: 1.15,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  model.artist.isEmpty ? '—' : model.artist,
-                  key: _k('artist'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _muted, fontSize: 18),
-                ),
-              ),
-              const SizedBox(width: 10),
-              slots.nowBpm,
-            ],
-          ),
-          const Spacer(),
-          _DeskProgress(
-            prefix: prefix,
-            accent: accent,
-            model: model,
-            onSeek: actions.onSeek,
-          ),
-          const SizedBox(height: 6),
-          _controls(),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 22,
-            child: nextText == null
-                ? null
-                : Text.rich(
-                    key: _k('next'),
-                    TextSpan(
-                      children: <InlineSpan>[
-                        const TextSpan(
-                          text: 'Sigue  ',
-                          style: TextStyle(
-                            color: _muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        TextSpan(
-                          text: nextText,
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                      ],
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14),
                   ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      model.chipLabel,
+                      key: _k('chip'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                model.title,
+                key: _k('title'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  height: 1.15,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  Flexible(
+                    child: Text(
+                      model.artist.isEmpty ? '—' : model.artist,
+                      key: _k('artist'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 18),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  slots.nowBpm,
+                ],
+              ),
+              const SizedBox(height: 14),
+              _DeskProgress(
+                prefix: prefix,
+                accent: accent,
+                model: model,
+                onSeek: actions.onSeek,
+              ),
+              const SizedBox(height: 6),
+              _controls(),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 22,
+                child: nextText == null
+                    ? null
+                    : Text.rich(
+                        key: _k('next'),
+                        TextSpan(
+                          children: <InlineSpan>[
+                            const TextSpan(
+                              text: 'Sigue  ',
+                              style: TextStyle(
+                                color: _muted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            TextSpan(
+                              text: nextText,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14),
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -230,14 +230,21 @@ class DjDesktopHost extends ConsumerWidget {
       ),
     };
 
-    return Row(
-      children: <Widget>[
-        if (libraryOpen) ...<Widget>[
-          SizedBox(width: 300, child: library),
-          const VerticalDivider(width: 1, color: Colors.white10),
-        ],
-        Expanded(child: screen),
-      ],
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        // Ventana angosta: el panel de estaciones no cabe junto al
+        // reproductor; queda oculto.
+        final bool showLibrary = libraryOpen && c.maxWidth >= 760;
+        return Row(
+          children: <Widget>[
+            if (showLibrary) ...<Widget>[
+              SizedBox(width: 300, child: library),
+              const VerticalDivider(width: 1, color: Colors.white10),
+            ],
+            Expanded(child: screen),
+          ],
+        );
+      },
     );
   }
 }

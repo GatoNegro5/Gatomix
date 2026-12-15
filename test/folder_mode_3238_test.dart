@@ -181,10 +181,16 @@ void main() {
         await pumpMode(
           t,
           mode: mode,
-          classic: mode != DjMode.radio,
+          // DIF-86: Radio tambien en la vista clasica de carpetas (la nueva
+          // pantalla de escritorio tiene su propia barra '<modo>-progress').
+          classic: true,
           radioOn: mode == DjMode.radio,
         );
-        final Finder bar = find.byKey(const Key('livedj-progress-slider'));
+        // DIF-86: en escritorio la barra es '<modo>-progress'.
+        Finder bar = find.byKey(const Key('livedj-progress-slider'));
+        if (bar.evaluate().isEmpty) {
+          bar = find.byKey(Key('${mode.name}-progress'));
+        }
         expect(bar, findsOneWidget, reason: mode.name);
         heights.add(t.getSize(bar).height);
         await t.pumpWidget(const SizedBox.shrink());

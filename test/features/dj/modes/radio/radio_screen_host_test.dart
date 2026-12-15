@@ -1,3 +1,4 @@
+import 'package:gatomix/features/dj/modes/radio/ui/radio_desktop_view.dart';
 // DIF-49 fase 2: en el telefono (Android forzado), la pantalla Dj en modo
 // Radio muestra la vista nueva de lib/features/dj/modes/radio/. Escritorio
 // (Windows forzado) sigue con el layout de siempre. Solo usa claves: no
@@ -299,9 +300,15 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpAt(t, const Size(1600, 900), os: TargetOs.windows);
-    expect(find.byKey(const Key('radio-screen')), findsNothing);
-    expect(find.byType(LiveDjPlayerPanel), findsOneWidget);
-    expect(find.byKey(const Key('livedj-clean-title')), findsOneWidget);
+    // DIF-86 (Gabriel 2026-12-10): escritorio con la pantalla nueva estilo
+    // Spotify (RadioDesktopView), menu de tres puntos y sin el layout viejo.
+    expect(find.byKey(const Key('radio-screen')), findsOneWidget);
+    expect(find.byType(RadioDesktopView), findsOneWidget);
+    expect(find.byKey(const Key('dj-options-menu')), findsOneWidget);
+    expect(find.byKey(const Key('radio-cover')), findsOneWidget);
+    expect(find.byType(LiveDjPlayerPanel), findsNothing);
+    expect(find.byType(LiveDjCartridgePanel), findsNothing);
+    expect(find.byKey(const Key('livedj-clean-title')), findsNothing);
     expect(t.takeException(), isNull);
     await drain(t);
   });

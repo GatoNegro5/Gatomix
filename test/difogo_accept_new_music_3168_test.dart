@@ -298,8 +298,15 @@ void main() {
       find.byKey(const ValueKey<String>('curator-inbox-button')),
       findsNothing,
     );
-    expect(find.byKey(const Key('vibe-hub-descubre-card')), findsOneWidget);
-    expect(find.text('3 canciones por revisar'), findsOneWidget);
+    // DIF-86: la tarjeta /DESCUBRE sale del Hub; nuevas en el menu.
+    expect(find.byKey(const Key('vibe-hub-descubre-card')), findsNothing);
+    await tester.tap(find.byKey(const Key('dj-options-menu')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Canciones nuevas (opcional)'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('ESTACIONES & GÉNEROS'), findsOneWidget);
     expect(find.text('SMART VIBE'), findsNothing);
     expect(GatoMixTheme.fire, const Color(0xFFFF5722));

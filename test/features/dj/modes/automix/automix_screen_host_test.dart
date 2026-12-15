@@ -1,3 +1,4 @@
+import 'package:gatomix/features/dj/modes/automix/ui/automix_desktop_view.dart';
 // DIF-52: en el telefono (Android forzado), la pantalla Dj en modo Automix
 // muestra la vista de lib/features/dj/modes/automix/: reproductor a la
 // izquierda y la cola completa con sus botones a la derecha (o debajo en
@@ -259,10 +260,15 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpAt(t, const Size(1600, 900), os: TargetOs.windows);
-    expect(find.byKey(const Key('automix-screen')), findsNothing);
-    expect(find.byType(LiveDjPlayerPanel), findsOneWidget);
-    expect(find.byType(LiveDjCartridgePanel), findsOneWidget);
-    expect(find.byKey(const Key('livedj-clean-title')), findsOneWidget);
+    // DIF-86 (Gabriel 2026-12-10): escritorio con la pantalla nueva estilo
+    // Spotify (AutomixDesktopView), menu de tres puntos y sin el layout viejo.
+    expect(find.byKey(const Key('automix-screen')), findsOneWidget);
+    expect(find.byType(AutomixDesktopView), findsOneWidget);
+    expect(find.byKey(const Key('dj-options-menu')), findsOneWidget);
+    expect(find.byKey(const Key('automix-cover')), findsOneWidget);
+    expect(find.byType(LiveDjPlayerPanel), findsNothing);
+    expect(find.byType(LiveDjCartridgePanel), findsNothing);
+    expect(find.byKey(const Key('livedj-clean-title')), findsNothing);
     expect(t.takeException(), isNull);
     await drain(t);
   });

@@ -155,7 +155,7 @@ void main() {
       expect(find.byKey(const Key('livedj-spotify-toggle')), findsNothing);
       // DIF-52: en el telefono Automix tiene su pantalla propia.
       expect(
-        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        find.byKey(const Key('automix-screen')),
         findsOneWidget,
       );
       // Disco / pantalla completa intacto.
@@ -166,7 +166,8 @@ void main() {
       expect(find.byKey(const Key('radio-discovery-toggle')), findsNothing);
       final Finder bar = find.byKey(const Key('dj-mode-bar'));
       final Finder letras = find.byKey(const Key('dj-lyrics-toggle'));
-      final Finder dj = find.byKey(const Key('livedj-mode-dj-button'));
+      // DIF-86 (Gabriel 2026-12-10): Modo DJ pasa al menu de tres puntos.
+      final Finder dj = find.byKey(const Key('dj-options-menu'));
       expect(bar, findsOneWidget);
       expect(letras, findsOneWidget);
       expect(dj, findsOneWidget);
@@ -190,7 +191,7 @@ void main() {
         expect(b.right, lessThanOrEqualTo(r.left));
       }
       final Finder cola = find.textContaining(
-        v.$3 ? 'Cola (2)' : 'COLA DE REPRODUCCIÓN (2)',
+        v.$3 ? 'Cola (2)' : 'A continuación',
       );
       expect(cola, findsOneWidget);
       expect(r.bottom, lessThanOrEqualTo(t.getRect(cola).top));
@@ -199,12 +200,6 @@ void main() {
       for (final Rect x in <Rect>[r, b]) {
         expect(x.left, greaterThanOrEqualTo(0));
         expect(x.right, lessThanOrEqualTo(v.$2.width));
-      }
-      if (realFont && !v.$3) {
-        final RenderParagraph p = t.renderObject<RenderParagraph>(
-          find.text('Modo DJ').first,
-        );
-        expect(p.didExceedMaxLines, isFalse);
       }
     });
   }

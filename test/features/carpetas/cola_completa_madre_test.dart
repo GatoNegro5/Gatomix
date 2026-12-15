@@ -278,7 +278,8 @@ void main() {
         expect(find.byKey(const Key('folder-sub-Pop')), findsOneWidget);
         expect(find.byKey(const Key('folder-sub-Reggaeton')), findsOneWidget);
         expect(find.byKey(const Key('folder-sub-on-Pop')), findsOneWidget);
-        expect(find.byKey(const Key('folder-play-mother')), findsOneWidget);
+        // DIF-86 (Gabriel 2026-12-10): sin el boton 'Escuchar X completa'.
+        expect(find.byKey(const Key('folder-play-mother')), findsNothing);
         expect(find.byKey(const Key('folder-play-shuffle')), findsNothing);
         await t.tap(find.byKey(const Key('folder-sub-Pop')));
         for (int i = 0; i < 5; i++) {
@@ -288,7 +289,7 @@ void main() {
           await t.pump();
         }
         expect(find.byKey(const Key('folder-sub-off-Pop')), findsOneWidget);
-        expect(find.textContaining('(7)'), findsOneWidget);
+        // DIF-86: ya no hay boton con el conteo; queda la marca ✗ de Pop.
       });
 
       testWidgets('${m.name}: en ReGenial solo las madres', (t) async {

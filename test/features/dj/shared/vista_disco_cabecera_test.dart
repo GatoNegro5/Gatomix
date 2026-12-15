@@ -259,7 +259,7 @@ void main() {
             }
             // 3) Modo DJ y Disco con su nombre, sin tapar la cabecera.
             for (final (Key k, String label) in <(Key, String)>[
-              (const Key('livedj-mode-dj-button'), 'Modo DJ'),
+              // DIF-86: menu de tres puntos (solo icono) en vez de Modo DJ.
               (const Key('disco-volver'), 'Disco'),
             ]) {
               final Finder b = find.byKey(k);

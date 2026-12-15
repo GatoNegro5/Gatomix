@@ -187,7 +187,10 @@ void main() {
 
   // Enciende el ajuste con el CONTROL REAL: boton Modo DJ -> interruptor.
   Future<void> turnOnWithSwitch(WidgetTester t) async {
-    await t.tap(find.byKey(const Key('livedj-mode-dj-button')));
+    // DIF-86: Modo DJ se abre desde el menu de tres puntos.
+    await t.tap(find.byKey(const Key('dj-options-menu')));
+    await settle(t, 3); // el fondo animado no se detiene
+    await t.tap(find.byKey(const Key('dj-menu-modo-dj')));
     await settle(t, 3);
     await t.pump(const Duration(milliseconds: 700)); // sube la hoja
     final Finder sw = find.byKey(const Key('dj-ambient-switch'));
@@ -240,7 +243,7 @@ void main() {
             // 4) No tapa la cabecera: sus botones siguen a la vista y se
             //    pueden tocar.
             for (final String k in <String>[
-              'livedj-mode-dj-button',
+              'dj-options-menu',
               'dj-lyrics-toggle',
               if (m != DjMode.radio) '$p-disc',
             ]) {
@@ -267,7 +270,10 @@ void main() {
             }
             expect(t.takeException(), isNull, reason: 'overflow o error');
             // 6) Se apaga con el mismo control y vuelve a lo de antes.
-            await t.tap(find.byKey(const Key('livedj-mode-dj-button')));
+            // DIF-86: Modo DJ se abre desde el menu de tres puntos.
+            await t.tap(find.byKey(const Key('dj-options-menu')));
+            await settle(t, 3); // el fondo animado no se detiene
+            await t.tap(find.byKey(const Key('dj-menu-modo-dj')));
             await settle(t, 3);
             await t.pump(const Duration(milliseconds: 700));
             await t.ensureVisible(find.byKey(const Key('dj-ambient-switch')));

@@ -1,3 +1,4 @@
+import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -463,32 +464,36 @@ void main() {
       );
       await t.pump();
       await t.pump();
-      expect(find.byKey(const Key('vibe-hub-descubre-card')), findsOneWidget);
-      expect(find.text('/DESCUBRE'), findsOneWidget);
-      expect(find.text('2 canciones por revisar'), findsOneWidget);
+      // DIF-86 (Gabriel 2026-12-10): la tarjeta /DESCUBRE sale del Hub; las
+      // canciones nuevas se revisan (opcional) desde el menu de tres puntos.
+      expect(find.byKey(const Key('vibe-hub-descubre-card')), findsNothing);
+      expect(find.text('/DESCUBRE'), findsNothing);
       expect(
         find.byKey(const ValueKey<String>('curator-inbox-button')),
         findsNothing,
       );
       expect(find.text('ESTACIONES & GÉNEROS'), findsOneWidget);
-      final Finder st = find.byKey(const Key('vibe-hub-st-tropical'));
-      expect(st, findsOneWidget);
-      expect(
-        t.getTopLeft(find.byKey(const Key('vibe-hub-descubre-card'))).dy,
-        lessThan(t.getTopLeft(st).dy),
-      );
+      expect(find.byKey(const Key('vibe-hub-st-tropical')), findsOneWidget);
       expect(t.takeException(), isNull);
 
-      await t.tap(find.byKey(const Key('vibe-hub-descubre-play')));
-      for (int i = 0; i < 40 && _playedFolders.isEmpty; i++) {
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await t.pump();
-      }
-      expect(_playedFolders, <String>['$inbox|2']);
-
-      await t.tap(find.byKey(const Key('vibe-hub-descubre-inbox')));
+      // Pantalla Dj completa en una ventana de escritorio normal.
+      t.view.physicalSize = const Size(1280, 800);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            liveDjProvider.overrideWith(_FakeLiveDj.new),
+            automixQueueProvider.overrideWith(_FakeQueue.new),
+          ],
+          child: const MaterialApp(home: LiveDjWorkspace()),
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      await t.tap(find.byKey(const Key('dj-options-menu')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Canciones nuevas (opcional)'), findsOneWidget);
+      await t.tap(find.byKey(const Key('dj-menu-nuevas')));
       await t.pumpAndSettle();
       expect(find.byType(CuratorInboxDialog), findsOneWidget);
       await t.tap(find.byKey(const ValueKey<String>('curator-later')));
@@ -516,9 +521,10 @@ void main() {
     expect(lg.contains("'difogo_inbox',"), isTrue);
     final String hv = _flat('lib/ui/vibe_hub_view.dart');
     expect(hv.contains('CuratorInboxButton('), isFalse);
+    // DIF-86 (Gabriel 2026-12-10): la tarjeta /DESCUBRE sale del Hub.
     expect(
       hv.contains('DescubreStationCard(onPlayed:widget.onPlayed)'),
-      isTrue,
+      isFalse,
     );
     expect(descubreCountLabel(1), '1 canción por revisar');
   });

@@ -102,8 +102,11 @@ class LiveDjWorkspace extends ConsumerWidget {
     // DIF-86 (Gabriel 2026-12-10): escritorio (Windows y macOS) con la
     // pantalla nueva al estilo Spotify; la vista clasica de carpetas sigue
     // con el layout de siempre.
+    // Ventana angosta (menos de 760 px): la pantalla de escritorio no cabe;
+    // se usa la pantalla de telefono del modo, que ya esta probada.
     if (!compact &&
         djIsDesktopOs() &&
+        MediaQuery.sizeOf(context).width >= 760 &&
         !ref.watch(liveDjClassicFolderViewProvider)) {
       return Scaffold(
         backgroundColor: GatoMixTheme.bgDark,

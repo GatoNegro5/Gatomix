@@ -1,3 +1,4 @@
+import 'package:gatomix/features/dj/modes/fiesta/ui/fiesta_desktop_view.dart';
 // DIF-52: en el telefono (Android forzado), la pantalla Dj en modo Fiesta
 // muestra la vista de lib/features/dj/modes/fiesta/: reproductor a la
 // izquierda y la cola completa con sus botones a la derecha (o debajo en
@@ -178,8 +179,10 @@ void main() {
     expect(find.byKey(const Key('fiesta-logo')), findsOneWidget);
     expect(find.byKey(const Key('fiesta-cover')), findsOneWidget);
     expect(find.byKey(const Key('fiesta-chip')), findsOneWidget);
-    // Filtro bailable de Fiesta (Auto/Manual/Todas) sigue a la vista.
-    expect(find.byKey(const Key('fiesta-dance-bar')), findsOneWidget);
+    // DIF-86 (Gabriel 2026-12-10): la fila Auto | Manual | Todas sale de la
+    // vista (vive en el menu de tres puntos; Auto por defecto).
+    expect(find.byKey(const Key('fiesta-dance-bar')), findsNothing);
+    expect(find.byKey(const Key('dj-options-menu')), findsOneWidget);
     expect(find.text('Man I Feel Like A Woman'), findsOneWidget);
     // Lo que estaba arriba de la cola, ahora en la columna de la cola.
     for (final (String k, String label) b in <(String, String)>[
@@ -267,10 +270,15 @@ void main() {
     WidgetTester t,
   ) async {
     await pumpAt(t, const Size(1600, 900), os: TargetOs.windows);
-    expect(find.byKey(const Key('fiesta-screen')), findsNothing);
-    expect(find.byType(LiveDjPlayerPanel), findsOneWidget);
-    expect(find.byType(LiveDjCartridgePanel), findsOneWidget);
-    expect(find.byKey(const Key('livedj-clean-title')), findsOneWidget);
+    // DIF-86 (Gabriel 2026-12-10): escritorio con la pantalla nueva estilo
+    // Spotify (FiestaDesktopView), menu de tres puntos y sin el layout viejo.
+    expect(find.byKey(const Key('fiesta-screen')), findsOneWidget);
+    expect(find.byType(FiestaDesktopView), findsOneWidget);
+    expect(find.byKey(const Key('dj-options-menu')), findsOneWidget);
+    expect(find.byKey(const Key('fiesta-cover')), findsOneWidget);
+    expect(find.byType(LiveDjPlayerPanel), findsNothing);
+    expect(find.byType(LiveDjCartridgePanel), findsNothing);
+    expect(find.byKey(const Key('livedj-clean-title')), findsNothing);
     expect(t.takeException(), isNull);
     await drain(t);
   });

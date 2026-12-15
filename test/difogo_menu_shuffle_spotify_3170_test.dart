@@ -322,9 +322,11 @@ void main() {
         '${v.$1}', (WidgetTester tester) async {
       await pumpSpotify(tester, v.$2, v.$3);
       // DIF-52: en el telefono Automix tiene su pantalla propia.
-      final String pre = v.$3 ? 'automix' : 'spotify';
+      // DIF-86: escritorio usa la pantalla nueva (claves automix-*).
+      final String pre = 'automix';
       expect(
-        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        // DIF-86: escritorio con la pantalla nueva estilo Spotify.
+        find.byKey(Key(v.$3 ? 'automix-screen' : 'automix-screen')),
         findsOneWidget,
       );
       expect(find.byKey(Key('$pre-cover')), findsWidgets);
@@ -343,7 +345,7 @@ void main() {
       expect(shuffle.icon, Icons.shuffle_rounded);
       // 3.1.84: en telefono la cabecera dice COLA (n) (Clean Mode).
       expect(
-        find.textContaining(v.$3 ? 'Cola (2)' : 'COLA DE REPRODUCCIÓN (2)'),
+        find.textContaining(v.$3 ? 'Cola (2)' : 'A continuación'),
         findsOneWidget,
       );
       expect(find.textContaining('CARTRIDGE'), findsNothing);
@@ -352,10 +354,12 @@ void main() {
       // la Radio vive junto a Modo DJ.
       expect(find.byKey(const Key('livedj-spotify-toggle')), findsNothing);
       expect(
-        find.byKey(Key(v.$3 ? 'automix-screen' : 'livedj-spotify-panel')),
+        // DIF-86: escritorio con la pantalla nueva estilo Spotify.
+        find.byKey(Key(v.$3 ? 'automix-screen' : 'automix-screen')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('livedj-mode-dj-button')), findsOneWidget);
+      // DIF-86: Modo DJ vive en el menu de tres puntos.
+      expect(find.byKey(const Key('dj-options-menu')), findsOneWidget);
       // 3.2.30: Radio vive en el segmentado de modos de Dj.
       expect(find.byKey(const Key('dj-mode-radio')), findsOneWidget);
       expect(tester.takeException(), isNull);
