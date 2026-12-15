@@ -460,10 +460,6 @@ class _DjIphoneNav extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentTrackPath = ref.watch(
-      automixProvider.select((s) => s.currentTrackPath),
-    );
-
     Widget tile({
       required IconData icon,
       required String label,
@@ -496,39 +492,10 @@ class _DjIphoneNav extends ConsumerWidget {
       );
     }
 
-    final motor = currentTrackPath == null
-        ? const SizedBox.shrink()
-        : Container(
-            padding: const EdgeInsets.all(10),
-            decoration: const BoxDecoration(
-              color: GatoMixTheme.bgPanel,
-              border: Border(top: BorderSide(color: Colors.white10)),
-            ),
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'MOTOR AUDIO',
-                  style: TextStyle(
-                    color: GatoMixTheme.textHidden,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  currentTrackPath.replaceAll('\\', '/').split('/').last,
-                  style: const TextStyle(
-                    color: GatoMixTheme.syncActive,
-                    fontSize: 11,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          );
+    // DIF-86 (Gabriel 2026-12-10): fuera el bloque "MOTOR AUDIO" del menu
+    // lateral. Mostraba la pista del reproductor de Mix con Letra
+    // (automixProvider), no la del Dj, por eso quedaba desfasado.
+    const motor = SizedBox.shrink();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
