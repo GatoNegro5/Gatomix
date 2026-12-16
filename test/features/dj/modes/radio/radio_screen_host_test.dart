@@ -225,6 +225,18 @@ void main() {
     await drain(t);
   });
 
+  testWidgets('DIF-91: cabecera de la cola sin "todas de tu biblioteca"', (
+    WidgetTester t,
+  ) async {
+    await pumpAt(t, const Size(1024, 461), os: TargetOs.android);
+    expect(t.takeException(), isNull);
+    // Sin estacion (biblioteca suelta): solo el numero.
+    expect(find.text('8 canciones'), findsOneWidget);
+    expect(find.textContaining('todas de tu biblioteca'), findsNothing);
+    expect(find.textContaining('de tu biblioteca'), findsNothing);
+    await drain(t);
+  });
+
   testWidgets('Android 461x1024: cola debajo del reproductor', (
     WidgetTester t,
   ) async {

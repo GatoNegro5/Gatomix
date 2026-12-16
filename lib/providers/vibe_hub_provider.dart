@@ -2510,8 +2510,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   void holdRefillForUserClear() => _refillHeld = true;
 
   /// Radio por generos: con [kStationRefillAt] o menos en cola agrega
-  /// [kStationRefillBatch] temas (filtro, estacion completa, biblioteca; sin
-  /// repetir hasta agotar) con la API publica de Live DJ (addAllTracks).
+  /// [kStationRefillBatch] temas de los generos activos (sin repetir hasta
+  /// agotar y luego los recicla; nunca otro genero ni carpeta) con la API publica de Live DJ (addAllTracks).
   /// No corre en Por carpetas, Modo Fiesta, sets de carpeta ni con la radio
   /// propia de Live DJ. Devuelve cuantos entraron.
   Future<int> refillStationIfLow() async {
@@ -2554,9 +2554,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         rng: debugStationRng,
       );
       if (pick.length < want) {
-        final List<String> whole = stationAllSubs(key);
-        if (whole.isNotEmpty) tiers.add(await _stationPool(key, whole));
-        tiers.add(await _libraryPool());
+        // DIF-91 (Gabriel 2026-12-16 t787u/t789u/t790u): agotados los generos
+        // activos se rearma la cola con ESOS MISMOS (sin las ultimas sonadas);
+        // nunca entra otro genero, otra carpeta ni el resto de la biblioteca
+        // (antes Radio · Rock pasaba a 80s, salsa, actualidad).
         pick = stationRefillPick(
           tiers,
           played: s.playedPaths,

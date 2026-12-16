@@ -75,10 +75,18 @@ String radioGenreTitle(String raw) {
       .join(' ');
 }
 
-/// Cabecera de la cola: cuantas vienen y de donde.
-String radioQueueSummary({required int total, required int internet}) {
+/// Cabecera de la cola: cuantas vienen y de que genero ([genre], el de la
+/// estacion que suena; null o vacio = sin genero, solo el numero).
+/// DIF-91 (Gabriel t788u): ya no dice "todas de tu biblioteca" (confundia).
+String radioQueueSummary({
+  required int total,
+  required int internet,
+  String? genre,
+}) {
   if (total <= 0) return 'Eligiendo canciones…';
   final String n = '$total ${total == 1 ? 'canción' : 'canciones'}';
-  if (internet <= 0) return '$n · todas de tu biblioteca';
-  return '$n · $internet ${internet == 1 ? 'nueva' : 'nuevas'} de internet';
+  final String g = (genre ?? '').trim();
+  final String head = g.isEmpty ? n : '$n · $g';
+  if (internet <= 0) return head;
+  return '$head · $internet ${internet == 1 ? 'nueva' : 'nuevas'} de internet';
 }

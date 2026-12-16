@@ -91,7 +91,13 @@ class RadioModeView extends ConsumerWidget {
       shuffle: s.mixStrategy == LiveDjMixStrategy.random,
       next: next,
       rows: rows,
-      summary: radioQueueSummary(total: up.total, internet: internet),
+      summary: radioQueueSummary(
+        total: up.total,
+        internet: internet,
+        genre: ports.stationKey == null
+            ? null
+            : radioGenreTitle(spotifyStationBadge(ports.stationKey)),
+      ),
       foldersTab: ports.listenTab == kRadioTabFolders,
       pendingNew: ports.pendingNew,
       internetOn: ports.internetOn,

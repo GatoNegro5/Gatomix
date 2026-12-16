@@ -289,7 +289,7 @@ void main() {
     expect(find.byKey(const Key('radio-origin-library')), findsOneWidget);
     expect(find.byKey(const Key('queue-descubre-accept')), findsOneWidget);
     expect(
-      find.text('1 nueva de internet · 1 de tu biblioteca'),
+      find.text('1 nueva de internet · 1 local'),
       findsOneWidget,
     );
     await t.tap(find.byKey(const Key('queue-descubre-accept')));

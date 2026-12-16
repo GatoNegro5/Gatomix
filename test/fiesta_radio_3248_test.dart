@@ -40,11 +40,11 @@ void main() {
     expect(c.library, 2);
     expect(
       radioOriginSummary(c.internet, c.library),
-      '1 nueva de internet · 2 de tu biblioteca',
+      '1 nueva de internet · 2 locales',
     );
     expect(
       radioOriginSummary(3, 20),
-      '3 nuevas de internet · 20 de tu biblioteca',
+      '3 nuevas de internet · 20 locales',
     );
     final ({int internet, int library}) none = radioOriginCounts(q, '');
     expect(none.internet, 0);

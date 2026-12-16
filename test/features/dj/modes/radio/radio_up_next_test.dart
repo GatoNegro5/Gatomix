@@ -49,8 +49,8 @@ void main() {
     expect(radioGenreTitle('POP LATINO'), 'Pop Latino');
     expect(radioGenreTitle('R&B'), 'R&B');
     expect(radioGenreTitle('Salsa'), 'Salsa');
-    expect(radioQueueSummary(total: 137, internet: 0),
-        '137 canciones · todas de tu biblioteca');
+    // DIF-91 (Gabriel t788u): sin "todas de tu biblioteca".
+    expect(radioQueueSummary(total: 137, internet: 0), '137 canciones');
     expect(radioQueueSummary(total: 20, internet: 3),
         '20 canciones · 3 nuevas de internet');
     expect(radioQueueSummary(total: 1, internet: 1),

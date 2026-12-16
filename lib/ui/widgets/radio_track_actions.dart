@@ -371,7 +371,8 @@ class RadioOriginChipFor extends ConsumerWidget {
   return (internet: net, library: lib);
 }
 
-/// 3.2.48: "3 nuevas de internet · 20 de tu biblioteca".
+/// 3.2.48: "3 nuevas de internet · 20 locales".
+/// DIF-91 (Gabriel t788u): sin "de tu biblioteca" (confundia).
 String radioOriginSummary(int internet, int library) =>
     '$internet ${internet == 1 ? 'nueva' : 'nuevas'} de internet · '
-    '$library de tu biblioteca';
+    '$library ${library == 1 ? 'local' : 'locales'}';
