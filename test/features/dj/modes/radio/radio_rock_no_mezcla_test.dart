@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
 import 'package:gatomix/features/dj/modes/radio/logic/radio_up_next.dart';
-import 'package:gatomix/providers/dj_ui_provider.dart' show debugDjUiPath;
+import 'package:gatomix/providers/dj_ui_provider.dart' show DjMode, DjUiState, debugDjUiPath, writeDjUi;
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
@@ -111,6 +111,8 @@ void main() {
     debugVibeHubScan = (String r) async => genres;
     debugStationSplit = await scanStationSplit(root, genres);
     debugStationRng = Random(91);
+    // Modo Radio guardado (DIF-91 solo aplica en Radio).
+    writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.radio));
     live = _FakeLive();
     wire();
   });

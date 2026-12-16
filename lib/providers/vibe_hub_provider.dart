@@ -2558,6 +2558,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         // activos se rearma la cola con ESOS MISMOS (sin las ultimas sonadas);
         // nunca entra otro genero, otra carpeta ni el resto de la biblioteca
         // (antes Radio · Rock pasaba a 80s, salsa, actualidad).
+        // t792u/t793u: solo en modo Radio; Automix y Fiesta siguen como antes.
+        if (readDjUi(djUiPath()).mode != DjMode.radio) {
+          final List<String> whole = stationAllSubs(key);
+          if (whole.isNotEmpty) tiers.add(await _stationPool(key, whole));
+          tiers.add(await _libraryPool());
+        }
         pick = stationRefillPick(
           tiers,
           played: s.playedPaths,
