@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:gatomix/core/platform/platform_registry.dart';
 import 'package:gatomix/providers/theme_provider.dart';
 
 import 'package:gatomix/ui/workspaces/livedj_mix_marker.dart';
@@ -445,25 +446,54 @@ class RadioScreen extends StatelessWidget {
     );
   }
 
-  Widget _info({required bool compact, bool big = false, bool small = false}) {
+  Widget _info({
+    required bool compact,
+    bool big = false,
+    bool small = false,
+    bool hideChip = false,
+  }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _genreChip(),
-        SizedBox(height: compact ? 6 : 10),
-        Text(
-          model.title,
-          key: const Key('radio-title'),
-          maxLines: compact ? 1 : 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: small ? 15 : (compact ? 16 : (big ? 28 : 19)),
-            fontWeight: FontWeight.bold,
-            height: 1.2,
+        if (!hideChip) ...<Widget>[
+          _genreChip(),
+          SizedBox(height: compact ? 6 : 10),
+        ],
+        if (hideChip)
+          Row(
+            children: <Widget>[
+              _genreChip(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  model.title,
+                  key: const Key('radio-title'),
+                  maxLines: compact ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: small ? 15 : (compact ? 16 : (big ? 28 : 19)),
+                    fontWeight: FontWeight.bold,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          Text(
+            model.title,
+            key: const Key('radio-title'),
+            maxLines: compact ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: small ? 15 : (compact ? 16 : (big ? 28 : 19)),
+              fontWeight: FontWeight.bold,
+              height: 1.2,
+            ),
           ),
-        ),
         const SizedBox(height: 4),
         Row(
           children: <Widget>[
@@ -889,8 +919,28 @@ class RadioScreen extends StatelessWidget {
                                           child: slots.lyrics!,
                                         ),
                                       ),
-                                      const SizedBox(height: 4),
-                                      _info(compact: true, small: true),
+                                      SizedBox(
+                                        height:
+                                            PlatformRegistry.os ==
+                                                TargetOs.android
+                                            ? 0
+                                            : 4,
+                                      ),
+                                      // DIF-94 (Gabriel 2026-12-16, Android
+                                      // horizontal): la letra salia diminuta
+                                      // porque el chip de genero encima del
+                                      // titulo le quitaba alto. Solo en
+                                      // Android el chip va al lado del titulo
+                                      // y la letra gana ese alto.
+                                      if (PlatformRegistry.os ==
+                                          TargetOs.android)
+                                        _info(
+                                          compact: true,
+                                          small: true,
+                                          hideChip: true,
+                                        )
+                                      else
+                                        _info(compact: true, small: true),
                                     ],
                                   )
                                 : Row(
