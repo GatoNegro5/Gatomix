@@ -124,21 +124,40 @@ void main() {
 
   bool isRock(String p) => p.contains('${_s}Rock ');
 
-  for (final DjMode mode in <DjMode>[DjMode.automix, DjMode.fiesta]) {
-    test('${mode.name}: el relleno de estacion sigue como antes (sin cambio)',
-        () async {
-      writeDjUi(debugDjUiPath, DjUiState(mode: mode));
-      final ProviderContainer c = ProviderContainer();
-      addTearDown(c.dispose);
-      final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
-      await hub.refresh();
-      await hub.playStation('rock', stationAllSubs('rock'));
-      await hub.stationsSettled;
-      await advance(hub, 45);
-      final Iterable<String> otros = <String>[...live.heard, ...live.queue]
-          .where((String p) => !isRock(p));
-      expect(otros, isNotEmpty,
-          reason: 'fuera de Radio el comportamiento anterior no cambia');
-    });
-  }
+  // PENDIENTE-2A (Gabriel pt24u): en Automix no se recicla ni entra otra
+  // carpeta/biblioteca; al agotarse arma automixEnd y para.
+  test('automix: al agotarse la estacion no recicla ni mete otros generos',
+      () async {
+    writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.automix));
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.refresh();
+    await hub.playStation('rock', stationAllSubs('rock'));
+    await hub.stationsSettled;
+    await advance(hub, 45);
+    final Iterable<String> otros = <String>[...live.heard, ...live.queue]
+        .where((String p) => !isRock(p));
+    expect(otros, isEmpty,
+        reason: 'Automix no mete otros generos ni recicla al agotarse');
+    expect(live.heard, hasLength(14));
+    expect(c.read(vibeHubProvider).automixEnd?.kind, AutomixQueueEndKind.genre);
+  });
+
+  // Fiesta queda intacta (sin cambio).
+  test('fiesta: el relleno de estacion sigue como antes (sin cambio)',
+      () async {
+    writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.fiesta));
+    final ProviderContainer c = ProviderContainer();
+    addTearDown(c.dispose);
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.refresh();
+    await hub.playStation('rock', stationAllSubs('rock'));
+    await hub.stationsSettled;
+    await advance(hub, 45);
+    final Iterable<String> otros = <String>[...live.heard, ...live.queue]
+        .where((String p) => !isRock(p));
+    expect(otros, isNotEmpty,
+        reason: 'fuera de Radio y Automix el comportamiento anterior no cambia');
+  });
 }

@@ -177,7 +177,10 @@ void main() {
       await hub.folderSettled;
     });
 
-    test('al acabarse la cola entera se arma de nuevo con otro shuffle', () async {
+    // PENDIENTE-2A (Gabriel pt24u): en Fiesta sigue reciclando al acabarse;
+    // en Automix NO recicla y arma automixEnd para parar y preguntar.
+    test('Fiesta: al acabarse la cola entera se arma de nuevo con otro shuffle', () async {
+      writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.fiesta));
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
@@ -216,6 +219,35 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(appended, hasLength(1));
+      await hub.folderSettled;
+    });
+
+    test('Automix: al acabarse la cola entera NO recicla y arma automixEnd', () async {
+      writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.automix));
+      final ProviderContainer c = ProviderContainer();
+      addTearDown(c.dispose);
+      final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+      expect(await hub.playMotherFolder(momento), 8);
+      final List<String> q = _all(folderPlays.single);
+      final PersistentLists l = lists();
+      final String km = persistentFolderKey(momento);
+      for (final String p in q.take(7)) {
+        expect(l.markPlayed(km, p), isTrue);
+      }
+      hub.noteFolderPlayback(
+        playing: true,
+        current: q.last,
+        positionMs: 1000,
+        durationMs: 200000,
+        queue: const <String>[],
+        force: true,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(appended, isEmpty);
+      final AutomixQueueEnd? end = c.read(vibeHubProvider).automixEnd;
+      expect(end, isNotNull);
+      expect(end!.kind, AutomixQueueEndKind.folder);
+      expect(end.target, momento);
       await hub.folderSettled;
     });
 

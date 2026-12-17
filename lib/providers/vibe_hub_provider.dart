@@ -322,6 +322,32 @@ class StationResumeInfo {
 /// en Smart Vibe.
 final liveDjClassicFolderViewProvider = StateProvider<bool>((ref) => false);
 
+/// PENDIENTE-2A (Gabriel pt24u): origen de la cola agotada en Automix.
+enum AutomixQueueEndKind { genre, folder }
+
+/// PENDIENTE-2A: marcador de fin de cola en Automix (para que 2B abra el
+/// dialogo una sola vez y [VibeHubNotifier.rearmAutomixQueue] rearme con nuevo
+/// barajado).
+class AutomixQueueEnd {
+  const AutomixQueueEnd({
+    required this.kind,
+    required this.target,
+    this.subGenres = const <String>[],
+    required this.seq,
+  });
+
+  final AutomixQueueEndKind kind;
+
+  /// Clave de estacion (p. ej. 'rock', 'similar') o ruta de carpeta madre.
+  final String target;
+
+  /// Sub-generos activos (solo cuando [kind] == [AutomixQueueEndKind.genre]).
+  final List<String> subGenres;
+
+  /// Secuencia monotona para distinguir fines de cola sucesivos.
+  final int seq;
+}
+
 class VibeHubState {
   const VibeHubState({
     this.genres = const <VibeGenre>[],
@@ -338,6 +364,7 @@ class VibeHubState {
     this.folderBrowse,
     this.radioInternet = true,
     this.fiestaDance = FiestaDanceMode.auto,
+    this.automixEnd,
   });
 
   /// 3.2.47: filtro bailable del Modo Fiesta (Auto | Manual | Todas). Se
@@ -358,6 +385,9 @@ class VibeHubState {
 
   /// 3.2.44 Por carpetas: aviso cuando la cola se acabo.
   final String? folderMessage;
+
+  /// PENDIENTE-2A: fin de cola en Automix (null = no aplica o ya consumido).
+  final AutomixQueueEnd? automixEnd;
 
   /// 3.2.44 Por carpetas: carpeta abierta en el navegador (null = ReGenial).
   final String? folderBrowse;
@@ -404,6 +434,8 @@ class VibeHubState {
     bool clearFolderBrowse = false,
     bool? radioInternet,
     FiestaDanceMode? fiestaDance,
+    AutomixQueueEnd? automixEnd,
+    bool clearAutomixEnd = false,
   }) => VibeHubState(
     radioInternet: radioInternet ?? this.radioInternet,
     fiestaDance: fiestaDance ?? this.fiestaDance,
@@ -423,6 +455,7 @@ class VibeHubState {
     folderBrowse: clearFolderBrowse
         ? null
         : (folderBrowse ?? this.folderBrowse),
+    automixEnd: clearAutomixEnd ? null : (automixEnd ?? this.automixEnd),
   );
 }
 
@@ -1391,6 +1424,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// suena, si la app se reinicio), sin lo sonado ni la cola, en el orden de
   /// relleno de siempre ([stationRefillOrder]).
   Future<int> _refillSimilar(String key, GenreSession s, StationLive l) async {
+    if (_savedModeIsAutomix()) {
+      _setAutomixEnd(AutomixQueueEndKind.genre, key);
+      return 0;
+    }
     final String? seed = _similarSeed ?? l.current;
     if (seed == null) return 0;
     final GenreSessionDoc d = _stationsDoc;
@@ -1661,6 +1698,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// sonando se aplica ya, sin cortar la pista actual.
   Future<void> setFiestaMode(bool on) async {
     if (state.fiestaMode == on) return;
+    _clearAutomixEnd();
     state = state.copyWith(
       fiestaMode: on,
       message: on
@@ -1909,6 +1947,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     StationPlan plan,
   ) async {
     _refillHeld = false;
+    _clearAutomixEnd();
     final GenreSessionDoc d = _stationsDoc;
     final List<String> queue = List<String>.from(plan.queue);
     final String? current =
@@ -2507,7 +2546,94 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   bool _refillHeld = false;
 
   /// El boton 'Borrar Cola' lo llama justo antes de vaciar la cola.
-  void holdRefillForUserClear() => _refillHeld = true;
+  void holdRefillForUserClear() {
+    _refillHeld = true;
+    _clearAutomixEnd();
+  }
+
+  /// PENDIENTE-2A: modo guardado Automix (sin Modo Fiesta).
+  bool _savedModeIsAutomix() =>
+      !state.fiestaMode && readDjUi(djUiPath()).mode == DjMode.automix;
+
+  int _automixEndSeq = 0;
+  AutomixQueueEnd? _lastAutomixEnd;
+
+  /// PENDIENTE-2A: marcador de fin de cola en Automix (solo lectura).
+  AutomixQueueEnd? get automixEnd => state.automixEnd;
+
+  void _setAutomixEnd(
+    AutomixQueueEndKind kind,
+    String target, {
+    List<String> subGenres = const <String>[],
+  }) {
+    final AutomixQueueEnd? cur = state.automixEnd;
+    if (cur != null && cur.kind == kind && cur.target == target) return;
+    final AutomixQueueEnd next = AutomixQueueEnd(
+      kind: kind,
+      target: target,
+      subGenres: List<String>.unmodifiable(subGenres),
+      seq: ++_automixEndSeq,
+    );
+    _lastAutomixEnd = next;
+    state = state.copyWith(automixEnd: next);
+  }
+
+  /// PENDIENTE-2A: limpia el marcador al mostrar o descartar el dialogo.
+  void consumeAutomixEnd() {
+    if (state.automixEnd != null) {
+      state = state.copyWith(clearAutomixEnd: true);
+    }
+  }
+
+  void _clearAutomixEnd() {
+    _lastAutomixEnd = null;
+    if (state.automixEnd != null) {
+      state = state.copyWith(clearAutomixEnd: true);
+    }
+  }
+
+  /// PENDIENTE-2A: arma de nuevo con nuevo barajado la estacion o carpeta
+  /// madre agotada en Automix, limpia [automixEnd] y arranca reproduccion.
+  Future<int> rearmAutomixQueue() async {
+    final AutomixQueueEnd? end = state.automixEnd ?? _lastAutomixEnd;
+    if (end == null) return 0;
+    _clearAutomixEnd();
+    _refillHeld = false;
+    _motherCycleFor = null;
+    if (end.kind == AutomixQueueEndKind.folder) {
+      await _lists.store.load();
+      _lists.reset(persistentFolderKey(end.target));
+      await _lists.flush();
+      return playMotherFolder(end.target);
+    }
+    if (end.target == kSimilarStationKey) {
+      final String? seed = _similarSeed ?? _live().current;
+      if (seed == null) return 0;
+      await playSimilarStation(seed);
+      return _stationsDoc
+              .stations[kSimilarStationKey]
+              ?.remainingQueuePaths
+              .length ??
+          0;
+    }
+    final GenreSessionDoc d = _stationsDoc;
+    final GenreSession? prev = d.stations[end.target];
+    final List<String> subs = end.subGenres.isNotEmpty
+        ? end.subGenres
+        : (prev != null && prev.subGenresChecked.isNotEmpty
+              ? prev.subGenresChecked
+              : <String>[
+                  if (end.target.startsWith('g:')) end.target.substring(2),
+                ]);
+    if (subs.isEmpty) return 0;
+    await _lists.store.load();
+    _lists.reset(persistentGenreKey(end.target));
+    d.stations[end.target] = GenreSession(
+      subGenresChecked: List<String>.from(subs),
+    );
+    if (d.active == end.target) d.active = null;
+    return playStation(end.target, subs);
+  }
 
   /// Radio por generos: con [kStationRefillAt] o menos en cola agrega
   /// [kStationRefillBatch] temas de los generos activos (sin repetir hasta
@@ -2553,12 +2679,25 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         allowReplay: false,
         rng: debugStationRng,
       );
-      if (pick.length < want) {
+      final bool automix = _savedModeIsAutomix();
+      if (automix) {
+        // PENDIENTE-2A: en Automix no se recicla ni entra otra carpeta o
+        // biblioteca; si quedan sin sonar de la misma estacion entran solo
+        // esas, y si ya no queda ninguna se marca fin de cola para parar.
+        if (pick.isEmpty) {
+          _setAutomixEnd(
+            AutomixQueueEndKind.genre,
+            key,
+            subGenres: subs,
+          );
+          return 0;
+        }
+      } else if (pick.length < want) {
         // DIF-91 (Gabriel 2026-12-16 t787u/t789u/t790u): agotados los generos
         // activos se rearma la cola con ESOS MISMOS (sin las ultimas sonadas);
         // nunca entra otro genero, otra carpeta ni el resto de la biblioteca
         // (antes Radio · Rock pasaba a 80s, salsa, actualidad).
-        // t792u/t793u: solo en modo Radio; Automix y Fiesta siguen como antes.
+        // t792u/t793u: solo en modo Radio; Fiesta sigue como antes.
         if (readDjUi(djUiPath()).mode != DjMode.radio) {
           final List<String> whole = stationAllSubs(key);
           if (whole.isNotEmpty) tiers.add(await _stationPool(key, whole));
@@ -2595,7 +2734,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
         dj.addAllTracks(<File>[for (final String p in pick) File(p)]);
         final LiveDjState now = ref.read(liveDjProvider);
-        if (!now.isPlaying && now.currentTrackPath == null) {
+        if (!automix && !now.isPlaying && now.currentTrackPath == null) {
           await dj.togglePlayPause();
         }
       }
@@ -2674,6 +2813,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // La carpeta pasa a activa: la estacion no anota ni se rellena.
       _lists.activeKey = persistentFolderKey(dir);
       _folderListening = true;
+      _clearAutomixEnd();
       final String name = dir.split(Platform.pathSeparator).last;
       state = state.copyWith(
         listenTab: kListenTabFolders,
@@ -2810,6 +2950,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _lists.activeKey = key;
       _lists.saveSoon();
       _folderListening = true;
+      _refillHeld = false;
+      _clearAutomixEnd();
       _motherCycleFor = null;
       final int n = 1 + plan.queue.length;
       final String name = mother.split(RegExp(r'[\\/]')).last;
@@ -3017,14 +3159,21 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _leaveFolder();
       return;
     }
-    // 2026-12-09: madre de Automix/Fiesta con la ultima sonando: la cola se
-    // arma de nuevo (otro shuffle) en vez de detenerse.
+    // 2026-12-09 / PENDIENTE-2A: madre con la ultima sonando. En Automix (sin
+    // Fiesta ni borrado manual) NO recicla: arma automixEnd para parar y
+    // preguntar. En Fiesta sigue armando ciclo nuevo (_nextMotherCycle).
     if (_folder.mother &&
         queue.isEmpty &&
         current != null &&
         _motherCycleFor != current) {
       _motherCycleFor = current;
-      unawaited(_nextMotherCycle(dir, current).catchError((Object _) => 0));
+      if (_savedModeIsAutomix()) {
+        if (!_refillHeld) {
+          _setAutomixEnd(AutomixQueueEndKind.folder, dir);
+        }
+      } else {
+        unawaited(_nextMotherCycle(dir, current).catchError((Object _) => 0));
+      }
     }
     if (folderQueueEnded(
       listening: true,
