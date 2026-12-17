@@ -14,6 +14,7 @@ import 'package:gatomix/providers/vibe_hub_provider.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart';
 import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
+
 // 2026-12-15 (Gabriel, captura celular horizontal Radio): con Letras la
 // letra quedaba en el recuadro de la portada y la linea activa salia cortada.
 
@@ -40,23 +41,40 @@ void main() {
   late String root;
 
   setUpAll(() async {
-    final String win = Platform.environment['WINDIR'] ?? r'C:\Windows';
-    final Map<String, String> fonts = <String, String>{
-      'Consolas': '$win\\Fonts\\consola.ttf',
-      'Roboto': '$win\\Fonts\\segoeui.ttf',
-      'Segoe UI': '$win\\Fonts\\segoeui.ttf',
-    };
-    final String fr = Platform.environment['FLUTTER_ROOT'] ?? '';
-    fonts['MaterialIcons'] =
-        '$fr\\bin\\cache\\artifacts\\material_fonts\\MaterialIcons-Regular.otf';
-    for (final MapEntry<String, String> e in fonts.entries) {
-      final File f = File(e.value);
-      if (!f.existsSync()) continue;
-      await (FontLoader(e.key)..addFont(
-            Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync())),
-          ))
-          .load();
+    // fuente fija Roboto del SDK
+    Directory d = File(Platform.resolvedExecutable).parent;
+    String? fontsDir;
+    for (int i = 0; i < 8 && fontsDir == null; i++) {
+      final Directory c = Directory(
+        '${d.path}${_sep}bin${_sep}cache${_sep}artifacts${_sep}material_fonts',
+      );
+      if (File('${c.path}${_sep}roboto-regular.ttf').existsSync()) {
+        fontsDir = c.path;
+      }
+      d = d.parent;
     }
+    if (fontsDir == null ||
+        !File('$fontsDir${_sep}roboto-regular.ttf').existsSync()) {
+      throw StateError('No se encontro Roboto del SDK de Flutter');
+    }
+    Future<void> load(String family, List<String> files) async {
+      final FontLoader fl = FontLoader(family);
+      for (final String n in files) {
+        final File f = File('$fontsDir$_sep$n');
+        if (!f.existsSync()) continue;
+        fl.addFont(
+          Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync())),
+        );
+      }
+      await fl.load();
+    }
+
+    await load('Consolas', <String>[
+      'roboto-regular.ttf',
+      'roboto-bold.ttf',
+      'roboto-medium.ttf',
+    ]);
+    await load('MaterialIcons', <String>['MaterialIcons-Regular.otf']);
   });
 
   setUp(() {
@@ -177,41 +195,74 @@ void main() {
     expect(c.read(djUiProvider).lyrics, isTrue);
   }
 
-  /// Tamano real dibujado de la linea activa (fuente x escala del FittedBox).
-  double activeFont(WidgetTester t, String pre) {
+  double scaleOf(WidgetTester t, String pre) {
     final Finder act = find.byKey(Key('$pre-lyrics-active'));
-    expect(act, findsOneWidget);
-    final Text tx = t.widget<Text>(act);
-    final double scale = t.getRect(act).height / t.getSize(act).height;
-    return tx.style!.fontSize! *
-        scale *
-        MediaQuery.textScalerOf(t.element(act)).scale(1);
+    return t.getRect(act).height / t.getSize(act).height;
   }
 
-  for (final DjMode mode in <DjMode>[
-    DjMode.radio,
-    DjMode.automix,
-    DjMode.fiesta,
-  ]) {
-    final String pre = mode.name;
+  Rect rectOf(WidgetTester t, String key) {
+    final Finder f = find.byKey(Key(key));
+    expect(f, findsOneWidget, reason: key);
+    return t.getRect(f);
+  }
+
+  const List<Size> kSizes = <Size>[Size(915, 412), Size(800, 360)];
+
+  for (final Size sz in kSizes) {
+    final String ss = '${sz.width.toInt()}x${sz.height.toInt()}';
     testWidgets(
-      'DIF-94 Android ${mode.name} horizontal 915x412 con Letras: linea activa >= 18 sp',
+      'DIF-94 Android radio horizontal $ss con Letras: escala 1, Sigue y controles visibles',
       (WidgetTester t) async {
         await scene(
           t,
           os: TargetOs.android,
-          size: const Size(915, 412),
-          mode: mode,
+          size: sz,
+          mode: DjMode.radio,
           body: (WidgetTester t, ProviderContainer c) async {
             await turnLyricsOn(t, c);
-            final double f = activeFont(t, pre);
+            final double s = scaleOf(t, 'radio');
+            final Rect panel = rectOf(t, 'radio-lyrics');
             debugPrint(
-              'DIF94 Android $pre 915x412 activa=${f.toStringAsFixed(2)} sp',
+              'DIF94 Android radio $ss escala=${s.toStringAsFixed(3)} panel=${panel.height.toStringAsFixed(1)}',
             );
             expect(
-              f,
-              greaterThanOrEqualTo(18),
-              reason: 'linea activa ${f.toStringAsFixed(2)} sp',
+              s,
+              greaterThanOrEqualTo(0.99),
+              reason: 'la letra se encoge: escala ${s.toStringAsFixed(3)}',
+            );
+            expect(panel.width, greaterThanOrEqualTo(sz.width * 0.5));
+            final Rect chip = rectOf(t, 'radio-genre-chip');
+            final Rect title = rectOf(t, 'radio-title');
+            expect(chip.top, lessThan(title.bottom));
+            expect(chip.bottom, greaterThan(title.top));
+            expect(title.width, greaterThan(40), reason: 'titulo $title');
+            final Rect next = rectOf(t, 'radio-next');
+            final Rect play = rectOf(t, 'radio-play');
+            final Rect prog = rectOf(t, 'radio-progress');
+            for (final Rect r in <Rect>[next, play, prog, title]) {
+              expect(r.top, greaterThanOrEqualTo(0));
+              expect(r.bottom, lessThanOrEqualTo(sz.height));
+              expect(r.left, greaterThanOrEqualTo(0));
+              expect(r.right, lessThanOrEqualTo(sz.width));
+            }
+            expect(play.height, greaterThanOrEqualTo(40));
+            expect(
+              prog.width,
+              greaterThanOrEqualTo(80),
+              reason: 'progreso $prog',
+            );
+            expect(
+              next.width,
+              greaterThanOrEqualTo(150),
+              reason: 'Sigue $next',
+            );
+            expect(
+              play.right,
+              lessThanOrEqualTo(next.left),
+              reason: 'controles tapan Sigue',
+            );
+            debugPrint(
+              'DIF94 Android radio $ss libre bajo Pause=${(sz.height - play.bottom).toStringAsFixed(1)}',
             );
             expect(t.takeException(), isNull);
           },
@@ -220,30 +271,84 @@ void main() {
     );
   }
 
-  for (final DjMode mode in <DjMode>[
-    DjMode.radio,
-    DjMode.automix,
-    DjMode.fiesta,
-  ]) {
+  // Automix y Fiesta: su horizontal vive en dj_phone_screen.dart (compartido);
+  // no se toca. Se comprueba que Android sigue igual que iPhone.
+  for (final DjMode mode in <DjMode>[DjMode.automix, DjMode.fiesta]) {
     final String pre = mode.name;
-    // Tamano actual en iPhone (medido antes del cambio): Radio 13.67,
-    // Automix/Fiesta 22.89. iPhone no cambia.
-    final double before = mode == DjMode.radio ? 13.67 : 22.89;
+    for (final Size sz in kSizes) {
+      final String ss = '${sz.width.toInt()}x${sz.height.toInt()}';
+      testWidgets(
+        'DIF-94 $pre horizontal $ss con Letras: Android igual que iPhone',
+        (WidgetTester t) async {
+          double? android;
+          double? ios;
+          await scene(
+            t,
+            os: TargetOs.android,
+            size: sz,
+            mode: mode,
+            body: (WidgetTester t, ProviderContainer c) async {
+              await turnLyricsOn(t, c);
+              android = scaleOf(t, pre);
+              expect(t.takeException(), isNull);
+            },
+          );
+          await scene(
+            t,
+            os: TargetOs.ios,
+            size: sz,
+            mode: mode,
+            body: (WidgetTester t, ProviderContainer c) async {
+              await turnLyricsOn(t, c);
+              ios = scaleOf(t, pre);
+              expect(t.takeException(), isNull);
+            },
+          );
+          debugPrint(
+            'DIF94 $pre $ss escala Android=${android!.toStringAsFixed(3)} iPhone=${ios!.toStringAsFixed(3)}',
+          );
+          expect(android!, closeTo(ios!, 0.005));
+        },
+      );
+    }
+  }
+
+  for (final Size sz in kSizes) {
+    final String ss = '${sz.width.toInt()}x${sz.height.toInt()}';
     testWidgets(
-      'DIF-94 iPhone ${mode.name} horizontal 915x412 con Letras: tamano actual sin cambio',
+      'DIF-94 iPhone radio horizontal $ss con Letras: sin cambio (chip encima del titulo, Sigue abajo)',
       (WidgetTester t) async {
         await scene(
           t,
           os: TargetOs.ios,
-          size: const Size(915, 412),
-          mode: mode,
+          size: sz,
+          mode: DjMode.radio,
           body: (WidgetTester t, ProviderContainer c) async {
             await turnLyricsOn(t, c);
-            final double f = activeFont(t, pre);
+            final double s = scaleOf(t, 'radio');
+            final Rect chip = rectOf(t, 'radio-genre-chip');
+            final Rect title = rectOf(t, 'radio-title');
+            final Rect panel = rectOf(t, 'radio-lyrics');
+            final Rect next = rectOf(t, 'radio-next');
+            final Rect play = rectOf(t, 'radio-play');
             debugPrint(
-              'DIF94 iPhone $pre 915x412 activa=${f.toStringAsFixed(2)} sp',
+              'DIF94 iPhone radio $ss escala=${s.toStringAsFixed(3)} panel=${panel.height.toStringAsFixed(1)}',
             );
-            expect(f, closeTo(before, 0.05));
+            expect(
+              chip.bottom,
+              lessThanOrEqualTo(title.top + 0.5),
+              reason: 'iPhone: el chip debe seguir encima del titulo',
+            );
+            expect(
+              next.top,
+              greaterThanOrEqualTo(play.bottom - 0.5),
+              reason: 'iPhone: Sigue debe seguir debajo de los controles',
+            );
+            expect(
+              next.width,
+              closeTo(panel.width, 1),
+              reason: 'iPhone: Sigue debe seguir a todo el ancho',
+            );
             expect(t.takeException(), isNull);
           },
         );

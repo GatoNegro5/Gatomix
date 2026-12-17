@@ -451,6 +451,7 @@ class RadioScreen extends StatelessWidget {
     bool big = false,
     bool small = false,
     bool hideChip = false,
+    bool tight = false,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -513,10 +514,16 @@ class RadioScreen extends StatelessWidget {
           ],
         ),
         SizedBox(height: compact ? 6 : 12),
-        _RadioProgress(model: model, onSeek: actions.onSeek),
+        if (!tight) _RadioProgress(model: model, onSeek: actions.onSeek),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
+            if (tight) ...<Widget>[
+              Expanded(
+                child: _RadioProgress(model: model, onSeek: actions.onSeek),
+              ),
+              const SizedBox(width: 8),
+            ],
             IconButton(
               key: const Key('radio-shuffle'),
               tooltip: model.shuffle ? 'Shuffle activo' : 'Orden de la cola',
@@ -887,7 +894,11 @@ class RadioScreen extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                  padding:
+                      (slots.lyrics != null &&
+                          PlatformRegistry.os == TargetOs.android)
+                      ? const EdgeInsets.fromLTRB(14, 2, 14, 2)
+                      : const EdgeInsets.fromLTRB(14, 8, 14, 10),
                   child: LayoutBuilder(
                     builder: (BuildContext context, BoxConstraints c) {
                       const double gap = 10;
@@ -904,10 +915,18 @@ class RadioScreen extends StatelessWidget {
                       // el lugar de la portada y el titulo; debajo quedan la
                       // cancion en pequeno, el progreso y los controles.
                       final bool lyricsWide = slots.lyrics != null;
+                      // Gabriel pt811u: debajo de Pause iran 2 botones
+                      // (Aceptar/Eliminar, ~40 dp). Solo si sobra alto sin
+                      // encoger la letra (pantallas de ~412 dp de alto).
+                      double reservaBajoPause(double h) => h >= 340 ? 40 : 0;
                       return Column(
                         children: <Widget>[
                           SizedBox(
-                            height: rowH,
+                            height:
+                                (lyricsWide &&
+                                    PlatformRegistry.os == TargetOs.android)
+                                ? c.maxHeight - reservaBajoPause(c.maxHeight)
+                                : rowH,
                             child: lyricsWide
                                 ? Column(
                                     crossAxisAlignment:
@@ -934,10 +953,27 @@ class RadioScreen extends StatelessWidget {
                                       // y la letra gana ese alto.
                                       if (PlatformRegistry.os ==
                                           TargetOs.android)
-                                        _info(
-                                          compact: true,
-                                          small: true,
-                                          hideChip: true,
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
+                                          children: <Widget>[
+                                            Expanded(
+                                              child: _info(
+                                                compact: true,
+                                                small: true,
+                                                hideChip: true,
+                                                tight: true,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            SizedBox(
+                                              width: (c.maxWidth * 0.34).clamp(
+                                                170.0,
+                                                240.0,
+                                              ),
+                                              child: _nextCard(),
+                                            ),
+                                          ],
                                         )
                                       else
                                         _info(compact: true, small: true),
@@ -962,8 +998,16 @@ class RadioScreen extends StatelessWidget {
                                     ],
                                   ),
                           ),
-                          const SizedBox(height: gap),
-                          _nextCard(),
+                          if (lyricsWide &&
+                              PlatformRegistry.os == TargetOs.android &&
+                              reservaBajoPause(c.maxHeight) > 0)
+                            SizedBox(height: reservaBajoPause(c.maxHeight)),
+                          if (!(lyricsWide &&
+                              PlatformRegistry.os ==
+                                  TargetOs.android)) ...<Widget>[
+                            const SizedBox(height: gap),
+                            _nextCard(),
+                          ],
                         ],
                       );
                     },
