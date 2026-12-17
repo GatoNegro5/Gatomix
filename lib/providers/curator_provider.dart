@@ -7,7 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/brand_paths.dart'
     show descubreDir, migrateBrandFile, kDiscoveryDiscardsName, kOldDiscoveryDiscardsName;
 import '../core/discovery_dedup_controller.dart';
-import '../core/folder_router.dart' show routeIntoRegenial;
+import '../core/audio_path.dart' show audioPathFoldsCase, sameAudioPath;
+import '../core/folder_router.dart'
+    show
+        PlaceResult,
+        kPorClasificar,
+        placeTrackGroup,
+        regenialRoot,
+        routeIntoRegenial;
 import '../core/genre_stations.dart'
     show isStationSub, registerSavedTrack, stationSaveDir, stationSubOf;
 import '../core/library_guard.dart' show libraryWriteBlocked;
@@ -15,6 +22,7 @@ import '../core/lyric_files.dart' show lrcPathForAudio;
 import '../core/mode_session.dart'
     show automixStateName, automixStatePath, liveDjStatePath, readModeDoc, sessionDir;
 import '../core/persistent_lists.dart';
+import '../core/platform/platform_registry.dart';
 import '../core/radio_one_click.dart';
 import '../services/smart_discovery_service.dart';
 import '../ui/workspaces/yt_workspace.dart' show moveFile;
@@ -285,16 +293,140 @@ bool _curatorDownloadAllowed() {
   return !(v is Map && v['internet'] == false);
 }
 
+/// PENDIENTE-1A (Gabriel t17u-t19u): carpeta real de ReGenial elegida en
+/// Aceptar de la Radio ([label] relativo a ReGenial, "Salsa / Salsa Dura").
+class RegenialAcceptFolder {
+  const RegenialAcceptFolder(this.path, this.label);
+  final String path;
+  final String label;
+}
+
+/// PENDIENTE-1A: resultado de Aceptar con carpeta elegida.
+class RegenialAcceptResult {
+  const RegenialAcceptResult({
+    required this.path,
+    required this.folder,
+    required this.lyricsPending,
+    required this.tempDeleted,
+  });
+  final String path;
+  final String folder;
+
+  /// Movil: la letra se genera despues en la PC (Whisper local).
+  final bool lyricsPending;
+  final bool tempDeleted;
+}
+
+List<String> _acceptSegs(String path, {bool fold = true}) {
+  final List<String> out = <String>[];
+  for (final String s in path.replaceAll('\\', '/').split('/')) {
+    if (s.isEmpty || s == '.') continue;
+    if (s == '..') {
+      if (out.isNotEmpty) out.removeLast();
+      continue;
+    }
+    out.add(fold && audioPathFoldsCase() ? s.toLowerCase() : s);
+  }
+  return out;
+}
+
+/// Carpeta oculta, tecnica, Por clasificar o Descargas: nunca destino.
+bool _acceptExcluded(String name) {
+  final String n = name.trim().toLowerCase();
+  return n.isEmpty ||
+      n.startsWith('.') ||
+      n.startsWith('_') ||
+      n == kPorClasificar.toLowerCase() ||
+      n == 'descargas';
+}
+
+/// PENDIENTE-1A: null si [destDir] es destino valido de Aceptar: DENTRO de
+/// [root] por frontera de carpeta (equivale a `p.isWithin`; nunca
+/// startsWith: `ReGenial_TempAI/` no es ReGenial), fuera de Por clasificar,
+/// ocultas y tecnicas, y existente. Si no, el motivo (visible).
+String? regenialAcceptDirError(String? root, String destDir) {
+  if (root == null || root.isEmpty) {
+    return 'No se encontro la carpeta ReGenial';
+  }
+  final List<String> r = _acceptSegs(root);
+  final List<String> d = _acceptSegs(destDir);
+  bool within = d.length > r.length;
+  for (int i = 0; within && i < r.length; i++) {
+    if (r[i] != d[i]) within = false;
+  }
+  if (!within) return 'La carpeta no esta dentro de ReGenial: $destDir';
+  for (final String s in d.sublist(r.length)) {
+    if (_acceptExcluded(s)) return 'Carpeta no permitida para Aceptar: $s';
+  }
+  if (!Directory(destDir).existsSync()) {
+    return 'La carpeta no existe: $destDir';
+  }
+  return null;
+}
+
+/// PENDIENTE-1A: carpetas reales de ReGenial (primer nivel y sus
+/// subcarpetas directas) para el selector de Aceptar. Sin ReGenial: error
+/// visible, sin respaldo a Descargas.
+Future<List<RegenialAcceptFolder>> regenialAcceptFolders() async {
+  final String? root = regenialRoot();
+  if (root == null) throw StateError('No se encontro la carpeta ReGenial');
+  Future<List<Directory>> subs(String dir) async {
+    final List<Directory> out = <Directory>[];
+    await for (final FileSystemEntity e in Directory(
+      dir,
+    ).list(followLinks: false)) {
+      if (e is! Directory) continue;
+      final String name = e.path.replaceAll('\\', '/').split('/').last;
+      if (!_acceptExcluded(name)) out.add(e);
+    }
+    out.sort(
+      (Directory a, Directory b) =>
+          a.path.toLowerCase().compareTo(b.path.toLowerCase()),
+    );
+    return out;
+  }
+
+  String nameOf(String p) => p.replaceAll('\\', '/').split('/').last;
+  final List<RegenialAcceptFolder> out = <RegenialAcceptFolder>[];
+  for (final Directory top in await subs(root)) {
+    out.add(RegenialAcceptFolder(top.path, nameOf(top.path)));
+    for (final Directory sub in await subs(top.path)) {
+      out.add(
+        RegenialAcceptFolder(
+          sub.path,
+          '${nameOf(top.path)} / ${nameOf(sub.path)}',
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+/// PENDIENTE-1A: aviso visible de Aceptar.
+String regenialAcceptNotice(RegenialAcceptResult r) {
+  final String base = r.lyricsPending
+      ? 'Guardada en ${r.folder} · letra pendiente (se genera en la PC)'
+      : 'Guardada en ${r.folder} · letra en proceso (Whisper local)';
+  return r.tempDeleted ? base : '$base · el temporal no se pudo borrar aun';
+}
+
 class CuratorNotifier extends Notifier<CuratorState> {
   late SmartDiscoveryService _service;
   late CuratorInboxStore _store;
   Timer? _daily;
 
+  /// PENDIENTE-1C: cierto tras dispose; la espera de Aceptar sale limpia.
+  bool _disposed = false;
+
   @override
   CuratorState build() {
     _service = debugCuratorService ?? SmartDiscoveryService();
     _store = CuratorInboxStore(_service.inboxDir);
-    ref.onDispose(() => _daily?.cancel());
+    _disposed = false;
+    ref.onDispose(() {
+      _disposed = true;
+      _daily?.cancel();
+    });
     final CuratorInboxData d = _store.load();
     // Un pendiente cuyo archivo ya no existe no se muestra.
     final List<CuratorEntry> entries = <CuratorEntry>[
@@ -728,6 +860,123 @@ class CuratorNotifier extends Notifier<CuratorState> {
     // El temporal sigue abierto en el deck: se borra cuando lo suelte.
     unawaited(radioDeleteTemp(e.file).catchError((Object _) => false));
     return r.path;
+  }
+
+  /// PENDIENTE-1A: Aceptar en curso (id): el boton queda deshabilitado.
+  final ValueNotifier<Set<String>> pendingAccepts = ValueNotifier<Set<String>>(
+    const <String>{},
+  );
+
+  bool isAcceptPending(String id) => pendingAccepts.value.contains(id);
+
+  void _setAcceptPending(String id, bool on) {
+    final Set<String> next = <String>{...pendingAccepts.value};
+    on ? next.add(id) : next.remove(id);
+    pendingAccepts.value = next;
+  }
+
+  /// PENDIENTE-1A (Gabriel t17u-t19u): Aceptar con carpeta elegida de
+  /// ReGenial. Espera el cruce natural (`currentTrackPath() != src &&
+  /// !isCrossfading()`, sin forceNext), copia verificada con
+  /// [placeTrackGroup] (`keepSource: true`, nunca pisa) y solo entonces borra
+  /// el temporal. Falla: el temporal queda y sube el error real (sin
+  /// Descargas ni Por clasificar). null = cancelado por Eliminar.
+  Future<RegenialAcceptResult?> acceptToFolder(
+    String id, {
+    required String destDir,
+    required bool Function() isCrossfading,
+    required String? Function() currentTrackPath,
+    Duration poll = const Duration(milliseconds: 500),
+  }) async {
+    if (isAcceptPending(id)) {
+      throw StateError('Ya se esta guardando esta cancion');
+    }
+    final CuratorEntry? e0 = _find(id);
+    if (e0 == null || e0.status != CuratorStatus.pending) {
+      throw StateError('La cancion ya no esta pendiente');
+    }
+    final String src = e0.file;
+    final String? root = regenialRoot();
+    final String? bad = regenialAcceptDirError(root, destDir);
+    if (bad != null) throw StateError(bad);
+    _setAcceptPending(id, true);
+    try {
+      while (sameAudioPath(currentTrackPath(), src) || isCrossfading()) {
+        // PENDIENTE-1C: contenedor cerrado mientras esperaba: salir sin
+        // leer estado (lanzaria), sin copiar ni borrar el temporal.
+        if (_disposed) return null;
+        if (_find(id)?.status != CuratorStatus.pending) return null;
+        await Future<void>.delayed(poll);
+      }
+      if (_disposed) return null;
+      final CuratorEntry? e = _find(id);
+      if (e == null || e.status != CuratorStatus.pending) return null;
+      if (!File(src).existsSync()) throw StateError('No existe: $src');
+      final String? again = regenialAcceptDirError(root, destDir);
+      if (again != null) throw StateError(again);
+      final PlaceResult placed = await placeTrackGroup(
+        src: src,
+        destDir: destDir,
+        keepSource: true,
+        name: discoverySafeName(e.title),
+      );
+      final String path = placed.path;
+      ref.read(discoveryDedupProvider).addLibraryPath(path);
+      try {
+        final Future<void> Function(String, String)? reg = debugCuratorRegister;
+        if (reg != null) {
+          await reg(path, e.genre);
+        } else {
+          await ref
+              .read(dbServiceProvider)
+              .saveTrackMetadata(path: path, genre: e.genre);
+        }
+      } catch (err) {
+        debugPrint('[CURATOR] base local: $err');
+      }
+      if (debugCuratorRegister == null || trackGenreIndexInTemp()) {
+        try {
+          await registerSavedTrack(
+            trackGenreIndexPath(),
+            vibeMusicRoot(),
+            path,
+            stationId: e.stationId,
+            subGenreId: e.subGenreId,
+          );
+        } catch (err) {
+          debugPrint('[CURATOR] indice de generos: $err');
+        }
+      }
+      await _injectPersistent(path, e);
+      _replace(e.copyWith(status: CuratorStatus.accepted, finalPath: path));
+      // Copia verificada: recien ahora se borra el temporal.
+      final bool gone = await radioDeleteTemp(src);
+      if (!gone) debugPrint('[CURATOR] temporal sin borrar: $src');
+      final TargetOs os = PlatformRegistry.os;
+      final bool mobile = os == TargetOs.android || os == TargetOs.ios;
+      final RadioLyricFetcher? job = mobile ? null : _lyricJob;
+      if (job != null) {
+        lastAcceptLyrics = Future<void>(() => job(path)).catchError((
+          Object err,
+        ) {
+          debugPrint('[CURATOR] letra local: $err');
+        });
+        unawaited(lastAcceptLyrics);
+      }
+      final String folder = _acceptSegs(
+        destDir,
+        fold: false,
+      ).sublist(_acceptSegs(root!).length).join(' / ');
+      return RegenialAcceptResult(
+        path: path,
+        folder: folder,
+        lyricsPending: mobile,
+        tempDeleted: gone,
+      );
+    } finally {
+      // pendingAccepts no se libera en dispose: limpiarlo es seguro.
+      _setAcceptPending(id, false);
+    }
   }
 
   /// 3.1.87 [Descartar] en 1 clic: bloquea la huella, salta a la siguiente

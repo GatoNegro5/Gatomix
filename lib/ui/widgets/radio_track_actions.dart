@@ -63,38 +63,34 @@ class RadioTrackActions extends ConsumerWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Tooltip(
-          message: kDescubreAcceptTooltip,
-          child: TextButton.icon(
-            key: const Key('radio-save'),
-            style: style.copyWith(
-              foregroundColor: const WidgetStatePropertyAll<Color>(
-                Color(0xFF39FF14),
-              ),
-            ),
-            onPressed: () {
-              unawaited(() async {
-                try {
-                  final String? dst = await cur.saveFromRadio(e.id);
-                  msg?.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        dst != null
-                            ? 'Aceptada: guardada en tu carpeta de género'
-                            : 'No se pudo aceptar la canción',
+        // PENDIENTE-1A (Gabriel t17u-t19u): Aceptar abre el selector de
+        // carpetas reales de ReGenial y guarda al terminar el cruce natural.
+        ValueListenableBuilder<Set<String>>(
+          valueListenable: cur.pendingAccepts,
+          builder: (BuildContext context, Set<String> pending, _) {
+            final bool waiting = pending.contains(e.id);
+            return Tooltip(
+              message: kDescubreAcceptTooltip,
+              child: TextButton.icon(
+                key: const Key('radio-save'),
+                style: style.copyWith(
+                  foregroundColor: const WidgetStatePropertyAll<Color>(
+                    Color(0xFF39FF14),
+                  ),
+                ),
+                onPressed: waiting
+                    ? null
+                    : () => unawaited(
+                        _acceptToChosenFolder(context, cur, e, msg),
                       ),
-                    ),
-                  );
-                } catch (err) {
-                  msg?.showSnackBar(
-                    SnackBar(content: Text('No se pudo aceptar: $err')),
-                  );
-                }
-              }());
-            },
-            icon: Icon(Icons.favorite_border_rounded, size: size * 0.8),
-            label: Text('Aceptar', style: TextStyle(fontSize: font)),
-          ),
+                icon: Icon(Icons.favorite_border_rounded, size: size * 0.8),
+                label: Text(
+                  waiting ? 'Guardando al terminar…' : 'Aceptar',
+                  style: TextStyle(fontSize: font),
+                ),
+              ),
+            );
+          },
         ),
         Tooltip(
           message: kDescubreDeleteTooltip,
@@ -128,6 +124,80 @@ class RadioTrackActions extends ConsumerWidget {
         ),
       ],
     );
+  }
+}
+
+/// PENDIENTE-1A: selector de carpetas reales de ReGenial y guardado al
+/// terminar el cruce natural (sin forceNext). Error real siempre visible.
+Future<void> _acceptToChosenFolder(
+  BuildContext context,
+  CuratorNotifier cur,
+  CuratorEntry e,
+  ScaffoldMessengerState? msg,
+) async {
+  // El contenedor vive mas que este boton (la espera dura hasta el cruce).
+  final ProviderContainer box = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
+  try {
+    final List<RegenialAcceptFolder> folders = await regenialAcceptFolders();
+    if (folders.isEmpty) {
+      throw StateError('No hay carpetas en ReGenial para guardar');
+    }
+    if (!context.mounted) return;
+    final String? dest = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        key: const Key('radio-accept-folders'),
+        title: Text('Guardar "${e.title}" en…'),
+        children: <Widget>[
+          SizedBox(
+            width: 360,
+            height: 360,
+            child: ListView(
+              children: <Widget>[
+                for (final RegenialAcceptFolder f in folders)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.of(ctx).pop(f.path),
+                    child: Text(f.label),
+                  ),
+              ],
+            ),
+          ),
+          // PENDIENTE-1C: cancelar explicito (tocar fuera tambien cierra).
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const Key('radio-accept-cancel'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (dest == null) return;
+    final LiveDjNotifier dj = box.read(liveDjProvider.notifier);
+    final RegenialAcceptResult? r = await cur.acceptToFolder(
+      e.id,
+      destDir: dest,
+      isCrossfading: () {
+        // Opcion B (Gabriel t19u): gancho existente de solo lectura; asi
+        // livedj_provider.dart y su huella 97f83ef46acb0bb2 en
+        // mix_engine_freeze_test.dart quedan intactos.
+        // ignore: invalid_use_of_visible_for_testing_member
+        return dj.crossfadeHeld;
+      },
+      currentTrackPath: () => box.read(liveDjProvider).currentTrackPath,
+    );
+    if (r == null) return; // Eliminar antes del cruce: cancelado.
+    // PENDIENTE-1C: sin aviso si el messenger ya no esta montado.
+    if (msg != null && !msg.mounted) return;
+    msg?.showSnackBar(SnackBar(content: Text(regenialAcceptNotice(r))));
+  } catch (err) {
+    if (msg != null && !msg.mounted) return;
+    msg?.showSnackBar(SnackBar(content: Text('No se pudo aceptar: $err')));
   }
 }
 
