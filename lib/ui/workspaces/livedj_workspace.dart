@@ -38,6 +38,7 @@ import '../../providers/curator_provider.dart' show curatorProvider;
 import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
 import '../../features/dj/modes/radio/ui/radio_mode_view.dart';
 import '../../features/dj/modes/automix/ui/automix_mode_view.dart';
+import '../../features/dj/modes/automix/ui/automix_end_dialog.dart';
 import '../../features/dj/modes/fiesta/logic/fiesta_themes.dart'
     show FiestaStationInfo;
 import '../../features/dj/modes/fiesta/ui/fiesta_mode_view.dart';
@@ -108,11 +109,15 @@ class LiveDjWorkspace extends ConsumerWidget {
         djIsDesktopOs() &&
         MediaQuery.sizeOf(context).width >= 760 &&
         !ref.watch(liveDjClassicFolderViewProvider)) {
+      final DjPhoneHostPorts ports = liveDjPhonePorts(context, ref);
       return Scaffold(
         backgroundColor: GatoMixTheme.bgDark,
-        body: DjDesktopHost(
-          ports: liveDjPhonePorts(context, ref),
-          library: const VibeHubView(),
+        body: _LiveDjAutomixEndBridge(
+          ports: ports,
+          child: DjDesktopHost(
+            ports: ports,
+            library: const VibeHubView(),
+          ),
         ),
       );
     }
@@ -1902,15 +1907,54 @@ DjPhoneHostPorts liveDjPhonePorts(BuildContext context, WidgetRef ref) {
 }
 
 /// DIF-52: pantalla Automix del telefono (lib/features/dj/modes/automix).
+/// PENDIENTE-2B: puente fino hacia [vibeHubProvider] para que
+/// [AutomixEndWatcher] siga aislado en el modulo `dj` sin reconstruir todo
+/// el host ante cambios ajenos del Hub.
+class _LiveDjAutomixEndBridge extends ConsumerWidget {
+  const _LiveDjAutomixEndBridge({required this.ports, required this.child});
+
+  final DjPhoneHostPorts ports;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (AutomixQueueEnd?, bool) hub = ref.watch(
+      vibeHubProvider.select(
+        (VibeHubState s) => (s.automixEnd, s.fiestaMode),
+      ),
+    );
+    final AutomixQueueEnd? raw = hub.$1;
+    final AutomixEndSnapshot? end = raw == null
+        ? null
+        : AutomixEndSnapshot(
+            isFolder: raw.kind == AutomixQueueEndKind.folder,
+            isSimilar: raw.target == kSimilarStationKey,
+            seq: raw.seq,
+          );
+    return AutomixEndWatcher(
+      end: end,
+      fiestaMode: hub.$2,
+      ports: ports,
+      onConsume: () => ref.read(vibeHubProvider.notifier).consumeAutomixEnd(),
+      onRearm: () => ref.read(vibeHubProvider.notifier).rearmAutomixQueue(),
+      child: child,
+    );
+  }
+}
+
 class LiveDjAutomixHost extends ConsumerWidget {
   const LiveDjAutomixHost({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final DjPhoneHostPorts ports = liveDjPhonePorts(context, ref);
     return Scaffold(
       backgroundColor: GatoMixTheme.bgDark,
       body: SafeArea(
-        child: AutomixModeView(ports: liveDjPhonePorts(context, ref)),
+        child: _LiveDjAutomixEndBridge(
+          ports: ports,
+          child: AutomixModeView(ports: ports),
+        ),
       ),
     );
   }
