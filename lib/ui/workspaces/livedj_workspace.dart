@@ -1812,6 +1812,20 @@ class LiveDjRadioHost extends ConsumerWidget {
     final String newKeys = ref.watch(
       curatorProvider.select(descubrePendingKeys),
     );
+    // PENDIENTE-1B: Aceptar / Eliminar solo si la que suena es DESCUBRE
+    // pendiente; si no, null (0 dp en RadioScreen).
+    final String? nowPath = ref.watch(
+      liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+    );
+    final Widget? trackActions =
+        nowPath != null &&
+            nowPath.isNotEmpty &&
+            isDescubrePending(newKeys, nowPath)
+        ? RadioTrackActions(
+            path: nowPath,
+            onSkip: () => ref.read(liveDjProvider.notifier).forceNext(),
+          )
+        : null;
     return Scaffold(
       backgroundColor: GatoMixTheme.bgDark,
       body: SafeArea(
@@ -1842,6 +1856,7 @@ class LiveDjRadioHost extends ConsumerWidget {
                 ref.read(liveDjPlaylistViewProvider.notifier).state = true,
             onSimilarStation: (String p) =>
                 ref.read(vibeHubProvider.notifier).playSimilarStation(p),
+            trackActions: trackActions,
           ),
         ),
       ),

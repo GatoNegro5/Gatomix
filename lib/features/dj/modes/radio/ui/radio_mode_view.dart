@@ -167,6 +167,8 @@ class RadioModeView extends ConsumerWidget {
       lyrics: !portraitPhone && lyricsOn && djLyricsReady(ref)
           ? const DjLandscapeLyrics(prefix: 'radio')
           : null,
+      // PENDIENTE-1B: slot Aceptar / Eliminar (null = 0 dp).
+      trackActions: ports.trackActions,
     );
 
     return RadioScreen(model: model, actions: actions, slots: slots);

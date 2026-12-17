@@ -128,6 +128,7 @@ class RadioScreenSlots {
     required this.rowBpm,
     this.lyrics,
     this.ambient,
+    this.trackActions,
   });
 
   final Widget menuButton;
@@ -142,6 +143,10 @@ class RadioScreenSlots {
 
   /// DIF-91: fondo ambiente detras de toda la pantalla (null = apagado).
   final Widget? ambient;
+
+  /// PENDIENTE-1B: Aceptar / Eliminar si la que suena es DESCUBRE pendiente
+  /// (lo arma LiveDjRadioHost). null = no aplica y ocupa 0 dp.
+  final Widget? trackActions;
 }
 
 const Color _fire = GatoMixTheme.fire;
@@ -893,7 +898,35 @@ class RadioScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Expanded(
-                child: Padding(
+                // PENDIENTE-1B: con DESCUBRE pendiente, Aceptar / Eliminar
+                // debajo de los controles y Sigue (sin atarse a
+                // reservaBajoPause, que es solo de la letra). El panel de
+                // arriba cede ese alto solo. Sin botones: 0 dp.
+                child: slots.trackActions == null
+                    ? _landscapePane()
+                    : Column(
+                        children: <Widget>[
+                          Expanded(child: _landscapePane()),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: KeyedSubtree(
+                              key: const Key('radio-track-actions'),
+                              child: slots.trackActions!,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+              SizedBox(width: queueW, child: _queuePanel(wide: true)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _landscapePane() {
+    return Padding(
                   padding:
                       (slots.lyrics != null &&
                           PlatformRegistry.os == TargetOs.android)
@@ -1012,13 +1045,6 @@ class RadioScreen extends StatelessWidget {
                       );
                     },
                   ),
-                ),
-              ),
-              SizedBox(width: queueW, child: _queuePanel(wide: true)),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -1039,8 +1065,12 @@ class RadioScreen extends StatelessWidget {
               // (botones, cabecera, barra y 3 filas): la portada toma el resto.
               const double infoH = 226;
               const double queueMin = 44 + 30 + _barH + 3 * _rowH;
-              final double side = (c.maxHeight - infoH - _nextH - queueMin - 40)
-                  .clamp(0.0, math.min(c.maxWidth - 40, 320.0));
+              // PENDIENTE-1B: fila Aceptar / Eliminar (~40 dp) solo si hay
+              // botones; la portada cede ese alto y la cola conserva 3 filas.
+              final double actionsH = slots.trackActions == null ? 0 : 40;
+              final double side =
+                  (c.maxHeight - infoH - _nextH - queueMin - 40 - actionsH)
+                      .clamp(0.0, math.min(c.maxWidth - 40, 320.0));
               return Column(
                 children: <Widget>[
                   Padding(
@@ -1058,6 +1088,11 @@ class RadioScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (slots.trackActions != null)
+                    KeyedSubtree(
+                      key: const Key('radio-track-actions'),
+                      child: slots.trackActions!,
+                    ),
                   const SizedBox(height: 10),
                   Expanded(child: _queuePanel(wide: false)),
                 ],

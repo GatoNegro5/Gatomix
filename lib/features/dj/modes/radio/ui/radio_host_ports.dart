@@ -26,6 +26,7 @@ class RadioHostPorts {
     required this.onAddSongs,
     required this.onDiscView,
     this.onSimilarStation,
+    this.trackActions,
   });
 
   /// Estacion que suena (`vibeHub.activeStation`); null = tu biblioteca.
@@ -65,4 +66,8 @@ class RadioHostPorts {
   /// Similitud C7: "Estacion desde esta cancion" (vibeHub.playSimilarStation);
   /// devuelve el aviso. null = la opcion no se muestra.
   final Future<String> Function(String seedPath)? onSimilarStation;
+
+  /// PENDIENTE-1B: Aceptar / Eliminar de la que suena si es DESCUBRE pendiente
+  /// (RadioTrackActions). null = no aplica (0 dp).
+  final Widget? trackActions;
 }

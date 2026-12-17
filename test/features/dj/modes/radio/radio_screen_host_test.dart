@@ -10,13 +10,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/core/folder_router.dart' show debugRegenialRoot;
 import 'package:gatomix/core/platform/platform_registry.dart';
 import 'package:gatomix/core/radio_listen.dart';
+import 'package:gatomix/providers/curator_provider.dart';
 import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
+import 'package:gatomix/services/smart_discovery_service.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart';
 import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
@@ -100,7 +103,9 @@ void main() {
     bool radioOn = true,
   }) async {
     PlatformRegistry.debugForce(os);
-    debugLiveDjForceMobile = os == TargetOs.android;
+    // PENDIENTE-1B: iPhone tambien es telefono (en Windows Platform.isIOS
+    // es falso); Android igual que antes.
+    debugLiveDjForceMobile = os == TargetOs.android || os == TargetOs.ios;
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -322,6 +327,153 @@ void main() {
     expect(find.byType(LiveDjCartridgePanel), findsNothing);
     expect(find.byKey(const Key('livedj-clean-title')), findsNothing);
     expect(t.takeException(), isNull);
+    await drain(t);
+  });
+
+
+  // ---- PENDIENTE-1B: Aceptar / Eliminar de DESCUBRE en RadioScreen ----
+
+  Future<String> seedDescubre() async {
+    final String inbox = '${tmp.path}${_sep}DESCUBRE';
+    final String now = '$root${_sep}Eurythmics - Sweet Dreams.mp3';
+    File(now).writeAsBytesSync(List<int>.filled(64, 7));
+    debugCuratorInboxDir = inbox;
+    CuratorInboxStore(inbox).save(
+      CuratorInboxData(
+        entries: <CuratorEntry>[
+          CuratorEntry(
+            id: 'n1',
+            title: 'Eurythmics - Sweet Dreams',
+            genre: '80s',
+            file: now,
+            status: CuratorStatus.pending,
+            addedAt: '2026-12-17',
+          ),
+        ],
+        lastRun: const <String, String>{},
+      ),
+    );
+    debugCuratorRegister = (String p, String g) async {};
+    final String regenial = '${tmp.path}${_sep}Music${_sep}ReGenial';
+    Directory('$regenial${_sep}80s').createSync(recursive: true);
+    debugRegenialRoot = regenial;
+    return now;
+  }
+
+  void clearDescubre() {
+    debugCuratorInboxDir = null;
+    debugCuratorRegister = null;
+    debugRegenialRoot = null;
+  }
+
+  for (final (Size size, String name) c in <(Size, String)>[
+    (const Size(915, 412), '915x412'),
+    (const Size(800, 360), '800x360'),
+  ]) {
+    testWidgets(
+      'PENDIENTE-1B Android ${c.$2} horizontal: DESCUBRE pendiente muestra '
+      'Aceptar/Eliminar, Play >= 40 dp, sin overflow',
+      (WidgetTester t) async {
+        await seedDescubre();
+        addTearDown(clearDescubre);
+        await pumpAt(t, c.$1, os: TargetOs.android);
+        expect(t.takeException(), isNull, reason: 'overflow o error');
+        expect(find.byKey(const Key('radio-save')), findsOneWidget);
+        expect(find.byKey(const Key('radio-discard')), findsOneWidget);
+        expect(find.text('Aceptar'), findsOneWidget);
+        expect(find.text('Eliminar'), findsOneWidget);
+        expect(
+          t.getSize(find.byKey(const Key('radio-play'))).height,
+          greaterThanOrEqualTo(40),
+        );
+        final Rect save = t.getRect(find.byKey(const Key('radio-save')));
+        expect(save.bottom, lessThanOrEqualTo(c.$1.height + 0.5));
+        expect(
+          save.right,
+          lessThanOrEqualTo(
+            t.getRect(find.byKey(const Key('radio-queue-panel'))).left + 0.5,
+          ),
+        );
+        await drain(t);
+      },
+    );
+  }
+
+  for (final TargetOs os in <TargetOs>[TargetOs.android, TargetOs.ios]) {
+    testWidgets(
+      'PENDIENTE-1B $os 412x915 vertical: DESCUBRE pendiente bajo Sigue, '
+      'la portada cede alto, cola >= 3 filas, sin overflow',
+      (WidgetTester t) async {
+        await pumpAt(t, const Size(412, 915), os: os);
+        final double coverBefore = t
+            .getSize(find.byKey(const Key('radio-cover')))
+            .height;
+        expect(find.byKey(const Key('radio-save')), findsNothing);
+        await drain(t);
+
+        await seedDescubre();
+        addTearDown(clearDescubre);
+        await pumpAt(t, const Size(412, 915), os: os);
+        expect(t.takeException(), isNull, reason: 'overflow o error');
+        final Finder save = find.byKey(const Key('radio-save'));
+        expect(save, findsOneWidget);
+        expect(find.byKey(const Key('radio-discard')), findsOneWidget);
+        final Rect next = t.getRect(find.byKey(const Key('radio-next')));
+        final Rect queue = t.getRect(find.byKey(const Key('radio-queue-panel')));
+        expect(t.getRect(save).top, greaterThanOrEqualTo(next.bottom - 0.5));
+        expect(t.getRect(save).bottom, lessThanOrEqualTo(queue.top + 0.5));
+        expect(
+          t.getSize(find.byKey(const Key('radio-cover'))).height,
+          lessThan(coverBefore),
+        );
+        expect(fullyVisibleRows(t), greaterThanOrEqualTo(3));
+        await drain(t);
+      },
+    );
+  }
+
+  testWidgets('PENDIENTE-1B pista normal: sin botones y layout igual (0 dp)', (
+    WidgetTester t,
+  ) async {
+    for (final Size size in <Size>[
+      const Size(915, 412),
+      const Size(800, 360),
+      const Size(412, 915),
+    ]) {
+      await pumpAt(t, size, os: TargetOs.android);
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const Key('radio-save')), findsNothing);
+      expect(find.byKey(const Key('radio-discard')), findsNothing);
+      expect(find.byKey(const Key('radio-track-actions')), findsNothing);
+      await drain(t);
+    }
+  });
+
+  testWidgets('PENDIENTE-1B Aceptar abre el selector de carpetas y se cierra '
+      'sin escribir', (WidgetTester t) async {
+    final String now = await seedDescubre();
+    addTearDown(clearDescubre);
+    await pumpAt(t, const Size(915, 412), os: TargetOs.android);
+    await t.tap(find.byKey(const Key('radio-save')));
+    for (int i = 0; i < 20; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await t.pump();
+    }
+    expect(find.byKey(const Key('radio-accept-folders')), findsOneWidget);
+    expect(find.text('80s'), findsOneWidget);
+    // Cerrar sin elegir (fuera del dialogo): no escribe ni mueve nada.
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('radio-accept-folders')), findsNothing);
+    expect(File(now).existsSync(), isTrue);
+    expect(
+      Directory('${tmp.path}${_sep}Music${_sep}ReGenial${_sep}80s')
+          .listSync()
+          .isEmpty,
+      isTrue,
+    );
     await drain(t);
   });
 
