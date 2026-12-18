@@ -24,11 +24,35 @@ final liveDjFolderCardsProvider = FutureProvider<List<FolderCardInfo>>((
 /// 3.2.38: cards de ReGenial (conteo y energia media), multi-seleccion
 /// y Poner set hacia la cola. El selector Secuencial/Shuffle solo se
 /// muestra en Automix y Fiesta al escuchar por Carpetas.
-class LiveDjFolderPicker extends ConsumerWidget {
+class LiveDjFolderPicker extends ConsumerStatefulWidget {
   const LiveDjFolderPicker({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiveDjFolderPicker> createState() => _LiveDjFolderPickerState();
+}
+
+/// PENDIENTE-4: por debajo de este ancho el selector Secuencial/Shuffle va
+/// debajo de CARPETAS (antes el titulo se partia en 1 letra por linea).
+const double kFolderHeaderStackWidth = 220;
+
+/// Rotulo del boton: sin marcadas no lleva contador.
+String folderSetLabel(int n) {
+  if (n <= 0) return 'Poner carpeta completa';
+  return 'Poner carpeta completa · $n ${n == 1 ? 'seleccionada' : 'seleccionadas'}';
+}
+
+class _LiveDjFolderPickerState extends ConsumerState<LiveDjFolderPicker> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<List<FolderCardInfo>> async = ref.watch(
       liveDjFolderCardsProvider,
     );
@@ -39,49 +63,99 @@ class LiveDjFolderPicker extends ConsumerWidget {
       classicFolders: classic,
       radio: mode == DjMode.radio,
     );
+    const Widget title = Text(
+      'CARPETAS',
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: Colors.white70,
+        fontWeight: FontWeight.bold,
+        fontSize: 12,
+        letterSpacing: 1.4,
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'CARPETAS',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-              ),
-              if (showMix) const LiveDjFolderMixSelector(),
-            ],
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              if (!showMix) return title;
+              if (box.maxWidth < kFolderHeaderStackWidth) {
+                return const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    SizedBox(height: 6),
+                    // Nunca desborda: en lo mas estrecho se achica entero.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: LiveDjFolderMixSelector(),
+                    ),
+                  ],
+                );
+              }
+              return const Row(
+                children: [
+                  Expanded(child: title),
+                  LiveDjFolderMixSelector(),
+                ],
+              );
+            },
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
           child: Align(
             alignment: Alignment.centerRight,
-            child: ElevatedButton.icon(
+            child: ElevatedButton(
               key: const Key('livedj-poner-set'),
-              onPressed: picked.isEmpty ? null : () => _ponerSet(ref, picked),
-              icon: const Icon(Icons.playlist_add_check, size: 16),
-              label: Text(
-                picked.isEmpty
-                    ? 'Poner carpeta completa'
-                    : 'Poner carpeta completa · ${picked.length}',
-                style: const TextStyle(fontSize: 11),
-              ),
+              onPressed: picked.isEmpty ? null : () => _ponerSet(picked),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white10,
                 foregroundColor: GatoMixTheme.cyanAccent,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 minimumSize: const Size(0, 30),
               ),
+              // PENDIENTE-4: el rotulo se recorta con "..." en ancho estrecho.
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.playlist_add_check, size: 16),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      folderSetLabel(picked.length),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+          child: TextField(
+            key: const Key('livedj-folder-search'),
+            controller: _search,
+            onChanged: (String v) => setState(() => _query = v),
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Buscar carpeta',
+              hintStyle: TextStyle(color: Colors.white38, fontSize: 12),
+              prefixIcon: Icon(Icons.search, size: 16, color: Colors.white38),
+              prefixIconConstraints: BoxConstraints(minWidth: 28),
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(vertical: 8),
             ),
           ),
         ),
@@ -110,6 +184,13 @@ class LiveDjFolderPicker extends ConsumerWidget {
                   ),
                 );
               }
+              final String q = _query.trim().toLowerCase();
+              final List<FolderCardInfo> shown = q.isEmpty
+                  ? cards
+                  : <FolderCardInfo>[
+                      for (final FolderCardInfo c in cards)
+                        if (c.name.toLowerCase().contains(q)) c,
+                    ];
               return ListView(
                 padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
                 children: [
@@ -117,7 +198,7 @@ class LiveDjFolderPicker extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final FolderCardInfo c in cards)
+                      for (final FolderCardInfo c in shown)
                         _FolderChip(
                           info: c,
                           selected: picked.contains(c.path),
@@ -141,7 +222,7 @@ class LiveDjFolderPicker extends ConsumerWidget {
     );
   }
 
-  Future<void> _ponerSet(WidgetRef ref, Set<String> picked) async {
+  Future<void> _ponerSet(Set<String> picked) async {
     final List<File> files = <File>[];
     final Set<String> seen = <String>{};
     for (final String dir in picked) {
@@ -151,10 +232,13 @@ class LiveDjFolderPicker extends ConsumerWidget {
         files.add(File(p));
       }
     }
-    if (files.isEmpty) return;
+    if (files.isEmpty || !mounted) return;
     final String owner = picked.length == 1 ? picked.first : picked.join('|');
     ref.read(djUiProvider.notifier).noteFolder(owner);
     await ref.read(liveDjProvider.notifier).playFolderList(owner, files);
+    // PENDIENTE-4: la marca no queda pegada para el siguiente set.
+    if (!mounted) return;
+    ref.read(liveDjPickedFoldersProvider.notifier).state = <String>{};
   }
 }
 
