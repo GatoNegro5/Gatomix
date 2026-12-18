@@ -228,9 +228,36 @@ File libraryLrcMirror(String audioPath) {
   );
 }
 
-/// Letra a LEER: el espejo si existe (tambien el heredado de DiFogo), si
-/// no la `.lrc` junto al audio.
+/// PENDIENTE-3C: letra corregida por el LAB, archivo NUEVO junto al audio
+/// (`<base>.desfase.lrc`); el `.lrc` original queda intacto.
+const String kDesfaseLrcSuffix = '.desfase.lrc';
+
+/// `<base>.desfase.lrc` de [audioPath] si existe y no esta vacio; si
+/// [lrcPath] ya es un `.desfase.lrc` se usa tal cual. Nunca para un `_K`.
+File? lrcDesfaseFile(String audioPath, String lrcPath) {
+  String path;
+  if (lrcPath.toLowerCase().endsWith(kDesfaseLrcSuffix)) {
+    path = lrcPath;
+  } else {
+    final int cut = audioPath.replaceAll('\\', '/').lastIndexOf('/');
+    final int dot = audioPath.lastIndexOf('.');
+    final String base = dot > cut ? audioPath.substring(0, dot) : audioPath;
+    if (base.toLowerCase().endsWith('_k')) return null;
+    path = '$base$kDesfaseLrcSuffix';
+  }
+  final File f = File(path);
+  try {
+    if (f.existsSync() && f.lengthSync() > 0) return f;
+  } catch (_) {}
+  return null;
+}
+
+/// Letra a LEER: primero `<base>.desfase.lrc` junto al audio (dentro y
+/// fuera de la biblioteca); luego el espejo si existe (tambien el heredado
+/// de DiFogo); si no la `.lrc` junto al audio.
 File lrcReadFile(String audioPath, String lrcPath) {
+  final File? fixed = lrcDesfaseFile(audioPath, lrcPath);
+  if (fixed != null) return fixed;
   if (!isLibraryPath(audioPath)) return File(lrcPath);
   final File m = libraryLrcMirror(audioPath);
   if (m.existsSync()) return m;

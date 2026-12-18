@@ -47,10 +47,13 @@ List<String> lanCompanions(
   final String lower = mp3Name.toLowerCase();
   if (!lower.endsWith('.mp3') || lanIsPart(lower)) return const <String>[];
   String base = lower.substring(0, lower.length - 4);
-  if (base.endsWith('_k')) base = base.substring(0, base.length - 2);
+  final bool karaoke = base.endsWith('_k');
+  if (karaoke) base = base.substring(0, base.length - 2);
   final Set<String> want = <String>{
     '$base.mp3',
     '$base.lrc',
+    // PENDIENTE-3C: la letra corregida viaja con su mp3, nunca con un _K.
+    if (!karaoke) '$base.desfase.lrc',
     '$base.txt',
     '${base}_k.mp3',
     '${base}_k.lrc',
