@@ -312,14 +312,16 @@ jobs:
 
       # CI-74-OPT-B: el APK TV llega como artefacto del job gatomix_tv.
       - name: Download gatomix-tv.apk
+        id: download_tv
         if: needs.gatomix_tv.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: gatomix-tv.apk
           path: artifacts/
 
       - name: Publish gatomix-tv.apk
-        if: needs.gatomix_tv.result == 'success'
+        if: needs.gatomix_tv.result == 'success' && steps.download_tv.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           name: GatoMix ${{ github.ref_name }}
