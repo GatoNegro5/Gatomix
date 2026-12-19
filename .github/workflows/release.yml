@@ -39,6 +39,7 @@ jobs:
         with:
           channel: 'stable'
           flutter-version: '3.47.4'
+          cache: true
 
       - name: Install Dependencies
         run: flutter pub get
@@ -68,7 +69,7 @@ jobs:
         id: p
         shell: bash
         run: |
-          APK='{"os":"ubuntu-latest","target":"apk","build_cmd":"flutter build apk --release","asset_name":"app-release.apk","rust_targets":"aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi"}'
+          APK='{"os":"ubuntu-latest","target":"apk","build_cmd":"flutter build apk --release","asset_name":"app-release.apk","rust_targets":"aarch64-linux-android"}'
           WIN='{"os":"windows-latest","target":"windows","build_cmd":"flutter build windows --release","asset_name":"GatoMix-Installer.exe","rust_targets":"x86_64-pc-windows-msvc"}'
           MAC='{"os":"macos-latest","target":"macos","build_cmd":"flutter build macos --release","asset_name":"GatoMix-MacOS.zip","rust_targets":"x86_64-apple-darwin, aarch64-apple-darwin"}'
           if git log -1 --format=%B | grep -qF '[solo-android]'; then
@@ -98,6 +99,7 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: '17'
+          cache: gradle
 
       # 🛠️ INYECCIÓN 1: Instalar Rust y los Targets Nativos por OS
       - name: Setup Rust Toolchain
@@ -136,6 +138,7 @@ jobs:
         with:
           channel: 'stable'
           flutter-version: '3.47.4'
+          cache: true
 
       - name: Install Dependencies
         run: flutter pub get
@@ -191,7 +194,8 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           if [ "${{ matrix.target }}" = "apk" ]; then
             # 3.1.35: versionCode = build de pubspec.yaml (M*10000+m*100+p).
-            flutter build apk --release --build-name="${GITHUB_REF_NAME#v}"
+            # CI-74-OPT: app-release.apk solo arm64-v8a (Rust solo aarch64-linux-android).
+            flutter build apk --release --target-platform android-arm64 --build-name="${GITHUB_REF_NAME#v}"
           else
             ${{ matrix.build_cmd }} --build-name="${GITHUB_REF_NAME#v}"
           fi
@@ -264,7 +268,10 @@ jobs:
 
   release:
     name: Create GitHub Release
-    needs: build
+    # CI-74-OPT: publica todos los assets juntos; espera IPA y TV (paralelos al build).
+    # CI-74-OPT-B: un fallo u omision de djiphone o gatomix_tv no bloquea el release.
+    needs: [build, djiphone, gatomix_tv]
+    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -286,11 +293,46 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # CI-74-OPT: el IPA llega como artefacto del job djiphone (ya no lo sube el mismo).
+      - name: Download DjIphone.ipa
+        if: needs.djiphone.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: DjIphone.ipa
+          path: artifacts/
+
+      - name: Publish DjIphone.ipa
+        if: needs.djiphone.result == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: GatoMix ${{ github.ref_name }}
+          files: artifacts/DjIphone.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # CI-74-OPT-B: el APK TV llega como artefacto del job gatomix_tv.
+      - name: Download gatomix-tv.apk
+        if: needs.gatomix_tv.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: gatomix-tv.apk
+          path: artifacts/
+
+      - name: Publish gatomix-tv.apk
+        if: needs.gatomix_tv.result == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: GatoMix ${{ github.ref_name }}
+          files: artifacts/gatomix-tv.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # APK de Karaoke para Google TV: la app de escritorio lo baja del release
   # cuando la laptop no tiene Flutter ni la carpeta gatomix_tv.
   gatomix_tv:
     name: Build GatoMix Karaoke APK
-    needs: release
+    # CI-74-OPT-B: en paralelo con la matriz build (antes esperaba a release).
+    needs: [test, plan]
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -304,12 +346,14 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: '17'
+          cache: gradle
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.47.4'
+          cache: true
 
       # 3.1.35: misma llave fija que la app (actualiza encima sin desinstalar).
       - name: Prepare Android signing key (TV)
@@ -332,20 +376,22 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           flutter pub get
-          flutter build apk --release
+          # CI-74-OPT: gatomix-tv.apk solo arm64-v8a + armeabi-v7a (sin x86_64).
+          flutter build apk --release --target-platform android-arm64,android-arm
           cp build/app/outputs/flutter-apk/app-release.apk ../gatomix-tv.apk
 
-      - name: Publish gatomix-tv.apk
-        uses: softprops/action-gh-release@v2
+      # CI-74-OPT-B: se entrega como artefacto; create_release lo publica.
+      - name: Upload gatomix-tv.apk artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: GatoMix ${{ github.ref_name }}
-          files: gatomix-tv.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: gatomix-tv.apk
+          path: gatomix-tv.apk
+          if-no-files-found: error
 
   djiphone:
     name: Build DjIphone IPA
-    needs: [release, plan]
+    # CI-74-OPT: en paralelo con la matriz build (antes esperaba a release).
+    needs: [test, plan]
     # 3.2.51: fuera si el release es solo Android (ver job plan).
     if: needs.plan.outputs.solo_android != 'true'
     runs-on: macos-latest
@@ -378,6 +424,7 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.47.4'
+          cache: true
 
       - name: Install Dependencies
         run: flutter pub get
@@ -417,10 +464,10 @@ jobs:
           zip -qr DjIphone.ipa Payload
           rm -rf Payload
 
-      - name: Publish DjIphone.ipa
-        uses: softprops/action-gh-release@v2
+      # CI-74-OPT: se entrega como artefacto; create_release lo publica.
+      - name: Upload DjIphone.ipa artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: GatoMix ${{ github.ref_name }}
-          files: DjIphone.ipa
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: DjIphone.ipa
+          path: DjIphone.ipa
+          if-no-files-found: error
