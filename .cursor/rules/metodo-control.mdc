@@ -1,62 +1,35 @@
 ---
-description: Método de control GatoMix (obligatorio para toda AI que trabaje en este repo)
+description: Método de ejecución GatoMix (TDD, arquitectura modular, frenos de laptop y ahorro de tokens). Complementa contexto.mdc sin duplicarlo.
 alwaysApply: true
 ---
-# Método de control GatoMix (desde 2026-11-30)
+# Método de control GatoMix (repo)
 
-Objetivo: que cada cambio valga la pena y no se rompa mañana por arreglar otra cosa. Copia del asistente: skill `metodo-control-gatomix` (mantener ambas iguales). Plano: `ARQUITECTURA.md` (aprobado 2026-11-30) y `docs/AUDITORIA_ESTRUCTURA.md`; pruebas congeladas en `test/freeze/`.
+Complementa `CONTEXTO.md` y `contexto.mdc`. Plano: `ARQUITECTURA.md` y `docs/AUDITORIA_ESTRUCTURA.md`.
 
-## 1. Plataforma de control
-- La estructura cubre las 4 plataformas (Android, Windows, macOS, iPhone), pero las pruebas del día a día se hacen con **Android** como plataforma principal. Hay una regla de Cursor por plataforma (`.cursor/rules/plataforma-*.mdc`).
+## 1. Alcance y cambio mínimo
+- **1 cambio lógico por pedido** (función/widget + su prueba real; tope **2–4 archivos**). Prohibido mezclar arreglos o refactorizar "de paso".
+- **ORDEN GROK aprobada = OK** únicamente para las rutas listadas. Si llegan varias fallas, cerrarlas en lista numerada y terminar lo previo antes de lo nuevo.
+- Antes de proponer: ubicar causa real (archivo, función, líneas), callers y providers en `lib/main.dart` y `lib/djiphone/`.
 
-## 2. Un cambio por pedido (código del repo)
-- Un pedido = una función concreta, en un archivo concreto, con una instrucción concreta. Prohibido mezclar arreglos o "aprovechar" para tocar otra cosa.
-- Antes de tocar el repo: leer el código real, ubicar la causa (archivo, función, líneas), revisar callers y providers, decir a Gabriel qué se toca y qué NO, y esperar su OK.
-
-## 3. Prueba primero (rojo → verde)
-1. `flutter test` que reproduzca la falla y falle.
+## 2. Prueba primero (rojo -> verde) y congelados
+1. Prueba que ejercite el **control real de UI o flujo** (no una función suelta), reproduzca la falla y falle.
 2. Cambio mínimo.
-3. La prueba nueva pasa **y** todas las de `test/freeze/` siguen verdes.
-4. Si una congelada falla, el cambio se revierte; no se ajusta la prueba (cambiar una huella u orden esperado requiere OK de Gabriel).
-- `flutter test --no-pub --timeout 30s`, máx. 2 archivos por corrida; `dart analyze` solo de archivos tocados; nada en segundo plano; sin abrir la app ni capturas.
+3. Prueba nueva verde **y** todo `test/freeze/` (ver lista en `CONTEXTO.md`) intacto.
+4. Si falla una congelada, **revertir el cambio**; nunca ajustar huellas u órdenes esperados sin OK de Gabriel.
+- Todo lo aprobado se congela con prueba de regresión y se anota en `CONTEXTO.md`.
 
-## 4. Congelamiento de lo aprobado
-- Lo que Gabriel aprueba se fija en ese momento con una prueba de regresión y se anota en `CONTEXTO.md` (CONGELADO).
-- Ya congelado: mezclas v3.2.44, cola de Radio, filtro Fiesta, menú de 7 módulos, sidebar **196 px**.
-- Lo congelado no se toca sin pedido explícito nombrando esa función.
+## 3. Aislamiento modular (objetivo)
+- Hoy `lib/features/` tiene `dj` y `fiesta` (no migrar módulos antiguos fuera de un ticket dedicado).
+- Features aisladas (`lib/features/<modulo>/`) sin imports entre sí; compartido en `lib/core/` (`QueueService`, `MixEngine`, `LibraryService`, `LyricsService`); código de SO detrás de interfaz en `core/platform/` (sin `Platform.isX` fuera de `platform_registry.dart`); un solo dueño por estado; `PROBLEMAS.md` y pruebas en `test/features/<modulo>/`.
+- Prohibido parche sobre parche: si un arreglo no cabe, corregir la estructura con OK de Gabriel.
 
-## 5. Verdad antes que velocidad
-- Nunca "listo" sin prueba verde y resultado real. Nunca plazos sin medir. Fallos se reportan con el dato real.
+## 4. Frenos de laptop y lotes
+- Antes de cualquier corrida masiva (>5 archivos o >10 min): auditar en solo lectura el disco real (OK / faltan / motivo). No confiar en listados viejos y revisar lo existente antes de rehacer.
+- Si escribe en el repo, borra o renombra canciones, o cambia algo fuera de `Laboratorio\`: mostrar conteo y esperar OK explícito.
+- **ReGenial en la app = solo lectura.** Cero cambios al sistema de Windows (Inicio, registro, tareas programadas, variables globales). Nunca pedir clics manuales.
+- Subagentes y trabajo delegado heredan estos mismos frenos.
 
-## 6. Cierre de cada cambio
-- LOG CAMBIO (qué se tocó, prueba que lo cubre, resultado de congeladas); commit con rutas explícitas; tag y release solo con autorización; actualizar `CONTEXTO.md`.
-
-## 7. Todo independiente
-- Cada módulo (Radio, Fiesta, DESCUBRE, Automix/carpetas, Dj, Mix con Letra, Letras, Biblioteca, Explorador…) en `lib/features/<modulo>/`; no importa a otro módulo.
-- Lo compartido va a `lib/core/` como servicio con interfaz clara (QueueService, MixEngine, LibraryService, LyricsService); los módulos lo llaman, no lo copian ni lo cambian por dentro.
-- Cada plataforma tiene su propia implementación de lo que dependa del sistema detrás de una interfaz común en `core/platform/`. Arreglar Android no toca Windows.
-- Ninguna feature usa `Platform.isX` directo; solo `platform_registry.dart`.
-- Un solo dueño por estado (la cola tiene un único servicio que la escribe).
-- Prohibido parche sobre parche: si un arreglo no cabe, primero se corrige la estructura con OK de Gabriel.
-- Cada módulo tiene sus propios problemas y soluciones; cambiar core es un pedido aparte con OK y pruebas.
-- Cada módulo lleva `lib/features/<modulo>/PROBLEMAS.md` y pruebas en `test/features/<modulo>/`.
-
-## 8. Frenos en la laptop de Gabriel (desde 2026-12-02)
-1. **Auditar primero:** antes de una corrida masiva (>5 archivos o >10 min) se audita en solo lectura el disco actual y se obtiene el conteo exacto (OK, faltan y por qué). Si la corrida **escribe en el repo, borra o renombra canciones, o cambia algo fuera del laboratorio**, se muestra el conteo y se espera el OK. Si es trabajo de laboratorio (sección 9), la auditoría se hace igual pero NO se espera: se sigue y el conteo va en el informe final.
-2. **Prohibido confiar en listados viejos:** nunca armar una cola a partir de reportes de días anteriores sin validar hoy los archivos reales.
-3. **Revisar antes de rehacer:** todo procesamiento masivo verifica primero lo existente y solo procesa lo que falta o salió con novedad.
-4. **Cero cambios de sistema sin permiso:** prohibido tocar Inicio de Windows, tareas programadas, registro, variables globales sin autorización explícita.
-5. **Subagentes con las mismas reglas:** todo trabajo delegado lleva estos frenos y la sección 9 en su instrucción.
-
-## 9. Autonomía total en el laboratorio (Gabriel 2026-12-05)
-Cuando Gabriel aprueba una línea de prueba o investigación ("pruébalo", "mide", "ok"), el objetivo es **lograr lo que hace falta**, no preguntar.
-- **Sin OK intermedios.** Se corre de principio a fin: auditoría, cálculo, prueba, evaluación. Nunca parar a medio camino para pedir permiso de seguir.
-- **Subpruebas sin autorización.** Si la prueba necesita 2 o más subpruebas, variantes, rondas de mejora o una investigación extra, se hacen solas. Si la primera prueba no llega a la meta, se itera en rondas medidas (hasta 5) analizando los fallos, y se valida con un grupo aparte para no sobreajustar.
-- **Todos los recursos.** Usar ReGenial con libertad (leer, analizar, procesar canciones), instalar librerías en un entorno dentro de la carpeta del laboratorio, investigar en la web, y conseguir lo que falte. Solo estudiar código ajeno; no copiarlo. Licencias que permitan uso comercial, o marcarlas.
-- **Si Gabriel se va y vuelve**, la evaluación terminada lo espera: números exactos, qué funcionó, qué no, la mejor configuración, imágenes si aplica y el siguiente paso recomendado. Nunca un "¿sigo?".
-- **Solo se para o se avisa antes de:** borrar o renombrar canciones de ReGenial, cambiar código del repo `C:\GatoMix` (eso sigue las secciones 2–6), tocar el sonido de las mezclas, cambiar el sistema de Windows, o hacer push/tag/release.
-- Borrar lo que el propio laboratorio creó cuando una prueba no llega a la meta se hace cuando Gabriel lo diga (regla "menos del 78 % se elimina").
-- Todo el trabajo de laboratorio vive en `C:\Users\ASUS\Music\Laboratorio\<prueba>\` con una sola versión del script.
-
-## Reglas vigentes
-Sonido de mezclas intocable; letras solo con Whisper local y karaoke solo tras aprobar letras; ReGenial: libre para leer y procesar, avisar antes de borrar o renombrar; veto Zero-Touch en el repo (automix, liveDj, cola, candado, menú, sidebar, tema, Mix con Letra); no regenerar FFI sin OK; no cambiar bundle id ni nombres de artefactos; `git --no-pager grep`; nunca `cargo test --release` sin filtro; terminar lo previo antes de lo nuevo; nunca pedir clics manuales; no incorporar código de repos externos.
+## 5. Ahorro extremo de tokens y verdad técnica
+- Para tareas repetitivas, lotes, auditorías o verificaciones múltiples: crear **1 script local autónomo (`.ps1`/`.py`)** que corra todo y deje un único reporte final; leer solo ese reporte (cero polling en chat).
+- Tras **2 intentos fallidos** sobre el mismo bug: parar de parchar, replantear causa raíz y emitir `ESCALADO CLAUDE` o `PEDIDO GEMINI`.
+- Nunca "listo" sin prueba verde y dato real; nunca plazos sin medir. Cierre con `LOG CAMBIO` y commit con rutas explícitas.

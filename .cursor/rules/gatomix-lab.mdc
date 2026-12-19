@@ -1,0 +1,14 @@
+---
+description: Reglas de autonomía controlada para el laboratorio Python/Whisper en C:\Users\ASUS\Music\Laboratorio
+alwaysApply: false
+---
+# Laboratorio GatoMix (Python / Whisper / Audio-ML)
+
+Aplica únicamente dentro de `C:\Users\ASUS\Music\Laboratorio\<prueba>\` cuando Gabriel aprueba una línea de prueba ("pruébalo", "mide", "ok"). Una sola versión del script por prueba.
+
+- **Sin OK intermedios:** correr de principio a fin (auditoría real del disco, cálculo, prueba, evaluación). No preguntar "¿sigo?".
+- **Subpruebas e iteración:** hasta **5 rondas medidas** analizando fallos y validando con un grupo aparte para no sobreajustar.
+- **Recursos y licencias:** `ReGenial` libre para leer y procesar (nunca borrar ni renombrar sin avisar); librerías instaladas dentro de la carpeta del lab; solo estudiar código ajeno (no copiarlo); licencias aptas para uso comercial o marcarlas explícitamente.
+- **Letras:** solo Whisper local (nunca Internet, LRCLIB ni YT). Validar correspondencia texto-audio antes de medir desfase en ms; prohibido desfase fijo/global. Salida en archivo nuevo.
+- **Parar y avisar solo antes de:** borrar o renombrar canciones de `ReGenial`, tocar `C:\GatoMix`, tocar el sonido de mezclas, cambiar el sistema de Windows o hacer push/tag/release.
+- **Cierre:** informe final con números exactos (qué funcionó, qué no, mejor configuración, imágenes si aplica, conteo de auditoría y siguiente paso). Lo que quede `< 78 %` se marca para descarte (borrar cuando Gabriel lo diga).

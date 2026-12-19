@@ -1,36 +1,16 @@
 ---
-description: Fuente única GatoMix. Obedecer CONTEXTO.md. Cero diff de UI sin LOG CAMBIO + OK. Cero borrado colateral. Solo Gabriel crea tags.
+description: Fuente única GatoMix. Obedecer CONTEXTO.md y reglas de método y plataforma. Cero borrado colateral. Solo Gabriel crea tags.
 alwaysApply: true
 ---
 
 # Fuente única — GatoMix
 
-Obedecer `CONTEXTO.md` en la raíz de este repo (archivo único de ley). No hay `REGLAS.md`. Tambien rigen las reglas de Cursor `metodo-control.mdc` (siempre) y `plataforma-android.mdc`, `plataforma-windows.mdc`, `plataforma-macos.mdc` y `plataforma-iphone.mdc` (por globs), mas el plano `ARQUITECTURA.md`.
+Obedecer `CONTEXTO.md` en la raíz del repo (más `metodo-control.mdc`, las reglas `plataforma-*.mdc` por glob y `ARQUITECTURA.md`).
 
-Gabriel no pega esto en cada mensaje. Si no lo escribe, igual rige. Silencio ≠ permiso de borrar. "Arregla" / "revisa" / "urgente" no derogan.
-
-Pedido de UI: turno 1 = solo el LOG CAMBIO (plantilla de la sección "LOG CAMBIO" de CONTEXTO.md). Cero `StrReplace` / `Write` / `Delete` hasta que Gabriel escriba OK / autorizado / aplica.
-
-Arreglar ≠ borrar. Ni una línea colateral (UI o motor). Sustituir un widget = borrar el viejo. Si algo se perdió, reponer primero. Live DJ: conservar DNA / Phrase 8 / Stealth y el cue-in 10 s.
-
-Nunca crear, mover ni subir tags: solo Gabriel. Nunca force-push, nunca ramas nuevas, no push sin su orden.
-
-Antes de decir "listo": correr las pruebas de la sección "Errores que ya regresaron" que toquen lo cambiado y probar en Android (instalación limpia).
-
-Si el gesto no está claro: PARA y pregunta. Prohibido inventar un flujo "mejor" que el que Gabriel nombró.
-
-# Gobernanza (Gabriel 2026-11-12)
-
-- VETO TÉCNICO: si la orden rompe la arquitectura, bloquea el UI isolate, rompe phase lock/DSP Rust o arriesga los 2 decks media_kit: no obedecer, decir por qué y proponer la arquitectura correcta.
-- Cero deducciones: sin log real no hay causa ni "ya queda". Primero un tracker de 2-4 líneas (debugPrint / trace Rust) y Gabriel pega la salida. Tras 2 intentos fallidos sobre el mismo bug, replantear desde la raíz.
-- Sandboxing: no tocar automixProvider / liveDjProvider / árbol principal para probar. Lógica nueva = función pura o módulo aislado.
-- Zero-Touch: rueda LRC, SET IN/OUT, candado, Sync I/O, cola, Cartridge, sidebar 196 px, menú ☰ (7), GatoMixTheme.
-- Audio: sin heurísticas, redondeos ni ID3 viejos (TBPM/TLEN); sin ffmpeg/ffprobe; sin 3.er Player; medir en Rust fuera del hilo UI. Nunca borrar .mp3/.lrc/_K (respaldo en C:\Users\ASUS\GatoMix_Respaldo\audio_pegado).
-- Lectura: Grep del símbolo, luego ±35 líneas por offset; Grep de callers/providers antes de cambiar. Nunca leer archivos enteros.
-- Entrega: 1 diff por turno, solo tras OK del LOG CAMBIO; función completa, sin "// ... resto", sin renombrar, Se elimina: NADA. Auditar estado, timers de mix_pause.dart y listeners.
-- UI: estética Traktor/Pioneer, GatoMixTheme, alta densidad, cero overflow (1920px / Mac 13" / móvil), RepaintBoundary en progreso, ondas y rueda LRC.
-- Agentes: Grok 4.7 Medium (256K, Fast off), 1 agente por cambio, máx. 5 iteraciones por chat.
-- Rol 1 (UI/QA) y Rol 3 (Flutter/Riverpod): auditar siempre ambos árboles, `lib/main.dart` (escritorio) y `lib/djiphone/` (móvil), con Grep de providers compartidos; ningún cambio queda huérfano en uno de los dos.
-- Ley 6 de Gobernanza (Independencia Multiplataforma, amplía la Ley 9 de CONTEXTO.md): si el cambio toca rutas, permisos, descargas (yt-dlp vs NewPipe), audio/FFI o UI, aislar lo propio de Windows, macOS, Android e iPhone con adaptadores o guardias por plataforma (`Platform.isX` / `core/hal/`); el código de un SO nunca rompe la compilación ni el comportamiento de los otros 3.
-- SKILL 2: el Grep de callers incluye `lib/djiphone/`.
-- LOG CAMBIO: fila obligatoria `Plataformas (Win | Mac | Android | iPhone):` con el impacto o la adaptación en cada una.
+- **Permisos (regla única):** lectura, `git --no-pager grep`, auditorías de solo lectura y pruebas filtradas son libres. Editar el repo requiere Plan de 5 líneas (archivo, función, causa raíz, qué se toca y qué NO) y OK explícito de Gabriel (o una `ORDEN GROK` aprobada). `git push`, tags, release, regenerar FFI/FRB, congelados/Zero-Touch, borrar/renombrar en `ReGenial` y cambios de sistema Windows siempre requieren OK aparte.
+- **Rojo -> verde:** prueba que reproduzca la falla y falle, cambio mínimo (1 cambio lógico, tope 2–4 archivos), prueba nueva verde y `test/freeze/` intacto (si falla una congelada, revertir; nunca ajustar la prueba sin OK).
+- **Cero deducciones y Veto Técnico:** leer código real por símbolo y offset (incluyendo callers en `lib/djiphone/`). Sin log real no hay causa; tras 2 intentos fallidos parar y replantear causa raíz o escalar (`ESCALADO CLAUDE` / `PEDIDO GEMINI`). Si una orden rompe la arquitectura, los 2 decks `media_kit`, el UI isolate o `ReGenial` solo lectura, vetar y proponer alternativa.
+- **Zero-Touch e inmutables:** no tocar mezclas `v3.2.44`, `livedj`, `automix`, cola interna, candado, menú de 7 módulos (5 en iPhone: sin Descargas YT ni Karaoke, según `menu_sidebar_freeze_test.dart`), sidebar **196 px**, `GatoMixTheme`, rueda LRC, `SET IN/OUT`, `Sync I/O` ni FFI/FRB sin autorización literal. FFmpeg erradicado; solo 2 decks `media_kit`. No borrar `.mp3`, `.lrc` ni `_K`.
+- **Multiplataforma:** aislar lógica específica de SO detrás de `core/platform/` (`platform_registry.dart`); auditar `lib/main.dart` y `lib/djiphone/` juntos.
+- **Anti-hang y ahorro de tokens:** `git --no-pager grep`, `flutter test --no-pub --timeout 30s` (máx. 2 archivos), `dart analyze <tocados>`, primer plano, sin abrir la app ni capturas. Tareas repetitivas/lotes/auditorías = **1 script local autónomo** (`.ps1`/`.py`) que deje 1 reporte final.
+- **Git y cierre:** solo Gabriel crea tags (1 tag por push; nunca mover/borrar tags; nunca force-push ni ramas nuevas). No commitear `GeneratedPluginRegistrant.swift` ni `generated_plugin_registrant.*`. Cerrar cada cambio con `LOG CAMBIO` incluyendo `Plataformas (Win | Mac | Android | iPhone):`.

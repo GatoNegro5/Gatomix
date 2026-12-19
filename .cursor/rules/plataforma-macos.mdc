@@ -1,6 +1,6 @@
 ---
 description: GatoMix macOS (nunca probado en equipo). Reglas específicas de rutas, compilación, identificadores y pruebas.
-globs: macos/**,install_mac.sh,lib/core/platform/macos/**,test/platform/macos/**
+globs: macos/**,install_mac.sh,rust_builder/macos/**,lib/core/platform/macos/**,test/platform/macos/**
 alwaysApply: false
 ---
 # Plataforma macOS
@@ -10,19 +10,19 @@ Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. **Gabriel
 ## Archivos de macOS
 - Nativo: `macos/Runner/AppDelegate.swift`, `MainFlutterWindow.swift`, `Info.plist`, `Configs/AppInfo.xcconfig`.
 - Script: `install_mac.sh` (siempre con fin de línea LF, según `.gitattributes`).
-- Adaptadores (cuando existan): `lib/core/platform/macos/*_macos.dart`.
+- Adaptadores: `lib/core/platform/macos/*_macos.dart` (en uso vía `PlatformRegistry`).
 
 ## Permisos
-- Hoy `lib/main.dart:318-330` pide `Permission.storage` también en macOS. Cualquier entitlement o sandbox nuevo es un pedido propio con OK de Gabriel.
+- `lib/main.dart` delega el arranque en `PlatformRegistry.explorer.requestAccessAtBoot(PlatformRegistry.storagePermissions)` (ubicar por símbolo con `git --no-pager grep`, no por líneas fijas). Cualquier entitlement o sandbox nuevo es un pedido propio con OK de Gabriel.
 
 ## Rutas
 - Raíz de música: `~/Music` (`HOME`). Las rutas comparan sin distinguir mayúsculas. Los nombres NFD de macOS se normalizan con `stationFold`.
 
 ## Compilación
-- CI: `flutter build macos --release`, y luego `ditto -c -k` del `.app`. Artefacto: `GatoMix-MacOS.zip`.
+- CI: `flutter build macos --release --build-name="${GITHUB_REF_NAME#v}"`, y luego `ditto -c -k` del `.app`. Artefacto: `GatoMix-MacOS.zip`.
 
 ## Identificadores intocables
 - `PRODUCT_BUNDLE_IDENTIFIER = com.gatonegro5.gatomix`, crate `rust_lib_gatomix_player` (no regenerar FFI).
 
 ## Cómo probar
-- En la laptop Windows: `flutter test --no-pub --timeout 30s` (máximo 2 archivos) de `test/platform/macos/...` con `PlatformRegistry.debugForce(TargetOs.macos)`, más `test/freeze/`. La compilación real solo en CI.
+- En la laptop Windows: `flutter test --no-pub --timeout 30s` (máximo 2 archivos) de `test/platform/macos/...` con `PlatformRegistry.debugForce(TargetOs.macos)`, más `test/freeze/`; `dart analyze <solo archivos tocados>`. La compilación real solo en CI.

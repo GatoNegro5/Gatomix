@@ -1,6 +1,6 @@
 ---
 description: GatoMix Windows. Reglas específicas de rutas, compilación, instalador, identificadores y pruebas.
-globs: windows/**,windows_setup.iss,build_installer.iss,lib/core/platform/windows/**,test/platform/windows/**
+globs: windows/**,windows_setup.iss,build_installer.iss,rust_builder/windows/**,lib/core/platform/windows/**,test/platform/windows/**
 alwaysApply: false
 ---
 # Plataforma Windows
@@ -9,8 +9,8 @@ Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. Android e
 
 ## Archivos de Windows
 - Nativo: `windows/runner/*.cpp|*.h` (estándar de Flutter); icono `windows/runner/resources/app_icon.ico`.
-- Instalador: `windows_setup.iss` (Inno Setup; el mismo AppId actualiza en el sitio), `build_installer.iss`.
-- Adaptadores (cuando existan): `lib/core/platform/windows/*_windows.dart`.
+- Instalador: `windows_setup.iss` (Inno Setup; `AppId=GatoMix` actualiza en el sitio y limpia ejecutables heredados al actualizar — no quitar esa limpieza), `build_installer.iss`.
+- Adaptadores: `lib/core/platform/windows/*_windows.dart` (en uso vía `PlatformRegistry`).
 
 ## Permisos
 - No pide permisos en tiempo de ejecución. No agregar pedidos de permisos.
@@ -20,11 +20,11 @@ Rige junto con `metodo-control.mdc` (siempre) y `ARQUITECTURA.md` §6. Android e
 - `C:\Users\ASUS\Music\ReGenial` es de solo lectura. Nada corre en segundo plano en la laptop.
 
 ## Compilación
-- CI: `flutter build windows --release --build-name=<v>` con MSVC en la ruta corta `W:`. Verifica que exista `build\windows\x64\runner\Release\gatomix.exe` y después ISCC con `windows_setup.iss`. Artefacto: `GatoMix-Installer.exe`.
+- CI: `flutter build windows --release --build-name=%V% -v` con MSVC en la ruta corta `W:`. Verifica `build\windows\x64\runner\Release\gatomix.exe` (`Verify Windows Executable`) y después ISCC con `windows_setup.iss`. Artefacto: `GatoMix-Installer.exe`.
 
 ## Identificadores intocables
-- Binario `gatomix.exe`, AppId del instalador, crate `rust_lib_gatomix_player` (no regenerar FFI), claves de caché de Rust en CI.
+- Binario `gatomix.exe`, `AppId=GatoMix`, crate `rust_lib_gatomix_player` (no regenerar FFI), claves `shared-key` de caché de Rust en CI. Nunca subir `.jks`, `key.properties` ni secretos.
 
 ## Cómo probar
-- `flutter test --no-pub --timeout 30s`, máximo 2 archivos: `test/platform/windows/...`, el test del módulo y `test/freeze/`.
-- Nunca `cargo test --release` sin filtro. No matar procesos de VS Code ni de dart. Prohibido `flutter run` y capturas.
+- `flutter test --no-pub --timeout 30s`, máximo 2 archivos: `test/platform/windows/...`, el test del módulo y `test/freeze/`; `dart analyze <solo archivos tocados>`.
+- Nunca `cargo test --release` sin filtro. No matar procesos de VS Code ni de `dart`. Prohibido `flutter run` y capturas.
