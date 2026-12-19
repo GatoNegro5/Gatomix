@@ -8,7 +8,8 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/genre_stations.dart';
-import 'package:gatomix/providers/dj_ui_provider.dart' show debugDjUiPath;
+import 'package:gatomix/providers/dj_ui_provider.dart'
+    show DjMode, DjUiState, debugDjUiPath, writeDjUi;
 import 'package:gatomix/providers/session_provider.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
 
@@ -45,6 +46,9 @@ void main() {
     debugStationSessionsPath = '${tmp.path}${_s}sessions.json';
     debugFolderListenPath = '${tmp.path}${_s}folder_listen.json';
     debugDjUiPath = '${tmp.path}${_s}_dj_ui.json';
+    // La estacion parecida es de la Radio: modo guardado Radio (por defecto
+    // es Automix, y desde PENDIENTE-2A Automix no rellena la similar).
+    writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.radio));
     debugVibeHubScan = (String r) async => const <VibeGenre>[];
     debugStationRng = Random(7);
     plays.clear();

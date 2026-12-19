@@ -66,6 +66,7 @@ class _AutomixEndWatcherState extends ConsumerState<AutomixEndWatcher> {
   @override
   void initState() {
     super.initState();
+    if (widget.end == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_maybeOpenDialog());
@@ -92,6 +93,7 @@ class _AutomixEndWatcherState extends ConsumerState<AutomixEndWatcher> {
   }
 
   void _scheduleCheck() {
+    if (widget.end == null) return;
     if (_dialogOpen || _scheduled) return;
     if (!_shouldTrigger(ref.read(liveDjProvider), ref.read(djUiProvider))) {
       return;
@@ -150,8 +152,10 @@ class _AutomixEndWatcherState extends ConsumerState<AutomixEndWatcher> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<LiveDjState>(liveDjProvider, (_, _) => _scheduleCheck());
-    ref.listen<DjUiState>(djUiProvider, (_, _) => _scheduleCheck());
+    if (widget.end != null) {
+      ref.listen<LiveDjState>(liveDjProvider, (_, _) => _scheduleCheck());
+      ref.listen<DjUiState>(djUiProvider, (_, _) => _scheduleCheck());
+    }
     return widget.child;
   }
 }
