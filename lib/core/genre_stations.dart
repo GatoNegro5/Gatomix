@@ -2569,13 +2569,18 @@ class TrackGenreIndex {
 
   TrackGenre? lookup(String trackPath, int mtimeMs) {
     final Map<String, Object?>? e = _tracks[stationPathKey(trackPath)];
-    if (e == null || e['mtime'] != mtimeMs) return null;
+    if (e == null) return null;
+    // LOOSE-3a: eleccion manual del usuario: vale aunque cambie el mtime o
+    // la version del clasificador.
+    if (e['manual'] != true && e['mtime'] != mtimeMs) return null;
     // 3.1.70: el nivel 3 ahora mira el idioma de las carpetas: las entradas
     // de antes (sin 'v') se vuelven a clasificar una vez.
     // 3.2.1: con la normalizacion de dieresis tambien los niveles 2 y 4
     // (lexico / fallback). Nivel 0 (Curador) y 1 (tags) se conservan.
     final Object? lv = e['level'];
-    if ((lv == 2 || lv == 3 || lv == 4) && e['v'] != kTrackGenreIndexVersion) {
+    if ((lv == 2 || lv == 3 || lv == 4) &&
+        e['v'] != kTrackGenreIndexVersion &&
+        e['manual'] != true) {
       return null;
     }
     final Object? s = e['stationId'];
@@ -2588,7 +2593,19 @@ class TrackGenreIndex {
     );
   }
 
-  void put(String trackPath, int mtimeMs, TrackGenre g) {
+  /// LOOSE-3a: true si la entrada de [trackPath] es una eleccion manual.
+  bool isManual(String trackPath) =>
+      _tracks[stationPathKey(trackPath)]?['manual'] == true;
+
+  /// LOOSE-3a: con [manual] guarda la eleccion del usuario (manual: true).
+  /// Sin [manual], una entrada manual existente no se sobrescribe.
+  void put(
+    String trackPath,
+    int mtimeMs,
+    TrackGenre g, {
+    bool manual = false,
+  }) {
+    if (!manual && isManual(trackPath)) return;
     _tracks[stationPathKey(trackPath)] = <String, Object?>{
       'path': trackPath,
       'mtime': mtimeMs,
@@ -2596,6 +2613,7 @@ class TrackGenreIndex {
       'subGenreId': g.subGenreId,
       'level': g.level,
       'v': kTrackGenreIndexVersion,
+      if (manual) 'manual': true,
     };
     _dirty = true;
   }
@@ -2628,6 +2646,57 @@ class TrackGenreBuckets {
     ((byStation[g.stationId!] ??= <String, List<String>>{})[g.subGenreId!] ??=
             <String>[])
         .add(path);
+  }
+
+  bool _same(String a, String b) => stationPathKey(a) == stationPathKey(b);
+
+  /// LOOSE-3a: true si [path] esta en algun bucket o en unknown.
+  bool containsPath(String path) =>
+      unknown.any((String p) => _same(p, path)) ||
+      byStation.values.any(
+        (Map<String, List<String>> m) =>
+            m.values.any((List<String> l) => l.any((String p) => _same(p, path))),
+      );
+
+  /// LOOSE-3a: quita [path] (ruta normalizada) de todos los buckets.
+  /// Devuelve true si estaba.
+  bool removePath(String path) {
+    bool removed = false;
+    final int before = unknown.length;
+    unknown.removeWhere((String p) => _same(p, path));
+    if (unknown.length != before) removed = true;
+    for (final Map<String, List<String>> m in byStation.values) {
+      for (final List<String> l in m.values) {
+        final int n = l.length;
+        l.removeWhere((String p) => _same(p, path));
+        if (l.length != n) removed = true;
+      }
+      m.removeWhere((String _, List<String> l) => l.isEmpty);
+    }
+    byStation.removeWhere(
+      (String _, Map<String, List<String>> m) => m.isEmpty,
+    );
+    return removed;
+  }
+
+  /// LOOSE-3a: mueve [path] al bucket de [g], conservando la ruta original.
+  /// false si no estaba.
+  bool movePath(String path, TrackGenre g) {
+    String? original;
+    for (final String p in unknown) {
+      if (_same(p, path)) original = p;
+    }
+    for (final Map<String, List<String>> m in byStation.values) {
+      for (final List<String> l in m.values) {
+        for (final String p in l) {
+          if (_same(p, path)) original = p;
+        }
+      }
+    }
+    if (original == null) return false;
+    removePath(path);
+    add(original, g);
+    return true;
   }
 
   /// Canciones por sub-genero (para sumar a [groupStations]).
@@ -2693,7 +2762,8 @@ Future<TrackGenreBuckets> classifyTracks(
     final TrackTagHint? hint = hintOf(p);
     final bool hinted = hint != null && !hint.isEmpty;
     TrackGenre? g = index.lookup(p, m);
-    if (g != null && hinted && g.level >= 2) {
+    final bool manual = index.isManual(p);
+    if (g != null && hinted && g.level >= 2 && !manual) {
       final TrackGenre fresh = TrackGenreClassifier.classify(
         p,
         root: root,
@@ -2721,6 +2791,7 @@ Future<TrackGenreBuckets> classifyTracks(
     // luego Discogs, y al final las reglas de anio, carpeta y BPM. Lo
     // guardado en el indice no cambia.
     if (discogsLookup != null &&
+        !manual &&
         g.level >= 2 &&
         _artistOf(p) == null &&
         _keywordOf(p, 2) == null) {

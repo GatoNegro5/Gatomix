@@ -3397,6 +3397,42 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   @visibleForTesting
   Future<void> get folderSettled => _folderWrite;
 
+  /// LOOSE-3a: true si [path] es una pista suelta clasificada (esta en
+  /// _virtual), comparando la ruta normalizada como los buckets.
+  bool isLooseTrack(String path) => _virtual.containsPath(path);
+
+  /// LOOSE-3a: "Cambiar genero" de una pista suelta. Guarda la eleccion en
+  /// el indice con manual: true y la mueve dentro de _virtual. No toca el
+  /// .mp3 (solo stat), ni la cola activa, ni _stationPool. false si el
+  /// destino no es valido o la pista no es suelta (sin cambios).
+  Future<bool> setManualGenre(
+    String path,
+    String stationId,
+    String subGenreId,
+  ) async {
+    if (!isStationSub(stationId, subGenreId)) return false;
+    if (!_virtual.containsPath(path)) return false;
+    int mt = 0;
+    try {
+      mt = File(path).statSync().modified.millisecondsSinceEpoch;
+    } catch (_) {}
+    final TrackGenreIndex idx = TrackGenreIndex.read(trackGenreIndexPath());
+    idx.put(path, mt, TrackGenre(stationId, subGenreId, 0), manual: true);
+    try {
+      await idx.write();
+    } catch (_) {
+      return false;
+    }
+    _virtual.movePath(path, TrackGenre(stationId, subGenreId, 0));
+    state = state.copyWith(
+      stations: groupStations(
+        _libraryEntries(state.genres),
+        extra: _virtual.counts(),
+      ),
+    );
+    return true;
+  }
+
   /// 3.1.68: un tema aceptado en la bandeja entra ya a su estacion: queda
   /// entre las canciones clasificadas y, si esa estacion es la que suena
   /// con ese sub-genero en visto, va a la cola de Live DJ.
