@@ -1,0 +1,57 @@
+name: CI Test (manual)
+
+# Solo job test, disparo manual. Sin build, release ni publicacion.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (flutter test + cargo test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache Rust Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: "difogo-rust-test"
+
+      # v3.2.61: la imagen windows-2025-vs2026 20261207 ya no trae unzip y
+      # subosito/flutter-action falla con 'unzip: command not found'.
+      - name: Asegurar unzip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
+          unzip -v | Select-Object -First 1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.47.4'
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Flutter tests
+        run: flutter test
+
+      - name: Rust tests
+        working-directory: rust
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+        run: |
+          lscpu | grep -E "Model name|Flags" || true
+          cargo test

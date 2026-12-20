@@ -49,7 +49,11 @@ jobs:
 
       - name: Rust tests
         working-directory: rust
-        run: cargo test
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+        run: |
+          lscpu | grep -E "Model name|Flags" || true
+          cargo test
 
   # 3.2.51: plataformas del release. Por defecto TODAS (igual que antes).
   # Si el commit del tag lleva "[solo-android]" en el mensaje, solo Android
