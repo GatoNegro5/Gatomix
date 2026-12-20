@@ -60,7 +60,25 @@ class RadioTrackActions extends ConsumerWidget {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
     );
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        // DESCUBRE-1: titulo discreto encima de Aceptar / Eliminar.
+        Text(
+          'INCLUYELA',
+          key: const Key('descubre-incluyela-title'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style:
+              (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
+                  .copyWith(
+                    fontSize: size <= 18 ? 8 : 9,
+                    letterSpacing: 1.2,
+                    height: 1.1,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+        ),
+        Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         // PENDIENTE-1A (Gabriel t17u-t19u): Aceptar abre el selector de
@@ -121,6 +139,8 @@ class RadioTrackActions extends ConsumerWidget {
             icon: Icon(Icons.close_rounded, size: size * 0.8),
             label: Text('Eliminar', style: TextStyle(fontSize: font)),
           ),
+        ),
+      ],
         ),
       ],
     );
