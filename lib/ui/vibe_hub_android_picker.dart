@@ -155,6 +155,13 @@ class _AndroidStationPickerState extends ConsumerState<AndroidStationPicker> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _tabs(s, n),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: IncludeDownloadsToggle(),
+              ),
+            ),
             if (s.busy)
               const LinearProgressIndicator(
                 minHeight: 3,

@@ -216,6 +216,13 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
             tab: s.listenTab,
             onTab: (String t) => unawaited(n.setListenTab(t)),
           ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: IncludeDownloadsToggle(compact: true),
+            ),
+          ),
           // DIF-86: Revisar Fiesta es opcional y vive en el menu de tres
           // puntos (antes enlace aqui).
           if (folders)
@@ -1214,6 +1221,63 @@ class RadioSourceToggle extends ConsumerWidget {
                   on
                       ? kRadioSourceInternetLabel
                       : '$kRadioSourceInternetLabel (solo mi biblioteca)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: on ? fire : Colors.white70,
+                    fontWeight: FontWeight.bold,
+                    fontSize: compact ? 11 : 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// LOOSE-1a: casilla "Incluir carpeta Descargas" (apagada por defecto). Se
+/// guarda en el estado del Hub (`vibeHub.includeDownloads`). Oculta en
+/// iPhone: su sandbox no deja leer Descargas.
+class IncludeDownloadsToggle extends ConsumerWidget {
+  const IncludeDownloadsToggle({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (PlatformRegistry.os == TargetOs.ios) return const SizedBox.shrink();
+    final bool on = ref.watch(
+      vibeHubProvider.select((VibeHubState s) => s.includeDownloads),
+    );
+    const Color fire = Color(0xFFFF5722);
+    return Tooltip(
+      message: 'Suma las canciones de la carpeta Descargas a tus estaciones',
+      child: InkWell(
+        key: const Key('include-downloads-toggle'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => unawaited(
+          ref.read(vibeHubProvider.notifier).setIncludeDownloads(!on),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                on ? Icons.check_box : Icons.check_box_outline_blank,
+                key: Key(
+                  on ? 'include-downloads-on' : 'include-downloads-off',
+                ),
+                size: compact ? 18 : 20,
+                color: on ? fire : Colors.white54,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Incluir carpeta Descargas',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

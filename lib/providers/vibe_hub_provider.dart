@@ -26,6 +26,7 @@ import '../core/similitud/similitud_service.dart';
 import '../core/queue_bpm.dart'
     show memoryBpm, preloadQueueBpmAsync, preloadQueueBpmFromStore;
 import '../core/mode_session.dart';
+import '../core/platform/platform_registry.dart';
 import '../core/persistent_lists.dart';
 import '../core/radio_listen.dart';
 import '../ui/mobile/music_picker_screen.dart'
@@ -50,6 +51,39 @@ Future<List<VibeGenre>> Function(String root)? debugVibeHubScan;
 Future<void> Function(List<File> files)? debugVibeHubPlay;
 @visibleForTesting
 String? debugVibeHubStatePath;
+
+/// LOOSE-1a Solo pruebas: carpeta Descargas del sistema falsa.
+@visibleForTesting
+String? Function()? debugDownloadsDirOverride;
+
+/// LOOSE-1a Solo pruebas: umbral minimo (bytes) para pistas de raices extra.
+@visibleForTesting
+int? debugExtraRootMinBytes;
+
+/// LOOSE-1a: tamano minimo por defecto de una pista de raiz extra (512 KB).
+const int kExtraRootMinBytes = 512 * 1024;
+
+/// LOOSE-1a: carpeta Descargas del sistema; null en iPhone (sandbox).
+String? systemDownloadsDir() {
+  final String? Function()? o = debugDownloadsDirOverride;
+  if (o != null) return o();
+  final Map<String, String> env = PlatformRegistry.environment;
+  final String sep = Platform.pathSeparator;
+  switch (PlatformRegistry.os) {
+    case TargetOs.windows:
+      final String? p = env['USERPROFILE'];
+      return (p == null || p.isEmpty) ? null : '$p${sep}Downloads';
+    case TargetOs.macos:
+      final String? h = env['HOME'];
+      return (h == null || h.isEmpty) ? null : '$h${sep}Downloads';
+    case TargetOs.android:
+      return '/storage/emulated/0/Download';
+    case TargetOs.ios:
+    case TargetOs.linux:
+    case TargetOs.other:
+      return null;
+  }
+}
 
 /// 3.1.61 Solo pruebas: estaciones sin Live DJ real ni biblioteca.
 @visibleForTesting
@@ -365,7 +399,15 @@ class VibeHubState {
     this.radioInternet = true,
     this.fiestaDance = FiestaDanceMode.auto,
     this.automixEnd,
+    this.includeDownloads = false,
+    this.extraMusicRoots = const <String>[],
   });
+
+  /// LOOSE-1a: incluir la carpeta Descargas del sistema (`vibeHub`).
+  final bool includeDownloads;
+
+  /// LOOSE-1a: otras carpetas de musica fuera de la biblioteca.
+  final List<String> extraMusicRoots;
 
   /// 3.2.47: filtro bailable del Modo Fiesta (Auto | Manual | Todas). Se
   /// guarda en `vibeHub.fiestaDance`. Automix y Radio no lo usan.
@@ -436,7 +478,11 @@ class VibeHubState {
     FiestaDanceMode? fiestaDance,
     AutomixQueueEnd? automixEnd,
     bool clearAutomixEnd = false,
+    bool? includeDownloads,
+    List<String>? extraMusicRoots,
   }) => VibeHubState(
+    includeDownloads: includeDownloads ?? this.includeDownloads,
+    extraMusicRoots: extraMusicRoots ?? this.extraMusicRoots,
     radioInternet: radioInternet ?? this.radioInternet,
     fiestaDance: fiestaDance ?? this.fiestaDance,
     genres: genres ?? this.genres,
@@ -505,6 +551,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     String tab = kListenTabGenres;
     bool internet = true;
     FiestaDanceMode dance = FiestaDanceMode.auto;
+    bool includeDl = false;
+    List<String> extraRoots = const <String>[];
     try {
       final Object? v = readModeDoc(_path())['vibeHub'];
       if (v is Map && v['fiesta'] == true) fiesta = true;
@@ -521,6 +569,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         );
       }
       if (v is Map) tab = listenTabOf(v['tab']);
+      if (v is Map && v['includeDownloads'] == true) includeDl = true;
+      if (v is Map && v['extraMusicRoots'] is List) {
+        extraRoots = List<String>.unmodifiable(<String>[
+          for (final Object? x in v['extraMusicRoots'] as List)
+            if (x is String && x.isNotEmpty) x,
+        ]);
+      }
       if (v is Map && v['checked'] is List) {
         for (final Object? g in v['checked'] as List) {
           if (g is String && g.isNotEmpty) checked.add(g);
@@ -557,6 +612,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       folderBrowse: _folder.browse,
       radioInternet: internet,
       fiestaDance: dance,
+      includeDownloads: includeDl,
+      extraMusicRoots: extraRoots,
     );
   }
 
@@ -792,6 +849,52 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       await walk(Directory('$root$sep${g.name}'), true);
     }
     await walk(Directory(root), false);
+    // LOOSE-1a: raices extra (Descargas del sistema y extraMusicRoots),
+    // recursivas, con filtro de tamano solo aqui. Solo lectura.
+    final List<String> extraRoots = <String>[
+      if (state.includeDownloads)
+        if (systemDownloadsDir() case final String d) d,
+      ...state.extraMusicRoots,
+    ];
+    if (extraRoots.isNotEmpty) {
+      final String rootKey = stationPathKey(root);
+      final Set<String> seen = <String>{
+        for (final String p in paths) stationPathKey(p),
+      };
+      final Set<String> rootsSeen = <String>{};
+      final int minBytes = debugExtraRootMinBytes ?? kExtraRootMinBytes;
+      Future<void> walkExtra(Directory d) async {
+        final List<FileSystemEntity> kids;
+        try {
+          if (!await d.exists()) return;
+          kids = await d.list(followLinks: false).toList();
+        } catch (_) {
+          return;
+        }
+        for (final FileSystemEntity f in kids) {
+          if (f is Directory) {
+            await walkExtra(f);
+            continue;
+          }
+          if (f is! File || !musicPickerShowsFile(f.path)) continue;
+          if (!seen.add(stationPathKey(f.path))) continue;
+          try {
+            if (await f.length() < minBytes) continue;
+          } catch (_) {
+            continue;
+          }
+          paths.add(f.path);
+        }
+      }
+
+      for (final String e in extraRoots) {
+        if (e.trim().isEmpty) continue;
+        final String k = stationPathKey(e).replaceAll(RegExp(r'/$'), '');
+        if (k == rootKey || k.startsWith('$rootKey/')) continue;
+        if (!rootsSeen.add(k)) continue;
+        await walkExtra(Directory(e));
+      }
+    }
     if (paths.isEmpty) return TrackGenreBuckets();
     paths.sort();
     final TrackGenreIndex idx = TrackGenreIndex.read(trackGenreIndexPath());
@@ -835,6 +938,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           'tab': state.listenTab,
           'internet': state.radioInternet,
           'fiestaDance': state.fiestaDance.name,
+          'includeDownloads': state.includeDownloads,
+          'extraMusicRoots': state.extraMusicRoots,
           if (_fiestaTheme != null)
             'fiestaTheme': <String, dynamic>{
               'key': _fiestaTheme!.key,
@@ -3640,6 +3745,30 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// solo la biblioteca; las nuevas que esperaban en la cola salen (siguen
   /// en Revisar). Encendida con la Radio: entran ya alternadas con las del genero
   /// que suena.
+  /// LOOSE-1a: incluye (o retira) la carpeta Descargas del sistema. Se
+  /// guarda en `vibeHub.includeDownloads` y se vuelve a escanear.
+  Future<void> setIncludeDownloads(bool on) async {
+    if (state.includeDownloads == on) return;
+    state = state.copyWith(includeDownloads: on);
+    await _save();
+    await _rescanLoose();
+  }
+
+  /// LOOSE-1a: otras carpetas de musica fuera de la biblioteca. Se guarda en
+  /// `vibeHub.extraMusicRoots` y se vuelve a escanear.
+  Future<void> setExtraMusicRoots(List<String> roots) async {
+    state = state.copyWith(extraMusicRoots: List<String>.unmodifiable(roots));
+    await _save();
+    await _rescanLoose();
+  }
+
+  Future<void> _rescanLoose() async {
+    for (int i = 0; i < 100 && state.loading; i++) {
+      await Future<void>.microtask(() {});
+    }
+    await refresh();
+  }
+
   Future<int> setRadioInternet(bool on) async {
     if (state.radioInternet == on) return 0;
     state = state.copyWith(
