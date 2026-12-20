@@ -2717,9 +2717,9 @@ Future<TrackGenreBuckets> classifyTracks(
       index.put(p, m, g);
     }
     // LOOSE-2a: Discogs solo si se pasa [discogsLookup] (null = igual que
-    // antes). Niveles 0/1 y el lexico de artistas existente mandan; Discogs
-    // va antes de palabras clave, reglas de anio, carpeta y BPM. Lo guardado
-    // en el indice no cambia.
+    // antes). Orden real: niveles 0/1, luego _artistOf, luego _keywordOf,
+    // luego Discogs, y al final las reglas de anio, carpeta y BPM. Lo
+    // guardado en el indice no cambia.
     if (discogsLookup != null &&
         g.level >= 2 &&
         _artistOf(p) == null &&

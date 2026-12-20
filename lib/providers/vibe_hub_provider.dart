@@ -20,6 +20,7 @@ import '../core/fiesta_dance_store.dart';
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
+import '../features/estaciones/discogs_artist_index.dart';
 import '../core/livedj_order.dart' show camelotCompatible, harmonicDnaOf;
 import '../core/station_key.dart' show stationKeyOf;
 import '../core/similitud/similitud_service.dart';
@@ -33,6 +34,7 @@ import '../ui/mobile/music_picker_screen.dart'
     show musicPickerShowsFile, musicPickerTechFolder;
 import '../services/smart_discovery_service.dart' show CuratorEntry;
 import '../services/track_tags.dart' show TrackTags;
+import '../services/id3_title_artist.dart' show loadId3TitleArtist;
 import 'curator_provider.dart';
 import 'dj_ui_provider.dart'
     show DjMode, DjUiState, djUiPath, djUiProvider, readDjUi;
@@ -59,6 +61,41 @@ String? Function()? debugDownloadsDirOverride;
 /// LOOSE-1a Solo pruebas: umbral minimo (bytes) para pistas de raices extra.
 @visibleForTesting
 int? debugExtraRootMinBytes;
+
+/// LOOSE-2b Solo pruebas: indice Discogs pequeno en lugar del asset.
+@visibleForTesting
+DiscogsArtistIndex? debugDiscogsIndexOverride;
+
+/// LOOSE-2b Solo pruebas: intentos de cargar el asset Discogs.
+@visibleForTesting
+int debugDiscogsLoadAttempts = 0;
+
+DiscogsArtistIndex? _discogsIndex;
+Future<DiscogsArtistIndex?>? _discogsLoading;
+bool _discogsFailed = false;
+
+/// LOOSE-2b: indice Discogs bajo demanda, una sola carga por proceso. Si
+/// falla (asset ausente), queda en null y no se reintenta.
+Future<DiscogsArtistIndex?> _loadDiscogsIndex() {
+  final DiscogsArtistIndex? o = debugDiscogsIndexOverride;
+  if (o != null) return Future<DiscogsArtistIndex?>.value(o);
+  final DiscogsArtistIndex? hit = _discogsIndex;
+  if (hit != null) return Future<DiscogsArtistIndex?>.value(hit);
+  if (_discogsFailed) return Future<DiscogsArtistIndex?>.value();
+  return _discogsLoading ??= () async {
+    debugDiscogsLoadAttempts++;
+    try {
+      final DiscogsArtistIndex idx = await DiscogsArtistIndex.loadFromAsset();
+      _discogsIndex = idx;
+      return idx;
+    } catch (_) {
+      _discogsFailed = true;
+      return null;
+    } finally {
+      _discogsLoading = null;
+    }
+  }();
+}
 
 /// LOOSE-1a: tamano minimo por defecto de una pista de raiz extra (512 KB).
 const int kExtraRootMinBytes = 512 * 1024;
@@ -898,11 +935,40 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (paths.isEmpty) return TrackGenreBuckets();
     paths.sort();
     final TrackGenreIndex idx = TrackGenreIndex.read(trackGenreIndexPath());
+    // LOOSE-2b: Discogs solo si hay sueltos pendientes (sin entrada vigente
+    // en el indice, igual que decide classifyTracks). Si no, ni se carga el
+    // asset ni se leen cabeceras ID3.
+    final List<String> pending = <String>[];
+    for (final String p in paths) {
+      int mt = 0;
+      try {
+        mt = (await File(p).stat()).modified.millisecondsSinceEpoch;
+      } catch (_) {}
+      if (idx.lookup(p, mt) == null) pending.add(p);
+    }
+    DiscogsArtistIndex? discogs;
+    final Map<String, String> id3Artist = <String, String>{};
+    final Map<String, String> id3Title = <String, String>{};
+    if (pending.isNotEmpty) {
+      discogs = await _loadDiscogsIndex();
+      if (discogs != null) {
+        for (final String p in pending) {
+          try {
+            final n = await loadId3TitleArtist(p);
+            if (n.artist.trim().isNotEmpty) id3Artist[p] = n.artist.trim();
+            if (n.title.trim().isNotEmpty) id3Title[p] = n.title.trim();
+          } catch (_) {}
+        }
+      }
+    }
     final TrackGenreBuckets b = await classifyTracks(
       paths,
       root: root,
       index: idx,
       bpmOf: (String p) => TrackTags.peek(p)?.bpm ?? 0,
+      discogsLookup: discogs?.lookup,
+      id3ArtistOf: discogs == null ? null : (String p) => id3Artist[p],
+      id3TitleOf: discogs == null ? null : (String p) => id3Title[p],
     );
     if (idx.dirty) {
       try {
