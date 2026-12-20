@@ -2653,6 +2653,12 @@ class TrackGenreBuckets {
   }
 }
 
+/// LOOSE-2a: consulta opcional al indice Discogs CC0 (artista y titulo ->
+/// etiqueta 'estacion/Sub' y anio minimo). La implementa
+/// lib/features/estaciones/discogs_artist_index.dart; core no importa features.
+typedef DiscogsLookupFn =
+    ({String label, int? minYear})? Function(String artist, {String? title});
+
 /// Clasifica [paths] (canciones de carpetas genericas o sueltas en la
 /// raiz) usando el indice: solo las nuevas o cambiadas pasan por la
 /// cascada. Cede el hilo cada 200 pistas para no trabar la UI.
@@ -2667,6 +2673,9 @@ Future<TrackGenreBuckets> classifyTracks(
   Future<int> Function(String path)? mtimeOf,
   double Function(String path)? bpmOf,
   TrackTagHint? Function(String path)? tagsOf,
+  DiscogsLookupFn? discogsLookup,
+  String? Function(String path)? id3ArtistOf,
+  String? Function(String path)? id3TitleOf,
 }) async {
   final Future<int> Function(String) mt =
       mtimeOf ??
@@ -2706,6 +2715,38 @@ Future<TrackGenreBuckets> classifyTracks(
         bpm: bpmOf == null ? 0 : bpmOf(p),
       );
       index.put(p, m, g);
+    }
+    // LOOSE-2a: Discogs solo si se pasa [discogsLookup] (null = igual que
+    // antes). Niveles 0/1 y el lexico de artistas existente mandan; Discogs
+    // va antes de palabras clave, reglas de anio, carpeta y BPM. Lo guardado
+    // en el indice no cambia.
+    if (discogsLookup != null &&
+        g.level >= 2 &&
+        _artistOf(p) == null &&
+        _keywordOf(p, 2) == null) {
+      final List<String> segs = _segments(p);
+      final String? id3a = id3ArtistOf?.call(p);
+      final String artist = (id3a != null && id3a.trim().isNotEmpty)
+          ? id3a
+          : (segs.length >= 2 ? segs.first : '');
+      if (artist.trim().isNotEmpty) {
+        final String? id3t = id3TitleOf?.call(p);
+        final String? title = (id3t != null && id3t.trim().isNotEmpty)
+            ? id3t
+            : (segs.length >= 2 ? segs.last : null);
+        final ({String label, int? minYear})? hit = discogsLookup(
+          artist,
+          title: title,
+        );
+        if (hit != null) {
+          final int cut = hit.label.indexOf('/');
+          if (cut > 0) {
+            final String st = hit.label.substring(0, cut);
+            final String sub = hit.label.substring(cut + 1);
+            if (isStationSub(st, sub)) g = TrackGenre(st, sub, 2);
+          }
+        }
+      }
     }
     out.add(p, g);
     if (++n % 200 == 0) await Future<void>.delayed(Duration.zero);

@@ -92,6 +92,7 @@ flutter:
     - assets/models/scnet/
     # Similitud (Radio, 2026-12-04): CLAP2-XS int8 (Apache-2.0) + cabecita + LDA; Rust lo lee en escritorio, Android/iPhone lo extraen.
     - assets/models/clap2/
+    - assets/data/gatomix_discogs_cc0.txt.gz
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
