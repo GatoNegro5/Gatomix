@@ -33,6 +33,7 @@ import 'livedj_folder_picker.dart';
 import 'livedj_layout.dart';
 import '../../core/folder_cards.dart';
 import '../../providers/vibe_hub_provider.dart';
+import '../../core/radio/loose_genre_action_port.dart';
 import '../widgets/radio_track_actions.dart';
 import '../../providers/curator_provider.dart' show curatorProvider;
 import '../../features/dj/modes/radio/ui/radio_host_ports.dart';
@@ -1822,15 +1823,18 @@ class LiveDjRadioHost extends ConsumerWidget {
     final String? nowPath = ref.watch(
       liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
     );
-    final Widget? trackActions =
-        nowPath != null &&
+    // LOOSE-3b: pistas sueltas: boton Cambiar genero junto a DESCUBRE (puerto core).
+    final Widget? trackActions = LooseGenreActionPort.build(
+      nowPath,
+      nowPath != null &&
             nowPath.isNotEmpty &&
             isDescubrePending(newKeys, nowPath)
         ? RadioTrackActions(
             path: nowPath,
             onSkip: () => ref.read(liveDjProvider.notifier).forceNext(),
           )
-        : null;
+        : null,
+    );
     return Scaffold(
       backgroundColor: GatoMixTheme.bgDark,
       body: SafeArea(

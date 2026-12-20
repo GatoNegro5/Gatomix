@@ -40,6 +40,8 @@ import 'dj_ui_provider.dart'
     show DjMode, DjUiState, djUiPath, djUiProvider, readDjUi;
 import 'livedj_provider.dart';
 import 'session_provider.dart';
+import '../core/radio/loose_genre_action_port.dart';
+import '../features/estaciones/loose_change_genre_action.dart';
 
 /// 3.1.54 Super-Vibe Hub: categorias maestras (carpetas de genero de primer
 /// nivel bajo vibeMusicRoot) con casillas. Es la vista por defecto de Live
@@ -642,6 +644,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         debugDescubreQueueWatch) {
       scheduleMicrotask(_watchDescubreQueue);
     }
+    // LOOSE-3b: accion Cambiar genero de pistas sueltas para Radio (puerto core).
+    LooseGenreActionPort.register(
+      (p, c) => LooseChangeGenreAction(path: p, child: c),
+    );
     return VibeHubState(
       checked: checked,
       fiestaMode: fiesta,
