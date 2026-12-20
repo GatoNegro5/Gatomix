@@ -22,6 +22,7 @@ import 'package:gatomix/ui/workspaces/livedj_workspace.dart'
 import '../../modes/automix/ui/automix_desktop_view.dart';
 import '../../modes/fiesta/ui/fiesta_desktop_view.dart';
 import '../../modes/radio/ui/radio_desktop_view.dart';
+import '../../modes/radio/ui/radio_lyrics_view.dart';
 import '../logic/dj_text.dart';
 import 'dj_ambient_background.dart' show djAmbientSlot;
 import 'dj_cover.dart';
@@ -198,7 +199,7 @@ class DjDesktopHost extends ConsumerWidget {
       rowExtra: (String p) => CuePreviewNotifier.supported
           ? _CueButton(path: p)
           : const SizedBox.shrink(),
-      lyrics: lyrics ? const DjLyricsPanel(fill: true) : null,
+      lyrics: lyrics ? djDesktopLyricsFor(mode) : null,
       nextLabel: nextLabel,
       ambient: djAmbientSlot(
         ref,
@@ -274,6 +275,13 @@ class _CueButton extends ConsumerWidget {
     );
   }
 }
+
+/// LYRICS-UI-1: Radio usa su visor de altura variable; Automix, Fiesta y
+/// los demas modos conservan DjLyricsPanel.
+@visibleForTesting
+Widget djDesktopLyricsFor(DjMode mode) => mode == DjMode.radio
+    ? const RadioLyricsView(fill: true)
+    : const DjLyricsPanel(fill: true);
 
 /// Plataforma de escritorio para la pantalla nueva (Windows, macOS, Linux).
 bool djIsDesktopOs() {
