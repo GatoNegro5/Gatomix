@@ -147,6 +147,134 @@ class RadioTrackActions extends ConsumerWidget {
   }
 }
 
+/// DESCUBRE-2: contenido del selector: buscador compacto, carpeta sugerida
+/// primero (con "Sugerida") y el resto alfabetico, con Scrollbar visible.
+/// Todas las carpetas quedan accesibles (sin limite).
+class _AcceptFolderPicker extends StatefulWidget {
+  const _AcceptFolderPicker({required this.folders, required this.suggested});
+
+  final List<RegenialAcceptFolder> folders;
+
+  /// Ruta de la carpeta sugerida (o null).
+  final String? suggested;
+
+  @override
+  State<_AcceptFolderPicker> createState() => _AcceptFolderPickerState();
+}
+
+class _AcceptFolderPickerState extends State<_AcceptFolderPicker> {
+  final ScrollController _scroll = ScrollController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Minusculas y sin tildes, para buscar "reggaeton" y hallar "Reggaetón".
+  static String _fold(String s) {
+    const String from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+    const String to = 'aaaaaeeeeiiiiooooouuuunc';
+    final StringBuffer b = StringBuffer();
+    for (final int r in s.toLowerCase().runes) {
+      final String ch = String.fromCharCode(r);
+      final int i = from.indexOf(ch);
+      b.write(i >= 0 ? to[i] : ch);
+    }
+    return b.toString().trim();
+  }
+
+  RegenialAcceptFolder? get _suggestedFolder {
+    final String? s = widget.suggested;
+    if (s == null) return null;
+    for (final RegenialAcceptFolder f in widget.folders) {
+      if (f.path == s) return f;
+    }
+    return null;
+  }
+
+  Widget _option(
+    BuildContext ctx,
+    RegenialAcceptFolder f, {
+    required bool suggested,
+  }) {
+    final Widget option = SimpleDialogOption(
+      onPressed: () => Navigator.of(ctx).pop(f.path),
+      child: suggested
+          ? Row(
+              children: <Widget>[
+                Expanded(child: Text(f.label)),
+                const SizedBox(width: 6),
+                Text(
+                  'Sugerida',
+                  style: (Theme.of(ctx).textTheme.labelSmall ??
+                          const TextStyle())
+                      .copyWith(
+                        fontSize: 10,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      ),
+                ),
+              ],
+            )
+          : Text(f.label),
+    );
+    return suggested
+        ? KeyedSubtree(key: const Key('descubre-folder-suggested'), child: option)
+        : option;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String q = _fold(_query);
+    final RegenialAcceptFolder? sug = _suggestedFolder;
+    final bool sugVisible =
+        sug != null && (q.isEmpty || _fold(sug.label).contains(q));
+    final List<RegenialAcceptFolder> rest = <RegenialAcceptFolder>[
+      for (final RegenialAcceptFolder f in widget.folders)
+        if ((sug == null || f.path != sug.path) &&
+            (q.isEmpty || _fold(f.label).contains(q)))
+          f,
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+          child: TextField(
+            key: const Key('descubre-folder-search'),
+            onChanged: (String v) => setState(() => _query = v),
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: 'Buscar carpeta…',
+              prefixIcon: Icon(Icons.search, size: 18),
+              prefixIconConstraints: BoxConstraints(minWidth: 28, minHeight: 28),
+              contentPadding: EdgeInsets.symmetric(vertical: 6),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 360,
+          height: 320,
+          child: Scrollbar(
+            controller: _scroll,
+            thumbVisibility: true,
+            child: ListView(
+              controller: _scroll,
+              children: <Widget>[
+                if (sugVisible) _option(context, sug, suggested: true),
+                for (final RegenialAcceptFolder f in rest)
+                  _option(context, f, suggested: false),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// PENDIENTE-1A: selector de carpetas reales de ReGenial y guardado al
 /// terminar el cruce natural (sin forceNext). Error real siempre visible.
 Future<void> _acceptToChosenFolder(
@@ -175,14 +303,14 @@ Future<void> _acceptToChosenFolder(
           SizedBox(
             width: 360,
             height: 360,
-            child: ListView(
-              children: <Widget>[
-                for (final RegenialAcceptFolder f in folders)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.of(ctx).pop(f.path),
-                    child: Text(f.label),
-                  ),
-              ],
+            child: _AcceptFolderPicker(
+              folders: folders,
+              suggested: suggestAcceptFolder(
+                folders: folders,
+                stationId: e.stationId,
+                subGenreId: e.subGenreId,
+                genre: e.genre,
+              ),
             ),
           ),
           // PENDIENTE-1C: cancelar explicito (tocar fuera tambien cierra).

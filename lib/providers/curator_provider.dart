@@ -402,6 +402,41 @@ Future<List<RegenialAcceptFolder>> regenialAcceptFolders() async {
   return out;
 }
 
+/// DESCUBRE-2: mejor carpeta EXISTENTE de [folders] (las de
+/// [regenialAcceptFolders]) para la pista pendiente, segun su estacion y
+/// sub-genero (o su [genre] si no los trae). Solo consulta: no toca disco.
+/// Usa el mismo mapeo carpeta -> estacion/sub que las estaciones
+/// ([stationSubOf]). Sin coincidencia clara devuelve null (nunca lanza).
+String? suggestAcceptFolder({
+  required List<RegenialAcceptFolder> folders,
+  String? stationId,
+  String? subGenreId,
+  String? genre,
+}) {
+  try {
+    String? st = stationId;
+    String? sub = subGenreId;
+    if (st == null || sub == null || !isStationSub(st, sub)) {
+      final String g = (genre ?? '').trim();
+      if (g.isEmpty) return null;
+      final MapEntry<String, String>? m = stationSubOf(g);
+      if (m == null) return null;
+      st = m.key;
+      sub = m.value;
+    }
+    for (final RegenialAcceptFolder f in folders) {
+      final MapEntry<String, String>? m = stationSubOf(
+        f.label.replaceAll(' / ', '/'),
+      );
+      if (m == null || m.key != st) continue;
+      if (m.value == sub) return f.path;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// PENDIENTE-1A: aviso visible de Aceptar.
 String regenialAcceptNotice(RegenialAcceptResult r) {
   final String base = r.lyricsPending
