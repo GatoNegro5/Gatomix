@@ -1812,6 +1812,9 @@ class LiveDjRadioHost extends ConsumerWidget {
     final String tab = ref.watch(
       vibeHubProvider.select((VibeHubState s) => s.listenTab),
     );
+    // LOOSE-3d: stations cambia de referencia cada vez que cambia la lista
+    // de pistas sueltas; el slot se recalcula con el closure del Hub.
+    ref.watch(vibeHubProvider.select((VibeHubState s) => s.stations));
     final int pending = ref.watch(
       curatorProvider.select((s) => s.pending.length),
     );

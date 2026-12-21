@@ -646,7 +646,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     }
     // LOOSE-3b: accion Cambiar genero de pistas sueltas para Radio (puerto core).
     LooseGenreActionPort.register(
-      (p, c) => LooseChangeGenreAction(path: p, child: c),
+      (p, c) {
+        // LOOSE-3d: sin pista suelta, el slot es solo el child (null si no
+        // hay DESCUBRE): RadioScreen no monta radio-track-actions (0 dp).
+        if (p == null || p.isEmpty || !isLooseTrack(p)) return c;
+        return LooseChangeGenreAction(path: p, child: c);
+      },
     );
     return VibeHubState(
       checked: checked,
