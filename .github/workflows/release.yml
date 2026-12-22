@@ -274,22 +274,57 @@ jobs:
     name: Create GitHub Release
     # CI-74-OPT: publica todos los assets juntos; espera IPA y TV (paralelos al build).
     # CI-74-OPT-B: un fallo u omision de djiphone o gatomix_tv no bloquea el release.
-    needs: [build, djiphone, gatomix_tv]
-    if: always() && needs.build.result == 'success'
+    needs: [test, plan, build, djiphone, gatomix_tv]
+    if: always() && needs.test.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download Artifacts
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           path: artifacts/
           merge-multiple: true
 
+      # CI-RELEASE-RESILIENT: un fallo/cancelacion de macOS o iPhone no bloquea el release.
+      - name: Verify Artifacts & Build Release Notes
+        shell: bash
+        env:
+          SOLO_ANDROID: ${{ needs.plan.outputs.solo_android }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          DJIPHONE_RESULT: ${{ needs.djiphone.result }}
+          TV_RESULT: ${{ needs.gatomix_tv.result }}
+        run: |
+          set -u
+          PEND="Pendiente — re-ejecutar job si aplica"
+          if [ ! -f artifacts/app-release.apk ] && [ ! -f artifacts/GatoMix-Installer.exe ] && [ ! -f artifacts/GatoMix-MacOS.zip ]; then
+            echo "::error::No hay ningun binario principal (app-release.apk, GatoMix-Installer.exe, GatoMix-MacOS.zip) en artifacts/; no se crea un release vacio."
+            exit 1
+          fi
+          if [ "$SOLO_ANDROID" = "true" ] && [ ! -f artifacts/app-release.apk ]; then
+            echo "::error::solo_android=true pero falta artifacts/app-release.apk."
+            exit 1
+          fi
+          status_file() { if [ -f "$1" ]; then echo "OK"; else echo "$PEND"; fi; }
+          status_job() { if [ "$1" = "success" ]; then echo "OK"; else echo "$PEND"; fi; }
+          {
+            echo "## Plataformas de GatoMix ${{ github.ref_name }}"
+            echo ""
+            echo "- Android APK: $(status_file artifacts/app-release.apk)"
+            echo "- Windows: $(status_file artifacts/GatoMix-Installer.exe)"
+            echo "- macOS: $(status_file artifacts/GatoMix-MacOS.zip)"
+            echo "- iPhone IPA: $(status_job "$DJIPHONE_RESULT")"
+            echo "- TV APK: $(status_job "$TV_RESULT")"
+          } > release_notes.md
+          cat release_notes.md
+
       - name: Deploy to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           name: GatoMix ${{ github.ref_name }}
+          body_path: release_notes.md
+          fail_on_unmatched_files: false
           files: |
             artifacts/app-release.apk
             artifacts/GatoMix-Installer.exe
