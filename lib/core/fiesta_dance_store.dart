@@ -16,6 +16,7 @@ import 'bailable/bailable_store.dart';
 import 'fiesta_dance.dart';
 import 'gatomix_store.dart';
 import 'library_guard.dart';
+import '../providers/pipeline_provider.dart' show HeavyWorkGate;
 import 'queue_bpm.dart' show memoryBpm;
 
 const String kFiestaMarksName = 'fiesta_dance_marks.json';
@@ -338,14 +339,19 @@ Future<double?> analyzeFiestaFeatures(
   final List<Uint8List> wins = <Uint8List>[];
   for (final int start in kFiestaFeatureStarts) {
     try {
-      final Uint8List pcm =
-          await (debugFiestaDanceDecode?.call(path, start, kDanceWindowSecs) ??
-              decodeMonoPcm(
-                inputPath: path,
-                startSecs: start,
-                lengthSecs: kDanceWindowSecs,
-                targetRate: kDancePcmRate,
-              ));
+      // FIESTA-HEAVY-GATE: cada ventana hace cola en el candado de trabajos
+      // pesados (BPM, DNA, prep); se suelta entre ventanas.
+      final Uint8List pcm = await HeavyWorkGate.run(
+        'fiesta-dance',
+        () =>
+            debugFiestaDanceDecode?.call(path, start, kDanceWindowSecs) ??
+            decodeMonoPcm(
+              inputPath: path,
+              startSecs: start,
+              lengthSecs: kDanceWindowSecs,
+              targetRate: kDancePcmRate,
+            ),
+      );
       if (pcm.isNotEmpty) wins.add(pcm);
     } catch (_) {}
   }
