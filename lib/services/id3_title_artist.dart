@@ -1,23 +1,56 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/id3_names.dart';
 
-final Map<String, Future<Id3Names>> _cache = {};
+const Duration _kEmptyTtl = Duration(seconds: 45);
+
+/// LOOSE-2c Solo pruebas: reloj inyectable para TTL del cache ID3.
+@visibleForTesting
+DateTime Function() id3CacheClock = DateTime.now;
+
+/// LOOSE-2c Solo pruebas: limpia el cache ID3 en memoria.
+@visibleForTesting
+void debugClearId3Cache() => _cache.clear();
+
+/// LOOSE-2c Solo pruebas: cantidad actual de entradas en cache.
+@visibleForTesting
+int get debugId3CacheLength => _cache.length;
+
+class _Id3CacheEntry {
+  _Id3CacheEntry(this.future);
+  final Future<Id3Names> future;
+  DateTime? expiresAt;
+}
+
+final Map<String, _Id3CacheEntry> _cache = <String, _Id3CacheEntry>{};
+
+bool _isExpired(_Id3CacheEntry e, DateTime now) {
+  final DateTime? exp = e.expiresAt;
+  return exp != null && !now.isBefore(exp);
+}
 
 /// TIT2 / TPE1 / TALB de un archivo, sin decodificar el audio y sin abrir un
 /// reproductor. Igual en Windows, Android, macOS e iPhone: solo lee la
 /// cabecera ID3v2. Sin etiqueta, cadenas vacías y el nombre de archivo manda.
 Future<Id3Names> loadId3TitleArtist(String path) {
-  final Future<Id3Names>? hit = _cache[path];
-  if (hit != null) return hit;
+  final DateTime now = id3CacheClock();
+  final _Id3CacheEntry? hit = _cache[path];
+  if (hit != null) {
+    if (!_isExpired(hit, now)) return hit.future;
+    _cache.remove(path);
+  }
+  _cache.removeWhere((String _, _Id3CacheEntry e) => _isExpired(e, now));
   final Future<Id3Names> fut = _read(path);
-  _cache[path] = fut;
+  final _Id3CacheEntry entry = _Id3CacheEntry(fut);
+  _cache[path] = entry;
   fut.then((Id3Names v) {
-    if (v.title.isEmpty && v.artist.isEmpty) {
-      Future<void>.delayed(const Duration(seconds: 45), () {
-        if (identical(_cache[path], fut)) _cache.remove(path);
-      });
+    if (v.title.isEmpty &&
+        v.artist.isEmpty &&
+        identical(_cache[path], entry)) {
+      entry.expiresAt = id3CacheClock().add(_kEmptyTtl);
     }
   });
   return fut;

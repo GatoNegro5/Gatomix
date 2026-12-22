@@ -68,6 +68,10 @@ int? debugExtraRootMinBytes;
 @visibleForTesting
 DiscogsArtistIndex? debugDiscogsIndexOverride;
 
+/// LOOSE-2c Solo pruebas: cargador async de Discogs para controlar fase 2.
+@visibleForTesting
+Future<DiscogsArtistIndex?> Function()? debugDiscogsLoader;
+
 /// LOOSE-2b Solo pruebas: intentos de cargar el asset Discogs.
 @visibleForTesting
 int debugDiscogsLoadAttempts = 0;
@@ -79,6 +83,8 @@ bool _discogsFailed = false;
 /// LOOSE-2b: indice Discogs bajo demanda, una sola carga por proceso. Si
 /// falla (asset ausente), queda en null y no se reintenta.
 Future<DiscogsArtistIndex?> _loadDiscogsIndex() {
+  final Future<DiscogsArtistIndex?> Function()? loader = debugDiscogsLoader;
+  if (loader != null) return loader();
   final DiscogsArtistIndex? o = debugDiscogsIndexOverride;
   if (o != null) return Future<DiscogsArtistIndex?>.value(o);
   final DiscogsArtistIndex? hit = _discogsIndex;
@@ -644,6 +650,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         debugDescubreQueueWatch) {
       scheduleMicrotask(_watchDescubreQueue);
     }
+    _disposed = false;
+    ref.onDispose(() {
+      _disposed = true;
+      _classifyGen++;
+    });
     // LOOSE-3b: accion Cambiar genero de pistas sueltas para Radio (puerto core).
     LooseGenreActionPort.register(
       (p, c) {
@@ -823,24 +834,47 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     );
   }
 
+  bool _disposed = false;
+  int _classifyGen = 0;
+  Future<void> _loosePhase2 = Future<void>.value();
+
+  /// LOOSE-2c Solo pruebas: espera la fase 2 en segundo plano.
+  @visibleForTesting
+  Future<void> get looseClassifySettled => _loosePhase2;
+
   /// 3.1.67: el arranque ya escaneo la biblioteca: el Hub la reusa y no
   /// vuelve a recorrer el disco antes de sonar.
   Future<void> adoptGenres(List<VibeGenre> genres, {String? root}) async {
     state = state.copyWith(loading: true, clearMessage: true);
-    await _applyGenres(genres, root ?? vibeMusicRoot(), classify: true);
+    await _applyGenres(
+      genres,
+      root ?? vibeMusicRoot(),
+      classify: true,
+      deferDiscogs: true,
+    );
   }
 
   Future<void> _applyGenres(
     List<VibeGenre> genres,
     String root, {
     required bool classify,
+    bool deferDiscogs = false,
   }) async {
+    final int gen = ++_classifyGen;
     TrackGenreBuckets virt = TrackGenreBuckets();
+    ({List<String> paths, List<String> pending})? phase2;
     if (classify) {
       try {
-        virt = await _classifyLoose(root, genres);
+        final res = await _classifyLoose(
+          root,
+          genres,
+          deferDiscogs: deferDiscogs,
+        );
+        virt = res.buckets;
+        phase2 = res.phase2;
       } catch (_) {}
     }
+    if (_disposed || _classifyGen != gen) return;
     _virtual = virt;
     // 3.2.44: subcarpetas con sub-genero propio (New Wave y Punk -> Punk).
     Map<String, Map<String, int>> split = const <String, Map<String, int>>{};
@@ -852,6 +886,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         split = await scanStationSplit(root, genres);
       } catch (_) {}
     }
+    if (_disposed || _classifyGen != gen) return;
     _split = split;
     final Set<String> names = <String>{
       for (final VibeGenre g in genres) g.name.toLowerCase(),
@@ -865,16 +900,34 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       },
       loading: false,
     );
+    if (phase2 != null) {
+      final Future<void> f = _runLoosePhase2(
+        gen,
+        root,
+        genres,
+        phase2.paths,
+        phase2.pending,
+      );
+      _loosePhase2 = f;
+      unawaited(f);
+    }
   }
 
   /// 3.1.67: canciones de carpetas sin genero en el nombre (Descargas, Mix,
   /// raices canonicas `<Estacion>/`) y sueltas en la raiz, clasificadas una
   /// a una con el indice rapido (solo las nuevas pasan por la cascada).
   /// Solo lectura de la biblioteca: el indice vive en la carpeta de datos.
-  Future<TrackGenreBuckets> _classifyLoose(
+  Future<
+    ({
+      TrackGenreBuckets buckets,
+      ({List<String> paths, List<String> pending})? phase2,
+    })
+  >
+  _classifyLoose(
     String root,
-    List<VibeGenre> genres,
-  ) async {
+    List<VibeGenre> genres, {
+    bool deferDiscogs = false,
+  }) async {
     final String sep = Platform.pathSeparator;
     final List<String> paths = <String>[];
     Future<void> walk(Directory d, bool deep) async {
@@ -943,7 +996,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         await walkExtra(Directory(e));
       }
     }
-    if (paths.isEmpty) return TrackGenreBuckets();
+    if (paths.isEmpty) return (buckets: TrackGenreBuckets(), phase2: null);
     paths.sort();
     final TrackGenreIndex idx = TrackGenreIndex.read(trackGenreIndexPath());
     // LOOSE-2b: Discogs solo si hay sueltos pendientes (sin entrada vigente
@@ -956,6 +1009,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         mt = (await File(p).stat()).modified.millisecondsSinceEpoch;
       } catch (_) {}
       if (idx.lookup(p, mt) == null) pending.add(p);
+    }
+    // LOOSE-2c: fase base inmediata sin esperar Discogs ni ID3.
+    if (deferDiscogs && pending.isNotEmpty) {
+      final TrackGenreBuckets b = await classifyTracks(
+        paths,
+        root: root,
+        index: idx,
+        bpmOf: (String p) => TrackTags.peek(p)?.bpm ?? 0,
+      );
+      return (buckets: b, phase2: (paths: paths, pending: pending));
     }
     DiscogsArtistIndex? discogs;
     final Map<String, String> id3Artist = <String, String>{};
@@ -986,7 +1049,108 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         await idx.write();
       } catch (_) {}
     }
-    return b;
+    return (buckets: b, phase2: null);
+  }
+
+  /// LOOSE-2c: fase 2 en segundo plano (Discogs + ID3), protegida por
+  /// generacion/dispose y sin pisar generos manual:true.
+  Future<void> _runLoosePhase2(
+    int gen,
+    String root,
+    List<VibeGenre> genres,
+    List<String> paths,
+    List<String> pending,
+  ) async {
+    try {
+      if (_disposed || _classifyGen != gen) return;
+      final DiscogsArtistIndex? discogs = await _loadDiscogsIndex();
+      if (_disposed || _classifyGen != gen) return;
+      final Map<String, String> id3Artist = <String, String>{};
+      final Map<String, String> id3Title = <String, String>{};
+      if (discogs != null) {
+        for (final String p in pending) {
+          try {
+            final n = await loadId3TitleArtist(p);
+            if (_disposed || _classifyGen != gen) return;
+            if (n.artist.trim().isNotEmpty) id3Artist[p] = n.artist.trim();
+            if (n.title.trim().isNotEmpty) id3Title[p] = n.title.trim();
+          } catch (_) {}
+        }
+      }
+      if (_disposed || _classifyGen != gen) return;
+      final TrackGenreIndex idx = TrackGenreIndex.read(trackGenreIndexPath());
+      // LOOSE-2c-FIX-B: copia de lo leido al inicio, para detectar despues
+      // que entradas cambiaron en disco mientras corria la fase 2.
+      final TrackGenreIndex initial = TrackGenreIndex.read(
+        trackGenreIndexPath(),
+      );
+      final TrackGenreBuckets b = await classifyTracks(
+        paths,
+        root: root,
+        index: idx,
+        bpmOf: (String p) => TrackTags.peek(p)?.bpm ?? 0,
+        discogsLookup: discogs?.lookup,
+        id3ArtistOf: discogs == null ? null : (String p) => id3Artist[p],
+        id3TitleOf: discogs == null ? null : (String p) => id3Title[p],
+      );
+      if (_disposed || _classifyGen != gen) return;
+      final TrackGenreIndex latest = TrackGenreIndex.read(
+        trackGenreIndexPath(),
+      );
+      for (final String p in paths) {
+        if (!latest.isManual(p)) continue;
+        final TrackGenre? manual = latest.lookup(p, 0);
+        if (manual == null) continue;
+        b.movePath(p, manual);
+        idx.put(p, 0, manual, manual: true);
+      }
+      // LOOSE-2c-FIX-B: justo antes de escribir, releer el indice fresco y
+      // escribir sobre el: se conservan las entradas manual:true y cualquier
+      // otra escritura que llego al disco despues de la lectura inicial; el
+      // resultado de la fase 2 solo se aplica a las pistas que nadie cambio.
+      if (_disposed || _classifyGen != gen) return;
+      final TrackGenreIndex fresh = TrackGenreIndex.read(
+        trackGenreIndexPath(),
+      );
+      bool sameGenre(TrackGenre? x, TrackGenre? y) =>
+          x == null || y == null
+          ? x == null && y == null
+          : x.stationId == y.stationId &&
+                x.subGenreId == y.subGenreId &&
+                x.level == y.level;
+      for (final String p in paths) {
+        if (fresh.isManual(p)) {
+          final TrackGenre? manual = fresh.lookup(p, 0);
+          if (manual != null) b.movePath(p, manual);
+          continue;
+        }
+        int mt = 0;
+        try {
+          mt = File(p).statSync().modified.millisecondsSinceEpoch;
+        } catch (_) {}
+        final TrackGenre? onDisk = fresh.lookup(p, mt);
+        if (fresh.isManual(p) != initial.isManual(p) ||
+            !sameGenre(onDisk, initial.lookup(p, mt))) {
+          // Escritura concurrente no manual: se deja intacta.
+          if (onDisk != null) b.movePath(p, onDisk);
+          continue;
+        }
+        final TrackGenre? computed = idx.lookup(p, mt) ?? idx.lookup(p, 0);
+        if (computed != null && !sameGenre(computed, onDisk)) {
+          fresh.put(p, mt, computed);
+        }
+      }
+      if (fresh.dirty) {
+        try {
+          await fresh.write();
+        } catch (_) {}
+      }
+      if (_disposed || _classifyGen != gen) return;
+      _virtual = b;
+      state = state.copyWith(
+        stations: groupStations(_libraryEntries(genres), extra: b.counts()),
+      );
+    } catch (_) {}
   }
 
   Future<void> toggle(String genre) async {
