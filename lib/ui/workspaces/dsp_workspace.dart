@@ -751,7 +751,9 @@ class DspNlpWorkspace extends ConsumerWidget {
                   return;
                 }
                 final String songPath = outcome.path;
-                final MasterBpmSettle bpmSettle = await settleMasterBpm(
+                final MasterBpmSettle bpmSettle =
+                    await settleMasterBpmRespectingLibrary(
+                  songPath: songPath,
                   checkpoint: checkpoint,
                   fileName: originalName,
                   measured: readTbpmSync(songPath),
@@ -2765,6 +2767,33 @@ class KaraokeAIEngine {
       ref?.read(aiEngineProvider.notifier).stop();
     });
   }
+}
+
+
+// DSP-759-GUARD: re-medir BPM escribe TBPM; dentro de la biblioteca de solo
+// lectura no se re-mide aunque el TBPM leido sea 0, y la pista no queda
+// failed solo por ser de solo lectura.
+@visibleForTesting
+Future<MasterBpmSettle> settleMasterBpmRespectingLibrary({
+  required String songPath,
+  required Map<String, dynamic> checkpoint,
+  required String fileName,
+  required double measured,
+  required Future<double> Function() remeasure,
+  String? logDir,
+}) {
+  if (measured <= 0 && libraryWriteBlocked(songPath, what: 'TBPM')) {
+    return Future<MasterBpmSettle>.value(
+      MasterBpmSettle(failed: false, bpm: measured),
+    );
+  }
+  return settleMasterBpm(
+    checkpoint: checkpoint,
+    fileName: fileName,
+    measured: measured,
+    remeasure: remeasure,
+    logDir: logDir,
+  );
 }
 
 /// 3.1.72: los modulos de Masterizar escriben audio, tags y letras en su
