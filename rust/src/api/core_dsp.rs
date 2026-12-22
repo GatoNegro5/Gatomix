@@ -3389,6 +3389,12 @@ fn apply_octave(grid: &mut crate::bpm_exact::TempoGrid, audio_ms: u64, reference
     if (f - 1.0).abs() < 1e-9 {
         return measured;
     }
+    // RUST-BPM-V3244-GUARD: choose_octave devuelve measured*0.5 o measured*2
+    // exactos, o la referencia si ninguna octava calza (+-4 %). Solo una octava
+    // exacta (f = 0.5 o 2.0, +-1e-6) escala TBPM y GMX_GRID; si no, lo medido.
+    if (f - 0.5).abs() > 1e-6 && (f - 2.0).abs() > 1e-6 {
+        return measured;
+    }
     grid.bpm = (grid.bpm * f * 100.0).round() / 100.0;
     grid.period_ms /= f;
     for seg in grid.segments.iter_mut() {
@@ -8273,11 +8279,22 @@ mod master_guard_tests {
         let out = apply_octave(&mut g, 20_000, Some(120.5));
         assert!((out - 120.0).abs() < 1e-9, "60 -> {out}");
         assert!((g.period_ms - 500.0).abs() < 1e-9);
-        // Sin octava que calce (100 vs 133): manda Beat This! y la rejilla lo sigue.
-        let mut g = crate::bpm_exact::TempoGrid { bpm: 100.0, anchor_ms: 0.0, period_ms: 600.0, segments: Vec::new() };
-        let out = apply_octave(&mut g, 20_000, Some(133.0));
-        assert!((out - 133.0).abs() < 1e-9, "100 vs 133 -> {out}");
-        assert!((g.period_ms - 60_000.0 / 133.0).abs() < 1e-6);
+        // RUST-BPM-V3244-GUARD: sin octava que calce (100 vs 133 o 118) queda lo
+        // medido y la rejilla intacta: nunca se escala por un factor no octaval.
+        for r in [133.0, 118.0] {
+            let mut g = crate::bpm_exact::TempoGrid {
+                bpm: 100.0,
+                anchor_ms: 0.0,
+                period_ms: 600.0,
+                segments: vec![crate::bpm_exact::GridSeg { start_ms: 0.0, anchor_ms: 0.0, period_ms: 600.0 }],
+            };
+            let before = crate::bpm_exact::encode_grid(&g);
+            let out = apply_octave(&mut g, 20_000, Some(r));
+            assert!((out - 100.0).abs() < 1e-9, "100 vs {r} -> {out}");
+            assert!((g.bpm - 100.0).abs() < 1e-9, "grid.bpm {}", g.bpm);
+            assert!((g.period_ms - 600.0).abs() < 1e-9, "periodo {}", g.period_ms);
+            assert_eq!(crate::bpm_exact::encode_grid(&g), before, "rejilla cambio con ref {r}");
+        }
     }
 
     /// 3.1.11: la rejilla por paquetes del tramo recortado arranca en el ms 0
