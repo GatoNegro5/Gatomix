@@ -1,11 +1,23 @@
-# CONTEXTO — GatoMix (vigente · 2026-12-17)
+# CONTEXTO — GatoMix (vigente · 2026-12-22)
 
 > Historial completo archivado en `docs/HISTORIAL_LOG_CAMBIO.md` (NO inyectar ni leer entero; consultar puntual con `git --no-pager grep`).
 > Reglas de rol y plantillas: cargadas en la Biblioteca de `Gatomix Dev` (fuera del repo). En disco rigen `CONTEXTO.md`, `AGENTS.md`, `.cursor/rules/` y `ARQUITECTURA.md`.
 
-## 1. Estado actual verificado (disco 2026-12-19)
+## 1. Estado actual verificado (disco 2026-12-22)
 - **Identidad única:** **GatoMix** · `C:\GatoMix` · `https://github.com/GatoNegro5/Gatomix.git` · `package:gatomix` (`name: gatomix`).
-- **Rama y versión:** rama `v3029` · `origin/v3029` `bdbefc6` · tag `v3.2.74` (último tag publicado en CI; pubspec `3.2.74+30274`; patrón `pubspec` `3.X.Y+3XXYY`, ej. `3.2.67+30267` en `a2fd0c6`).
+- **Rama y versión:** rama `v3029` · `origin/v3029` `6498ec1` (v3.2.76, pubspec `3.2.76+30276`; patrón `pubspec` `3.X.Y+3XXYY`, ej. `3.2.67+30267` en `a2fd0c6`).
+  - **v3.2.77 preparada en local sobre v3.2.76 (`6498ec1`), pubspec `3.2.77+30277`, SIN push ni tag** (pendiente de OK explícito de Gabriel). 9 commits locales + 1 commit de release (pubspec y este archivo):
+    - `689970a` DESCUBRE-1 (título INCLUYELA en `radio_track_actions.dart`).
+    - `93cda06` LOOSE-3d (`trackActions` retorna null sin pista suelta ni DESCUBRE).
+    - `89b1ba8` DESCUBRE-2 (buscador, carpeta sugerida y scroll en Guardar en).
+    - `d8ac30e` LOOSE-2c + FIX-B (2 fases, TTL id3, preservación manual y escrituras concurrentes).
+    - `666121c` DSP-759-GUARD (guarda de solo lectura en `settleMasterBpmRespectingLibrary`).
+    - `a81acfb` RUST-BPM-V3244-GUARD (`apply_octave` en `core_dsp.rs` solo escala TBPM/GMX_GRID en 0.5x/2x exactos; Beat This! se mantiene).
+    - `cb106ed` FIESTA-HEAVY-GATE (`decodeMonoPcm` por ventana de `analyzeFiestaFeatures` dentro de `HeavyWorkGate`).
+    - `b7b22e3` DESCUBRE-3 (pasada difusa conservadora en `discovery_dedup_controller.dart`).
+    - `96f4a54` MIX-3221-RESTORE (motor de mezclas v3.2.21 restaurado sobre HEAD: salidas 65/80/75 %, Mix largo −30 s, fundido libre hasta 100 % sin techo 80 %, cue fallback 10 s sin piso 15 s ni `_coldStartCue`; conserva Fiesta DIF-38/80/87, Radio DIF-51 A/B2, Automix, DESCUBRE, LOOSE y fallback `mpvDur`).
+  - **ENERGY-LEVEL-RESTORE: CANCELADO por orden de Gabriel** (no reabrir salvo pedido explícito). `reconcile_tbpm` (3.1.10) solo se evalúa si en Android aparecen saltos de octava 0.5x/2x.
+  - **Pendiente al publicar v3.2.77:** validación real de oído en Android (mezclas v3.2.21 en DNA/Phrase 8/Stealth, Fiesta con `cb106ed`, DESCUBRE 1-3) y CI de Mac e iPhone (sin push no hay CI).
   - Commits locales de optimización CI sin subir: `b1e8f16` (paralelizar IPA y TV, caché Flutter/Gradle y filtrar ABIs) y `4c52216` (blindar descarga y publicación de `gatomix-tv.apk` en release).
   - Congeladas `test/freeze/`: 49/49 en verde.
   - Lab `v7.2.0` cerrado.
@@ -46,7 +58,7 @@
   1. `fiesta_filter_freeze_test.dart`
   2. `freeze_fixtures.dart`
   3. `menu_sidebar_freeze_test.dart` (sidebar **196 px**, menú de 7 módulos; 5 en iPhone: sin Descargas YT ni Karaoke)
-  4. `mix_engine_freeze_test.dart` (mezclas `v3.2.44`, sonido intocable)
+  4. `mix_engine_freeze_test.dart` (sonido intocable; motor de mezclas restaurado a `v3.2.21` sobre HEAD en `96f4a54` con autorización explícita de Gabriel; huellas FNV-1a actualizadas: `lib/core/dna_mix.dart` → `420e21aea5def8b5` y `lib/providers/livedj_provider.dart` → `09aaf98844098ef9`; las otras 18 huellas intactas; antes: `b84435ca9773e056` y `97f83ef46acb0bb2`)
   5. `radio_queue_freeze_test.dart`
   6. `radio_solo_generos_activos_freeze_test.dart` (DIF-91)
 - **Zero-Touch (solo con parche preparado y OK explícito):** `livedj`, `automix`, cola interna, candado, menú 7 módulos (5 en iPhone), sidebar 196 px, tema (`GatoMixTheme`), rueda de letras (`Mix con Letra`), `SET IN/OUT`, `Sync I/O`.
