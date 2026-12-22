@@ -47,7 +47,9 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/audio/playback_owner.dart': 'a2f48f43658875b1',
     'lib/core/audio/tempo_drift.dart': 'd642bcc6b4432e2e',
     'lib/core/display_bpm.dart': 'eb478c5254257b79',
-    'lib/core/dna_mix.dart': 'b84435ca9773e056',
+    // MIX-3221-RESTORE (autorizado por Gabriel sobre HEAD): dna_mix.dart vuelve
+    // a la mezcla de v3.2.21 (7fe371a, blob 39a9b9f). Antes: b84435ca9773e056.
+    'lib/core/dna_mix.dart': '420e21aea5def8b5',
     'lib/core/exact_mix.dart': '417e10c3138ce0ba',
     'lib/core/fiesta_set_mix.dart': 'f95ca94aa92d340c',
     'lib/core/genre_mix_fx.dart': '7d84a6ed86e3f6fb',
@@ -65,7 +67,11 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // nombrando este archivo): _backfillReorder no reordena la cola de
     // Fiesta + gancho @visibleForTesting. No toca cruce, tempo, EQ ni
     // efectos. Antes: a3c590d3f9c0d800.
-    'lib/providers/livedj_provider.dart': '97f83ef46acb0bb2',
+    // MIX-3221-RESTORE (autorizado por Gabriel sobre HEAD): livedj_provider.dart
+    // vuelve a la mezcla de v3.2.21 (cue 10 s, 65/80/75 %, Mix -30 s, sin
+    // arranque en frio), conservando Fiesta, DIF-51 A/B2, DIF-87 y el
+    // fallback mpvDur. Antes: 97f83ef46acb0bb2.
+    'lib/providers/livedj_provider.dart': '09aaf98844098ef9',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

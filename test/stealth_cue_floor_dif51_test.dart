@@ -1,25 +1,16 @@
-// DIF-51 B: la mezcla suave (Stealth) entra respetando el piso del cue
-// (dnaCueFloorMs: 15 s en pistas >= 90 s) y, si hay perfil de voz (inicios
-// de frase cantada), entra en un tramo sin voz. Pura: sin app ni audio.
+// DIF-51 B (MIX-3221-RESTORE): la mezcla suave (Stealth) vuelve a entrar
+// entre el 5 % y el 10 % de la pista, sin el piso de 15 s de 3.2.22, y si
+// hay perfil de voz (inicios de frase cantada) entra en un tramo sin voz.
+// Pura: sin app ni audio.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gatomix/core/dna_mix.dart';
 import 'package:gatomix/providers/mix_formula.dart';
 
 void main() {
-  test('sin perfil: nunca bajo el piso de 15 s', () {
-    expect(
-      stealthCueInMs(240000, const []),
-      greaterThanOrEqualTo(dnaCueFloorMs(240000)),
-    );
-    expect(
-      stealthCueInMs(120000, const []),
-      greaterThanOrEqualTo(dnaCueFloorMs(120000)),
-    );
-    // Pista corta: piso min(10 s, 10 %).
-    expect(
-      stealthCueInMs(20000, const []),
-      greaterThanOrEqualTo(dnaCueFloorMs(20000)),
-    );
+  test('sin perfil: centro de la ventana 5-10 % (sin piso de 15 s)', () {
+    expect(stealthCueInMs(240000, const []), 18000);
+    expect(stealthCueInMs(120000, const []), 9000);
+    // Pista corta (< 30 s): 5 %, acotado a 1/5 de la duracion.
+    expect(stealthCueInMs(20000, const []), 1000);
     expect(stealthCueInMs(0, const []), 0);
   });
 
@@ -36,16 +27,13 @@ void main() {
       27500,
     ];
     final int cue = stealthCueInMs(240000, voice);
-    expect(cue, greaterThanOrEqualTo(dnaCueFloorMs(240000)));
+    expect(cue, inInclusiveRange(12000, 24000));
     expect(cue, greaterThanOrEqualTo(19500), reason: 'cae sobre voz: $cue');
     expect(cue, lessThan(26000), reason: 'cae sobre voz: $cue');
   });
 
-  test('con perfil sin tramo libre en la ventana: igual respeta el piso', () {
+  test('con perfil sin tramo libre en la ventana: queda el centro 5-10 %', () {
     final List<int> dense = <int>[for (int t = 0; t < 60000; t += 1500) t];
-    expect(
-      stealthCueInMs(240000, dense),
-      greaterThanOrEqualTo(dnaCueFloorMs(240000)),
-    );
+    expect(stealthCueInMs(240000, dense), 18000);
   });
 }

@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/dna_mix.dart' show dnaCueFloorMs;
 import '../core/phrase_grid.dart' show PhraseTrack;
 
 /// DNA 60–80 % · Phrase 8 · Stealth (entra 5–10 %, cruza ~60 % sin voz).
@@ -138,21 +137,16 @@ int phraseFadeMs({
 /// inicio (o hasta la siguiente frase, si llega antes).
 const int kStealthVoiceHoldMs = 4000;
 
-/// Entra entre el 5 % y el 10 % de la pista (cuerpo, no intro muerta) y
-/// nunca antes del piso del cue ([dnaCueFloorMs]: 15 s en pistas >= 90 s).
+/// Entra entre el 5 % y el 10 % de la pista (cuerpo, no intro muerta).
 /// [lyricMs]: inicios de frase cantada. Con perfil entra en un tramo sin
 /// voz, el mas cercano al centro de la ventana; si no hay, el centro.
 int stealthCueInMs(int durationMs, List<int> lyricMs) {
   if (durationMs <= 0) return 0;
-  final int floor = dnaCueFloorMs(durationMs);
   final int minIn = (durationMs * 0.05).round();
   final int maxIn = (durationMs * 0.10).round();
-  if (durationMs < 30000) {
-    final int cue = minIn.clamp(0, durationMs ~/ 5);
-    return cue > floor ? cue : floor;
-  }
-  final int lo = minIn > floor ? minIn : floor;
-  final int hi = maxIn > lo ? maxIn : lo;
+  if (durationMs < 30000) return minIn.clamp(0, durationMs ~/ 5);
+  final int lo = minIn;
+  final int hi = maxIn;
   final int target = ((minIn + maxIn) ~/ 2).clamp(lo, hi);
   if (lyricMs.isEmpty) return target;
   final List<int> starts = List<int>.of(lyricMs)..sort();

@@ -153,15 +153,33 @@ void main() {
     );
     expect(radio.fx, GenreMixFx.none);
 
-    // El techo 60-80 % de Automix/Radio sigue igual.
-    expect(
-      dnaCapMixOut(durationMs: 200000, mixOutMs: 180000, fadeMs: 16000),
-      144000,
+    // MIX-3221-RESTORE: Automix/Radio vuelven a v3.2.21: la salida DNA queda
+    // en 60-80 % y el fundido puede pasar del 80 % hasta el final (sin
+    // dnaCapMixOut). Sin perfil, 180 s pedidos en 200 s -> 160000 (80 %).
+    final DnaDecision late = decideDna(
+      outDurationMs: 200000,
+      inDurationMs: 200000,
+      genreMixOutMs: 180000,
+      fallbackCueMs: 10000,
+      outBpm: 120,
+      inBpm: 120,
+      echoSupported: false,
+      eqSupported: true,
     );
-    expect(
-      dnaCapMixOut(durationMs: 200000, mixOutMs: 120000, fadeMs: 16000),
-      120000,
+    expect(late.kind, DnaKind.legacy);
+    expect(late.mixOutMs, 160000);
+    expect(late.fadeMs, 18000);
+    final DnaDecision early = decideDna(
+      outDurationMs: 200000,
+      inDurationMs: 200000,
+      genreMixOutMs: 120000,
+      fallbackCueMs: 10000,
+      outBpm: 120,
+      inBpm: 120,
+      echoSupported: false,
+      eqSupported: true,
     );
+    expect(early.mixOutMs, 120000);
 
     // Phrase 8 sin perfil conserva el fallback (salida larga, no 60-120 s).
     final PhrasePlan p = planPhrase8(

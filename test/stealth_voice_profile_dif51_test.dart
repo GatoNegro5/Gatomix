@@ -5,7 +5,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gatomix/core/dna_mix.dart';
 import 'package:gatomix/core/phrase_grid.dart';
 import 'package:gatomix/providers/mix_formula.dart';
 
@@ -32,7 +31,7 @@ void main() {
     ],
   );
 
-  test('sin perfil: lista vacia (sigue el piso de 15 s)', () {
+  test('sin perfil: lista vacia (centro de la ventana 5-10 %)', () {
     expect(stealthVoiceStartsMs(null), isEmpty);
     expect(
       stealthCueInMs(240000, stealthVoiceStartsMs(null)),
@@ -40,11 +39,12 @@ void main() {
     );
   });
 
-  test('con perfil: Stealth entra en una frase sin voz y sobre el piso', () {
+  test('con perfil: Stealth entra en una frase sin voz dentro del 5-10 %', () {
     final List<int> voice = stealthVoiceStartsMs(track);
     expect(voice, isNotEmpty);
     final int cue = stealthCueInMs(240000, voice);
-    expect(cue, greaterThanOrEqualTo(dnaCueFloorMs(240000)));
+    // MIX-3221-RESTORE: sin piso de 15 s; dentro de la ventana 5-10 %.
+    expect(cue, inInclusiveRange(12000, 24000));
     expect(track.phraseAt(cue)!.vocalOn, isFalse, reason: 'entra en voz: $cue');
   });
 
