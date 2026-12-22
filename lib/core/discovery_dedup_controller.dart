@@ -329,6 +329,10 @@ class DiscoveryDedupController {
   final Map<String, List<String>> _fpPaths = <String, List<String>>{};
   final Set<String> _discarded = <String>{};
 
+  /// DESCUBRE-3: lecturas canonicas de cada ruta indexada.
+  final List<({List<_FzKey> keys, String path})> _fzIndex =
+      <({List<_FzKey> keys, String path})>[];
+
   /// 3.2.44: ids de video (o URL) de las canciones eliminadas de DESCUBRE:
   /// el curador nunca las vuelve a bajar.
   final Set<String> _discardedIds = <String>{};
@@ -393,7 +397,7 @@ class DiscoveryDedupController {
         if (trackKeysMatch(k, TrackNameKey(h.artists, k.title))) return h.path;
       }
     }
-    return null;
+    return _fzLookup(artist: artist, title: title, filename: filename, outside: null);
   }
 
   /// 3.2.59: la cancion [filename] ya esta en la biblioteca FUERA de
@@ -441,7 +445,13 @@ class DiscoveryDedupController {
         }
       }
     }
-    return false;
+    return _fzLookup(
+          artist: artist,
+          title: title,
+          filename: filename,
+          outside: outside,
+        ) !=
+        null;
   }
   void _indexPath(String path) {
     final String f = normalizeTrackFingerprint(filename: path);
@@ -450,6 +460,7 @@ class DiscoveryDedupController {
       _fpPath.putIfAbsent(f, () => path);
       (_fpPaths[f] ??= <String>[]).add(path);
     }
+    _fzIndex.add((keys: _fzKeys(filename: path), path: path));
     for (final TrackNameKey k in trackNameKeys(path)) {
       if (k.title.isEmpty) continue;
       (_byTitle[k.title] ??= <({Set<String> artists, String path})>[]).add((
@@ -457,6 +468,30 @@ class DiscoveryDedupController {
         path: path,
       ));
     }
+  }
+
+  /// DESCUBRE-3: ruta indexada que coincide de forma difusa, o null.
+  String? _fzLookup({
+    required String artist,
+    required String title,
+    required String filename,
+    required bool Function(String path)? outside,
+  }) {
+    if (_fzIndex.isEmpty) return null;
+    final List<_FzKey> ks = _fzKeys(
+      artist: artist,
+      title: title,
+      filename: filename,
+    );
+    for (final ({List<_FzKey> keys, String path}) e in _fzIndex) {
+      if (outside != null && !outside(e.path)) continue;
+      for (final _FzKey a in ks) {
+        for (final _FzKey b in e.keys) {
+          if (_fzMatch(a, b)) return e.path;
+        }
+      }
+    }
+    return null;
   }
 
   void addLibraryPath(String path) => _indexPath(path);
@@ -548,4 +583,280 @@ class DiscoveryDedupController {
     });
     return _write;
   }
+}
+
+// ---------------------------------------------------------------------------
+// DESCUBRE-3: antiduplicados difuso conservador. Se suma DESPUES de la huella
+// exacta y de la lectura artista/titulo de 3.2.58 (que no cambian): solo
+// agrega coincidencias por erratas leves, con artista principal en los dos
+// lados y compatible, y solo si las etiquetas de version y los numeros son
+// iguales.
+
+class _FzPart {
+  _FzPart(this.text, this.tags, this.numbers, this.principal);
+
+  /// Texto canonico (palabras en orden).
+  final String text;
+
+  /// Etiquetas de version protegidas (canonicas).
+  final Set<String> tags;
+
+  /// Tokens numericos que quedan (sin anos quitados junto a remaster).
+  final List<String> numbers;
+
+  /// Artista principal (antes de feat./ft./featuring/con).
+  final String principal;
+}
+
+class _FzKey {
+  _FzKey(this.artist, this.title);
+  final _FzPart? artist;
+  final _FzPart title;
+}
+
+final RegExp _fzBracket = RegExp(r'[\(\[]([^\)\]]*)[\)\]]');
+final RegExp _fzSep = RegExp('[_\\-.\'"\u2019/]');
+final RegExp _fzFeatTitle = RegExp(r'\s*\b(?:feat|ft|featuring)\b\.?\s+.*$');
+final RegExp _fzFeatArtist = RegExp(
+  r'\s+\b(?:feat|ft|featuring|con)\b\.?\s+.*$',
+);
+final RegExp _fzDashSuffix = RegExp(r'\s+[-\u2013\u2014]\s+');
+final RegExp _fzDigits = RegExp(r'^\d+$');
+final RegExp _fzYearTok = RegExp(r'^(?:19|20)\d\d$');
+final RegExp _fzSpaces = RegExp(r'\s+');
+
+/// Ruido de plataforma o publicacion (sin remaster, que lleva su ano).
+const List<String> _fzNoise = <String>[
+  'official music video',
+  'official video',
+  'video oficial',
+  'official audio',
+  'audio oficial',
+  'lyric video',
+  'con letra',
+  'lyrics',
+  'lyric',
+  'letra',
+  'hd',
+  '4k',
+  'hq',
+];
+
+/// Quita el ruido de [s] (ya en minusculas y con espacios simples).
+String _fzDropNoise(String s) {
+  final List<String> w = s.split(' ').where((String x) => x.isNotEmpty).toList();
+  for (int i = 0; i < w.length; i++) {
+    if (!w[i].startsWith('remaster')) continue;
+    w[i] = '';
+    if (i > 0 && w[i - 1] == 'version') w[i - 1] = '';
+    if (i > 0 && _fzYearTok.hasMatch(w[i - 1])) w[i - 1] = '';
+    if (i + 1 < w.length && _fzYearTok.hasMatch(w[i + 1])) w[i + 1] = '';
+  }
+  String t = ' ${w.where((String x) => x.isNotEmpty).join(' ')} ';
+  for (final String n in _fzNoise) {
+    t = t.replaceAll(' $n ', ' ');
+  }
+  return t.trim().replaceAll(_fzSpaces, ' ');
+}
+
+/// Etiquetas de version -> canonica (solo sinonimos exactos).
+const Map<String, String> _fzTagPhrase = <String, String>{
+  'en vivo': 'live',
+  'en directo': 'live',
+  'live': 'live',
+  'vivo': 'live',
+  'directo': 'live',
+  'acoustic': 'acoustic',
+  'acustico': 'acoustic',
+  'acustica': 'acoustic',
+  'unplugged': 'acoustic',
+  'remix': 'remix',
+  'rmx': 'remix',
+  'extended': 'extended',
+  'dub': 'dub',
+  'vip': 'vip',
+  'bootleg': 'bootleg',
+  'mashup': 'mashup',
+  'cover': 'cover',
+  'tribute': 'cover',
+  'tributo': 'cover',
+  'instrumental': 'instrumental',
+  'karaoke': 'karaoke',
+  'acapella': 'acapella',
+  'a capella': 'acapella',
+  'demo': 'demo',
+  'session': 'session',
+  'sesion': 'session',
+  'radio edit': 'radio edit',
+  'club': 'club',
+};
+
+final List<String> _fzPhrases = _fzTagPhrase.keys.toList()
+  ..sort((String a, String b) => b.length.compareTo(a.length));
+
+_FzPart _fzPart(String raw, {required bool artist}) {
+  String s = _fpFold(raw);
+  s = s.replaceAll(_fzSep, ' ').replaceAll(_fzSpaces, ' ').trim();
+  // Ruido solo entre (...) o [...] o como sufijo tras '-'.
+  s = s.replaceAllMapped(_fzBracket, (Match m) {
+    final String inner = (m.group(1) ?? '')
+        .replaceAll(_fzSep, ' ')
+        .replaceAll(_fzSpaces, ' ')
+        .trim();
+    if (RegExp(r'^(?:feat|ft|featuring)\b').hasMatch(inner)) return ' ';
+    final String r = _fzDropNoise(inner);
+    return r.isEmpty ? ' ' : ' $r ';
+  });
+  final List<String> segs = s.split(_fzDashSuffix);
+  if (segs.length > 1) {
+    final List<String> keep = <String>[segs.first];
+    for (final String seg in segs.skip(1)) {
+      final String r = _fzDropNoise(
+        seg.replaceAll(_fzSep, ' ').replaceAll(_fzSpaces, ' ').trim(),
+      );
+      if (r.isNotEmpty) keep.add(r);
+    }
+    s = keep.join(' ');
+  }
+  s = s.replaceAll(_fzSep, ' ');
+  s = s.replaceAll(RegExp(r'[^a-z0-9 ]+'), ' ');
+  s = s.replaceAll(_fzSpaces, ' ').trim();
+  String principal = s;
+  if (artist) {
+    principal = s.replaceFirst(_fzFeatArtist, '').trim();
+  } else {
+    s = s.replaceFirst(_fzFeatTitle, '').trim();
+  }
+  final Set<String> tags = <String>{};
+  final String padded = ' $s ';
+  for (final String p in _fzPhrases) {
+    if (padded.contains(' $p ')) tags.add(_fzTagPhrase[p]!);
+  }
+  final List<String> nums = <String>[
+    for (final String w in s.split(' '))
+      if (_fzDigits.hasMatch(w)) w,
+  ];
+  return _FzPart(s, tags, nums, principal);
+}
+
+/// Lecturas canonicas posibles (las dos orientaciones si trae "A - B").
+List<_FzKey> _fzKeys({
+  String artist = '',
+  String title = '',
+  String filename = '',
+}) {
+  final List<_FzKey> out = <_FzKey>[];
+  if (artist.trim().isNotEmpty || title.trim().isNotEmpty) {
+    out.add(
+      _FzKey(
+        artist.trim().isEmpty ? null : _fzPart(artist, artist: true),
+        _fzPart(title, artist: false),
+      ),
+    );
+    return out;
+  }
+  String s = filename.replaceAll('\\', '/');
+  final int slash = s.lastIndexOf('/');
+  if (slash >= 0) s = s.substring(slash + 1);
+  s = s.trim();
+  while (_fpExt.hasMatch(s)) {
+    s = s.replaceFirst(_fpExt, '');
+  }
+  final bool karaoke = _fpKaraoke.hasMatch(s);
+  s = s.replaceFirst(_fpKaraoke, '');
+  s = s.replaceFirst(_nkTrackNo, '');
+  if (karaoke) s = '$s karaoke';
+  final List<String> parts = <String>[
+    for (final String p in s.split(_nkPartSplit))
+      if (p.trim().isNotEmpty) p,
+  ];
+  if (parts.isEmpty) return out;
+  if (parts.length == 1) {
+    out.add(_FzKey(null, _fzPart(parts[0], artist: false)));
+    return out;
+  }
+  final String rest = parts.skip(1).join(' ');
+  out.add(_FzKey(_fzPart(parts[0], artist: true), _fzPart(rest, artist: false)));
+  if (parts.length == 2) {
+    out.add(
+      _FzKey(_fzPart(parts[1], artist: true), _fzPart(parts[0], artist: false)),
+    );
+  }
+  return out;
+}
+
+/// Damerau-Levenshtein (una transposicion de letras vecinas cuenta 1).
+int _fzDistance(String a, String b) {
+  final int n = a.length;
+  final int m = b.length;
+  final List<List<int>> d = List<List<int>>.generate(
+    n + 1,
+    (_) => List<int>.filled(m + 1, 0),
+  );
+  for (int i = 0; i <= n; i++) {
+    d[i][0] = i;
+  }
+  for (int j = 0; j <= m; j++) {
+    d[0][j] = j;
+  }
+  for (int i = 1; i <= n; i++) {
+    for (int j = 1; j <= m; j++) {
+      final int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+      int v = d[i - 1][j] + 1;
+      if (d[i][j - 1] + 1 < v) v = d[i][j - 1] + 1;
+      if (d[i - 1][j - 1] + cost < v) v = d[i - 1][j - 1] + cost;
+      if (i > 1 &&
+          j > 1 &&
+          a[i - 1] == b[j - 2] &&
+          a[i - 2] == b[j - 1] &&
+          d[i - 2][j - 2] + 1 < v) {
+        v = d[i - 2][j - 2] + 1;
+      }
+      d[i][j] = v;
+    }
+  }
+  return d[n][m];
+}
+
+bool _fzNear(String a, String b, {required bool artist}) {
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b) return true;
+  final int la = a.length;
+  final int lb = b.length;
+  if ((la - lb).abs() > 2) return false;
+  final int len = la > lb ? la : lb;
+  if (len < (artist ? 5 : 6)) return false;
+  final int dist = _fzDistance(a, b);
+  if (len <= 11) return dist <= 1;
+  if (dist > 2) return false;
+  return 1 - dist / len >= 0.88;
+}
+
+bool _fzSameSet(Set<String> a, Set<String> b) =>
+    a.length == b.length && a.containsAll(b);
+
+bool _fzSameNums(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// DESCUBRE-3: misma cancion aunque haya erratas leves.
+bool _fzMatch(_FzKey a, _FzKey b) {
+  final _FzPart? aa = a.artist;
+  final _FzPart? ba = b.artist;
+  if (aa == null || ba == null) return false;
+  if (a.title.text.isEmpty || b.title.text.isEmpty) return false;
+  if (!_fzSameSet(a.title.tags, b.title.tags) ||
+      !_fzSameSet(aa.tags, ba.tags)) {
+    return false;
+  }
+  if (!_fzSameNums(a.title.numbers, b.title.numbers) ||
+      !_fzSameNums(aa.numbers, ba.numbers)) {
+    return false;
+  }
+  if (!_fzNear(aa.principal, ba.principal, artist: true)) return false;
+  return _fzNear(a.title.text, b.title.text, artist: false);
 }
