@@ -64,8 +64,9 @@ void main() {
     final String yml = _read('.github/workflows/release.yml');
     expect(yml.contains('DiFogo-Installer'), isFalse);
     expect(yml.contains('DiFogo-MacOS'), isFalse);
-    expect('GatoMix-Installer.exe'.allMatches(yml).length, 3);
-    expect('GatoMix-MacOS.zip'.allMatches(yml).length, 4);
+    // 3.2.80: +3 menciones en Verify Artifacts & Build Release Notes (CI-RELEASE-RESILIENT).
+    expect('GatoMix-Installer.exe'.allMatches(yml).length, 6);
+    expect('GatoMix-MacOS.zip'.allMatches(yml).length, 7);
     expect(r'name: GatoMix ${{ github.ref_name }}'.allMatches(yml).length, 3);
     expect(r'name: DiFogo ${{ github.ref_name }}'.allMatches(yml).length, 0);
     expect(yml.contains('gatomix-tv.apk'), isTrue);
