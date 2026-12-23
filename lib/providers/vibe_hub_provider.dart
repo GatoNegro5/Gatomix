@@ -1018,6 +1018,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         index: idx,
         bpmOf: (String p) => TrackTags.peek(p)?.bpm ?? 0,
       );
+      _dropUnknownExtra(b, root);
       return (buckets: b, phase2: (paths: paths, pending: pending));
     }
     DiscogsArtistIndex? discogs;
@@ -1044,12 +1045,23 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       id3ArtistOf: discogs == null ? null : (String p) => id3Artist[p],
       id3TitleOf: discogs == null ? null : (String p) => id3Title[p],
     );
+    _dropUnknownExtra(b, root);
     if (idx.dirty) {
       try {
         await idx.write();
       } catch (_) {}
     }
     return (buckets: b, phase2: null);
+  }
+
+  /// De Descargas y raices extra solo entran canciones con genero especifico;
+  /// las pistas sin clasificar (unknown) fuera de la biblioteca raiz se omiten.
+  void _dropUnknownExtra(TrackGenreBuckets b, String root) {
+    final String rootKey = stationPathKey(root).replaceAll(RegExp(r'/$'), '');
+    final String prefix = '$rootKey/';
+    b.unknown.removeWhere(
+      (String p) => !stationPathKey(p).startsWith(prefix),
+    );
   }
 
   /// LOOSE-2c: fase 2 en segundo plano (Discogs + ID3), protegida por
@@ -1146,6 +1158,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         } catch (_) {}
       }
       if (_disposed || _classifyGen != gen) return;
+      _dropUnknownExtra(b, root);
       _virtual = b;
       state = state.copyWith(
         stations: groupStations(_libraryEntries(genres), extra: b.counts()),

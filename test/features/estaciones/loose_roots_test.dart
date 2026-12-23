@@ -172,6 +172,29 @@ void main() {
         isTrue);
   });
 
+  test('includeDownloads: solo entran del genero especifico (nunca unknown)',
+      () async {
+    _mp3('$dl${_s}Marc Anthony - Vivir Mi Vida.mp3', _big);
+    _mp3('$dl${_s}Audio Sin Genero 98765.mp3', _big);
+    final ProviderContainer c = container();
+    final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
+    await hub.setIncludeDownloads(true);
+    final List<String> tropicalSalsa = await salsa(hub);
+    final List<String> tropicalTodas =
+        await hub.stationTracksFor('tropical', <String>['Salsa', 'Todas']);
+    final List<String> tropicalCumbia =
+        await hub.stationTracksFor('tropical', <String>['Cumbia']);
+    final List<String> rockTracks =
+        await hub.stationTracksFor('rock', <String>['Grunge', 'Alternativo']);
+    final List<String> ochenterasTodas =
+        await hub.stationTracksFor('ochenteras', <String>['Pop', 'Todas']);
+    expect(has(tropicalSalsa, 'Marc Anthony - Vivir Mi Vida.mp3'), isTrue);
+    expect(has(tropicalCumbia, 'Marc Anthony - Vivir Mi Vida.mp3'), isFalse);
+    expect(has(rockTracks, 'Marc Anthony - Vivir Mi Vida.mp3'), isFalse);
+    expect(has(tropicalTodas, 'Audio Sin Genero 98765.mp3'), isFalse);
+    expect(has(ochenterasTodas, 'Audio Sin Genero 98765.mp3'), isFalse);
+  });
+
   test('raiz extra dentro de la biblioteca se ignora (sin duplicar)', () async {
     _mp3('$root${_s}Salsa${_s}Otra Salsa.mp3', _big);
     final ProviderContainer c = container();
