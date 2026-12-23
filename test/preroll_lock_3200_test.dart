@@ -15,7 +15,7 @@ List<File> _q(List<String> p) => <File>[for (final String s in p) File(s)];
 
 /// A 120 -> 128: rampa de 8 s, arranque 8133 ms de pista antes de 180000.
 TempoDrift _rampedDrift() {
-  final TempoDrift d = TempoDrift()..begin(120, 1.0);
+  final TempoDrift d = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
   final double? t = d.tick(
     posMs: 180000 - 8133,
     durMs: 240000,
@@ -29,7 +29,7 @@ TempoDrift _rampedDrift() {
 
 void main() {
   test('3200 preRollActive: se compromete 1 s antes del arranque', () {
-    final TempoDrift d = TempoDrift()..begin(120, 1.0);
+    final TempoDrift d = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
     const int start = 180000 - 8133;
     double? tick(int pos) => d.tick(
       posMs: pos,
@@ -46,7 +46,7 @@ void main() {
     expect(d.preRollActive, isTrue);
     // Live DJ precarga a mas tardar ahi: max(10 s, lead + 1 s).
     expect(d.preRollArmLeadMs(128), 10000);
-    final TempoDrift wide = TempoDrift()..begin(120, 1.0);
+    final TempoDrift wide = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
     expect(wide.preRollArmLeadMs(132), 12300 + kPreRollLockLeadMs);
     expect(wide.preRollArmLeadMs(121), 10000);
     // El cruce (begin) suelta el candado.
@@ -249,7 +249,7 @@ void main() {
     );
     expect(f.midpointBlocked, isTrue);
     // Comprometida sin moverse y pareja sin plan: solo se suelta.
-    final TempoDrift c = TempoDrift()..begin(120, 1.0);
+    final TempoDrift c = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
     c.tick(
       posMs: 180000 - 9133,
       durMs: 240000,

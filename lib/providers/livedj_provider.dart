@@ -3752,23 +3752,25 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     }
 
     _incomingNatBpm = incomingBpm;
-    // 3.1.71 master lock: A sigue a su tempo; B entra al BPM de A (rate a/b)
-    // puesto en silencio antes de subir su fader. Vale para eco y filtro.
-    // 3.1.99 punto medio: A camino a m/a antes del cruce; B entra a m/b.
-    // Regla < 2 % y rango de las dos mitades: 1.0x. Si A no llego, B iguala
-    // el rate real de A. La rampa de A en curso se suelta aqui.
+    // 3.1.71 master lock (Opcion B, Gabriel 2026-12-23): A sigue a 1.0x
+    // nativo; B entra al BPM de A (rate a/b) en silencio antes del fader.
+    // 3.1.97: con < 2 % de diferencia de BPM, B entra a 1.0x sin stretch.
     _drift.cancelRamp();
     final double outRate = fadingPlayer.state.rate;
-    final MidpointEntry entry = symmetricEntry(
-      fadingBpm,
-      incomingBpm,
-      outRateNow: outRate,
-    );
+    final MidpointEntry entry = masterLockEntry(fadingBpm, incomingBpm);
     if (entry.blocked) {
       _djTrace('MIDPOINT FUERA ${entry.note}');
     } else {
-      incomingRate = entry.incomingRate;
-      _djTrace('MIDPOINT ${entry.note}');
+      incomingRate = transparentLockRate(
+        fadingBpm,
+        incomingBpm,
+        entry.incomingRate,
+      );
+      if (incomingRate != entry.incomingRate) {
+        _djTrace('SIN STRETCH (<2% BPM) 1.000x');
+      } else {
+        _djTrace('MIDPOINT ${entry.note}');
+      }
     }
     _mix.setRampBpm(
       _incomingNatBpm > 0 && incomingRate > 0
@@ -4326,7 +4328,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       _driftNextPath = null;
 
       _releaseMix();
-      _startPostMixRecovery(incomingPlayer, bpm: _incomingNatBpm);
+      _startPostMixRecovery(incomingPlayer);
       if (_radioOffAfterFade) {
         _radioOffAfterFade = false;
         if (state.radioOn || _radioFreeze != null) _turnRadioOff();

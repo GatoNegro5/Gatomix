@@ -56,7 +56,7 @@ void main() {
     final String ld = _read('lib/providers/livedj_provider.dart');
     // 3.1.99: la regla < 2 % vive en el plan simetrico de los dos motores.
     expect(am.contains('symmetricEntry('), isTrue);
-    expect(ld.contains('symmetricEntry('), isTrue);
+    expect(ld.contains('transparentLockRate('), isTrue);
     final String td = _read('lib/core/audio/tempo_drift.dart');
     expect(td.contains('bpmNoStretch(a, b)'), isTrue);
   });

@@ -57,13 +57,9 @@ void main() {
         );
         if (next != null) rate = next;
       }
-      // 3.1.99: A llega a m/a en la entrada de B; con < 2 % no se mueve.
+      // Opcion B (Gabriel 2026-12-23): master lock v3.1.71 - A se queda en 1.0x.
       final SymmetricTempoPlan plan = symmetricTempoPlan(pair.$1, pair.$2);
-      expect(
-        rate,
-        closeTo(plan.active ? plan.outRate : 1.0, 1e-9),
-        reason: 'A al punto medio: $pair',
-      );
+      expect(rate, 1.0, reason: 'A sin rampa previa (1.0x nativo): $pair');
       // B entra al mismo BPM_mid (m/b).
       final MidpointEntry e = midpointEntry(pair.$1, pair.$2);
       expect(e.blocked, isFalse);
@@ -115,9 +111,9 @@ void main() {
       isFalse,
     );
     expect(engine.contains('if (dnaOutExtra != null) {'), isTrue);
-    // 3.1.99: punto medio simetrico (antes master lock a/b).
-    expect(ld.contains('symmetricEntry('), isTrue);
-    expect(ld.contains('masterLockEntry(fadingBpm, incomingBpm)'), isFalse);
+    // Opcion B (Gabriel 2026-12-23): Live DJ vuelve a master lock v3.1.71 + <2% v3.1.97.
+    expect(ld.contains('masterLockEntry(fadingBpm, incomingBpm)'), isTrue);
+    expect(ld.contains('transparentLockRate('), isTrue);
     final int setRate = ld.indexOf(
       'await incomingPlayer.setRate(incomingRate);',
     );

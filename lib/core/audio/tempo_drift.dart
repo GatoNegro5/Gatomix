@@ -430,9 +430,10 @@ class TempoDrift {
   bool midpointBlocked = false;
   String midpointNote = '';
 
-  /// 3.1.99: true = la saliente camina en linea recta (0.5 BPM/s) hasta el
-  /// punto medio antes del cruce (se levanta el veto de 3.1.71).
-  bool outgoingRamp = true;
+  /// Opcion B (Gabriel 2026-12-23): master lock (v3.1.71) - la saliente A
+  /// se queda en 1.0x nativo (sin rampa previa ni scaletempo2). Solo B
+  /// iguala el BPM de A en silencio antes del fader.
+  bool outgoingRamp = false;
 
   /// 3.1.99: la rampa armada es lineal en pasos de [kTempoRampStepMs].
   bool rampLinear = false;
@@ -457,6 +458,7 @@ class TempoDrift {
   /// 3.2.0: cuanto antes del punto de mezcla hay que tener la siguiente
   /// precargada: el mayor entre [floorMs] y el arranque comprometido.
   int preRollArmLeadMs(double nextBpm, {int floorMs = 10000}) {
+    if (!outgoingRamp) return floorMs;
     final SymmetricTempoPlan plan = symmetricTempoPlan(natural, nextBpm);
     if (!plan.active) return floorMs;
     return max(floorMs, plan.leadTrackMs + kPreRollLockLeadMs);

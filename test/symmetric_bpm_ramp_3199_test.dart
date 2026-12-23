@@ -28,7 +28,7 @@ Future<void> _case(double a, double b, int deltaS) async {
   // Pre-rampa: arranca delta s reales antes de la entrada (en pista,
   // rampMs * (1 + m/a) / 2) y termina en m/a.
   const int entry = 180000;
-  final TempoDrift drift = TempoDrift();
+  final TempoDrift drift = TempoDrift()..outgoingRamp = true;
   drift.begin(a, 1.0);
   final int start = entry - plan.leadTrackMs;
   expect(
@@ -112,7 +112,7 @@ void main() {
     expect(p.rampMs, 0);
     expect(midpointEntry(128, 129.5).incomingRate, 1.0);
     expect(midpointEntry(128, 129.5).blocked, isFalse);
-    final TempoDrift d = TempoDrift()..begin(128, 1.0);
+    final TempoDrift d = TempoDrift()..outgoingRamp = true..begin(128, 1.0);
     for (int pos = 160000; pos <= 180000; pos += 100) {
       expect(
         d.tick(
@@ -136,7 +136,7 @@ void main() {
     final MidpointEntry e = midpointEntry(100, 130);
     expect(e.blocked, isTrue);
     expect(e.incomingRate, 1.0);
-    final TempoDrift d = TempoDrift()..begin(100, 1.0);
+    final TempoDrift d = TempoDrift()..outgoingRamp = true..begin(100, 1.0);
     expect(
       d.tick(
         posMs: 179000,
@@ -151,7 +151,7 @@ void main() {
   });
 
   test('3199 tarde (menos de delta s): se comprime, B iguala a A', () {
-    final TempoDrift d = TempoDrift()..begin(120, 1.0);
+    final TempoDrift d = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
     final double? t = d.tick(
       posMs: 176000,
       durMs: 240000,
@@ -165,7 +165,7 @@ void main() {
     final MidpointEntry e = symmetricEntry(120, 128, outRateNow: 1.0);
     expect(e.incomingRate, closeTo(120 / 128, 1e-12));
     // Menos de 200 ms: no se mueve.
-    final TempoDrift late = TempoDrift()..begin(120, 1.0);
+    final TempoDrift late = TempoDrift()..outgoingRamp = true..begin(120, 1.0);
     expect(
       late.tick(
         posMs: 179900,
@@ -181,14 +181,12 @@ void main() {
   test('3199 fuentes: dos motores con punto medio y vuelta por BPM', () {
     final String am = _read('lib/providers/automix_provider.dart');
     final String ld = _read('lib/providers/livedj_provider.dart');
-    for (final String src in <String>[am, ld]) {
-      expect(src.contains('symmetricEntry('), isTrue);
-      expect(src.contains('_drift.cancelRamp();'), isTrue);
-      expect(src.contains('postMixRecoveryMs(from, bpm: bpm)'), isTrue);
-      expect(src.contains('!_postMix.running'), isTrue);
-      expect(src.contains('masterLockEntry(fadingBpm, incomingBpm)'), isFalse);
-    }
+    // Automix conserva symmetricEntry; Live DJ usa master lock (Opcion B).
+    expect(am.contains('symmetricEntry('), isTrue);
     expect(am.contains('state.customMixOutMs - kDawnLeadMs'), isTrue);
-    expect(ld.contains('bpm: _incomingNatBpm'), isTrue);
+    expect(ld.contains('masterLockEntry(fadingBpm, incomingBpm)'), isTrue);
+    expect(ld.contains('transparentLockRate('), isTrue);
+    expect(ld.contains('_startPostMixRecovery(incomingPlayer);'), isTrue);
+    expect(TempoDrift().outgoingRamp, isFalse);
   });
 }

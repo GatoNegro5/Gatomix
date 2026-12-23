@@ -45,7 +45,10 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/audio/mix_pause.dart': 'da9a4afc0e6d6ff6',
     'lib/core/audio/phase_lock.dart': '4cbd9f38897ef2d1',
     'lib/core/audio/playback_owner.dart': 'a2f48f43658875b1',
-    'lib/core/audio/tempo_drift.dart': 'd642bcc6b4432e2e',
+    // Opcion B (autorizado por Gabriel 2026-12-23): master lock v3.1.71,
+    // outgoingRamp = false (A a 1.0x nativo, sin rampa previa ni scaletempo2).
+    // Antes: d642bcc6b4432e2e.
+    'lib/core/audio/tempo_drift.dart': '3ebf4f61bb00c308',
     'lib/core/display_bpm.dart': 'eb478c5254257b79',
     // MIX-3221-RESTORE (autorizado por Gabriel sobre HEAD): dna_mix.dart vuelve
     // a la mezcla de v3.2.21 (7fe371a, blob 39a9b9f). Antes: b84435ca9773e056.
@@ -71,7 +74,10 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // vuelve a la mezcla de v3.2.21 (cue 10 s, 65/80/75 %, Mix -30 s, sin
     // arranque en frio), conservando Fiesta, DIF-51 A/B2, DIF-87 y el
     // fallback mpvDur. Antes: 97f83ef46acb0bb2.
-    'lib/providers/livedj_provider.dart': '09aaf98844098ef9',
+    // Opcion B (autorizado por Gabriel 2026-12-23): masterLockEntry +
+    // transparentLockRate (<2%) y post-mix recovery 4-8 s (A a 1.0x).
+    // Antes: 09aaf98844098ef9.
+    'lib/providers/livedj_provider.dart': '90f1b64fcf245555',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 
