@@ -28,7 +28,6 @@ const List<String> _momento = <String>[
   'HipHop',
   'Electrónica',
   'R&B',
-  'Todas las Demás Nuevas',
 ];
 
 void main() {

@@ -90,7 +90,6 @@ void main() {
       'HipHop',
       'Electrónica',
       'R&B',
-      'Todas las Demás Nuevas',
     ]);
     expect(st[2].subGenres, <String>[
       'Salsa',
@@ -172,8 +171,8 @@ void main() {
     expect(find.text('Actualidad Ingles'), findsNothing);
     await tester.tap(find.byKey(const Key('vibe-hub-st-momento')));
     await tester.pump();
-    // 3.1.69: visto maestro de Momento + sus 6 sub-generos.
-    expect(find.byIcon(Icons.check_box), findsNWidgets(7));
+    // 3.1.69 / 2026-12-23: visto maestro de Momento + sus 5 sub-generos (sin Todas las Demas Nuevas).
+    expect(find.byIcon(Icons.check_box), findsNWidgets(6));
     expect(find.text('Actualidad Espanol'), findsNothing);
     expect(find.text('Actualidad Ingles'), findsNothing);
     final Finder pop = find.byKey(const Key('vibe-hub-cat-Pop'));

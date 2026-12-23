@@ -59,7 +59,6 @@ const List<UniversalStation> kUniversalStations = <UniversalStation>[
     StationSub('HipHop', 'Hip Hop Rap hits'),
     StationSub('Electrónica', 'Electrónica EDM hits'),
     StationSub('R&B', 'R&B hits'),
-    StationSub('Todas las Demás Nuevas', 'nuevos éxitos musicales'),
   ]),
   UniversalStation('ochenteras', 'Ochenteras', <StationSub>[
     StationSub('Disco', 'Disco 80s hits'),
@@ -148,8 +147,7 @@ MapEntry<String, String>? stationSubOf(String folder) {
     if (stationSlug(u.title).toLowerCase() == slug) return null;
   }
   final MapEntry<String, String>? raw = _stationSubOfRaw(folder);
-  if (isGenericMusicFolder(folder) &&
-      (raw == null || raw.value == 'Todas las Demás Nuevas')) {
+  if (isGenericMusicFolder(folder) && raw == null) {
     return null;
   }
   return raw;
@@ -244,8 +242,10 @@ MapEntry<String, String>? _stationSubOfRaw(String folder) {
     if (_rapWord.hasMatch(f)) return m('momento', 'HipHop');
     if (f.contains('electr')) return m('momento', 'Electrónica');
     if (_has(f, <String>['r&b', 'rnb'])) return m('momento', 'R&B');
-    if (_has(f, <String>['actualidad', 'pop'])) return m('momento', 'Pop');
-    return m('momento', 'Todas las Demás Nuevas');
+    if (_has(f, <String>['actualidad', 'pop', 'urban'])) {
+      return m('momento', 'Pop');
+    }
+    return null;
   }
   return null;
 }
@@ -2352,7 +2352,7 @@ class TrackGenreClassifier {
     if (k != null) return _is80s(year) ? _to80s(k) : k;
     if (_is80s(year)) return const TrackGenre('ochenteras', 'Pop', 2);
     if (year != null && year >= 2018) {
-      return const TrackGenre('momento', 'Todas las Demás Nuevas', 2);
+      return const TrackGenre('momento', 'Pop', 2);
     }
     // Nivel 3: carpeta contenedora especifica (la mas cercana).
     for (int i = dirs.length - 1; i >= 0; i--) {
