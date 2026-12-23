@@ -28,6 +28,7 @@ class DjDesktopSlots {
   const DjDesktopSlots({
     required this.modeTabs,
     required this.leading,
+    this.internetButton,
     required this.lyricsButton,
     required this.menu,
     required this.cover,
@@ -45,6 +46,7 @@ class DjDesktopSlots {
 
   /// Boton que muestra u oculta el panel de estaciones.
   final Widget leading;
+  final Widget? internetButton;
   final Widget lyricsButton;
 
   /// Menu de opciones (tres puntos).
@@ -153,6 +155,10 @@ class DjDesktopScreen extends StatelessWidget {
                   const SizedBox(width: 12),
                   slots.modeTabs,
                   const Spacer(),
+                  if (slots.internetButton != null) ...<Widget>[
+                    slots.internetButton!,
+                    const SizedBox(width: 4),
+                  ],
                   slots.lyricsButton,
                   const SizedBox(width: 4),
                   slots.menu,

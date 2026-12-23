@@ -401,5 +401,10 @@ void djRegisterMenuPorts() {
         .setFiestaDance(FiestaDanceMode.values[i]),
     openReview: (BuildContext c) => showFiestaReviewDialog(c),
     openInbox: djMenuOpenInbox!,
+    internetOn: r.watch(
+      vibeHubProvider.select((VibeHubState h) => h.radioInternet),
+    ),
+    setInternet: (bool on) =>
+        r.read(vibeHubProvider.notifier).setRadioInternet(on),
   );
 }

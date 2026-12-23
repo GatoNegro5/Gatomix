@@ -9,8 +9,7 @@ import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/ui/widgets/approx_lyric_icon.dart';
-import 'package:gatomix/ui/workspaces/dj_mode_bar.dart'
-    show DjLyricsPanel, djLyricsReady;
+import 'package:gatomix/ui/workspaces/dj_mode_bar.dart' show djLyricsReady;
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
 import 'package:gatomix/ui/workspaces/livedj_layout.dart'
     show liveDjNowNextPaths;
@@ -189,6 +188,9 @@ class DjDesktopHost extends ConsumerWidget {
           color: Colors.white70,
         ),
       ),
+      internetButton: mode == DjMode.radio
+          ? const DjDesktopInternetButton()
+          : null,
       lyricsButton: const DjDesktopLyricsButton(),
       menu: const DjOptionsMenu(),
       cover: DjCover(artist: now.artist),
@@ -276,12 +278,11 @@ class _CueButton extends ConsumerWidget {
   }
 }
 
-/// LYRICS-UI-1: Radio usa su visor de altura variable; Automix, Fiesta y
-/// los demas modos conservan DjLyricsPanel.
+/// LYRICS-UI-1 / 2026-12-23: Radio, Automix y Fiesta en escritorio usan el
+/// visor de altura variable para evitar solape/recorte al envolver lineas.
+/// La rueda TheaterLyricsView (Mix con Letra) queda intacta.
 @visibleForTesting
-Widget djDesktopLyricsFor(DjMode mode) => mode == DjMode.radio
-    ? const RadioLyricsView(fill: true)
-    : const DjLyricsPanel(fill: true);
+Widget djDesktopLyricsFor(DjMode mode) => const RadioLyricsView(fill: true);
 
 /// Plataforma de escritorio para la pantalla nueva (Windows, macOS, Linux).
 bool djIsDesktopOs() {

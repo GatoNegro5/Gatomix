@@ -19,6 +19,8 @@ class DjMenuPorts {
     required this.setDance,
     required this.openReview,
     required this.openInbox,
+    this.internetOn = true,
+    this.setInternet,
   });
 
   /// 0 Auto, 1 Manual, 2 Todas.
@@ -27,6 +29,8 @@ class DjMenuPorts {
   final ValueChanged<int> setDance;
   final void Function(BuildContext context) openReview;
   final void Function(BuildContext context) openInbox;
+  final bool internetOn;
+  final Future<void> Function(bool on)? setInternet;
 }
 
 /// Puertos del menu; los fija la pantalla Dj al arrancar.
@@ -259,6 +263,43 @@ class DjDesktopLyricsButton extends ConsumerWidget {
           color: on ? GatoMixTheme.syncActive : Colors.white70,
           fontSize: 14,
           fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Boton Internet junto a Letras en modo Radio (escritorio): activa o apaga
+/// la descarga de musica nueva de la Red del mismo genero (vibeHub.radioInternet).
+class DjDesktopInternetButton extends ConsumerWidget {
+  const DjDesktopInternetButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final DjMenuPorts? ports = djMenuPortsBuilder?.call(ref);
+    final bool on = ports?.internetOn ?? true;
+    return Tooltip(
+      message: on
+          ? 'Nuevas de Internet: encendido (baja música nueva de la Red del mismo género)'
+          : 'Nuevas de Internet: apagado (solo tu biblioteca local)',
+      child: TextButton.icon(
+        key: const Key('radio-internet-toggle'),
+        onPressed: ports?.setInternet == null
+            ? null
+            : () => ports!.setInternet!(!on),
+        icon: Icon(
+          on ? Icons.public : Icons.public_off,
+          key: Key(on ? 'radio-internet-on' : 'radio-internet-off'),
+          size: 20,
+          color: on ? GatoMixTheme.syncActive : Colors.white54,
+        ),
+        label: Text(
+          'Internet',
+          style: TextStyle(
+            color: on ? GatoMixTheme.syncActive : Colors.white54,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

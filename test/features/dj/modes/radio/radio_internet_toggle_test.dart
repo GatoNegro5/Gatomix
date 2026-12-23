@@ -1,4 +1,4 @@
-﻿// 3.2.58 (Gabriel 2026-12-09): en Radio (Android) el encabezado muestra un
+// 3.2.58 (Gabriel 2026-12-09): en Radio (Android) el encabezado muestra un
 // icono grande 'Nuevas de Internet' (clave radio-internet-toggle) que enciende y
 // apaga las novedades y se guarda. No existe en Fiesta/Automix ni en escritorio.
 import 'dart:io';
@@ -204,10 +204,39 @@ void main() {
     await drain(t);
   });
 
-  testWidgets('Windows: no hay icono grande de la Radio movil', (
+  testWidgets('Windows Radio: muestra Internet junto a Letras y lo guarda', (
     WidgetTester t,
   ) async {
     await pumpAt(t, const Size(1600, 900), os: TargetOs.windows);
+    final Finder toggle = find.byKey(const Key('radio-internet-toggle'));
+    final Finder lyrics = find.byKey(const Key('dj-lyrics-toggle'));
+    expect(toggle, findsOneWidget);
+    expect(lyrics, findsOneWidget);
+    expect(t.getRect(toggle).right, lessThanOrEqualTo(t.getRect(lyrics).left));
+    final ProviderContainer c = ProviderScope.containerOf(
+      t.element(find.byKey(const Key('radio-screen'))),
+    );
+    final bool before = c.read(vibeHubProvider).radioInternet;
+    await t.tap(toggle);
+    await settle(t);
+    expect(c.read(vibeHubProvider).radioInternet, !before);
+    expect(savedInternet(), !before, reason: 'se guarda en disco');
+    await t.tap(toggle);
+    await settle(t);
+    expect(c.read(vibeHubProvider).radioInternet, before);
+    expect(t.takeException(), isNull);
+    await drain(t);
+  });
+
+  testWidgets('Windows sin Radio (Automix/Fiesta): no aparece Internet', (
+    WidgetTester t,
+  ) async {
+    await pumpAt(
+      t,
+      const Size(1600, 900),
+      os: TargetOs.windows,
+      radioOn: false,
+    );
     expect(find.byKey(const Key('radio-internet-toggle')), findsNothing);
     await drain(t);
   });

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/features/dj/modes/radio/ui/radio_lyrics_view.dart';
 import 'package:gatomix/features/dj/shared/ui/dj_desktop_host.dart';
 import 'package:gatomix/providers/dj_ui_provider.dart';
-import 'package:gatomix/ui/workspaces/dj_mode_bar.dart' show DjLyricsPanel;
+
 
 const String _long =
     'Y aunque pase el tiempo yo te sigo esperando en la misma esquina '
@@ -106,13 +106,15 @@ void main() {
     expect(find.byType(Text), findsNothing);
   });
 
-  test('aislamiento: Radio usa RadioLyricsView; Automix y Fiesta DjLyricsPanel', () {
-    final Widget radio = djDesktopLyricsFor(DjMode.radio);
-    expect(radio, isA<RadioLyricsView>());
-    expect((radio as RadioLyricsView).fill, isTrue);
-    final Widget automix = djDesktopLyricsFor(DjMode.automix);
-    expect(automix, isA<DjLyricsPanel>());
-    expect((automix as DjLyricsPanel).fill, isTrue);
-    expect(djDesktopLyricsFor(DjMode.fiesta), isA<DjLyricsPanel>());
+  test('escritorio: Radio, Automix y Fiesta usan RadioLyricsView sin distorsion', () {
+    for (final DjMode m in <DjMode>[
+      DjMode.radio,
+      DjMode.automix,
+      DjMode.fiesta,
+    ]) {
+      final Widget w = djDesktopLyricsFor(m);
+      expect(w, isA<RadioLyricsView>());
+      expect((w as RadioLyricsView).fill, isTrue);
+    }
   });
 }
