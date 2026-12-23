@@ -270,18 +270,8 @@ class DjDesktopScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
-                model.title,
-                key: _k('title'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 44,
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
-                ),
-              ),
+              DjFitTitle(model.title, textKey: _k('title')),
+
               const SizedBox(height: 4),
               Row(
                 children: <Widget>[
@@ -732,6 +722,85 @@ class _DeskProgressState extends State<_DeskProgress> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Titulo de la pantalla Dj de escritorio: el mas grande que quepa (44 -> 32
+/// en una linea) y, si el nombre es largo, hasta 2 lineas (32 -> 26) para
+/// que se lea completo como en Spotify/Apple Music. La elipsis queda solo
+/// como ultimo recurso (a 26 px y 2 lineas). Flutter puro: LayoutBuilder +
+/// TextPainter, sin paquetes.
+class DjFitTitle extends StatelessWidget {
+  const DjFitTitle(this.text, {super.key, this.textKey});
+
+  final String text;
+
+  /// Llave del Text interno (las pruebas leen su estilo y lineas).
+  final Key? textKey;
+
+  static const double maxSize = 44;
+  static const double oneLineMin = 32;
+  static const double minSize = 26;
+
+  /// Tamano y lineas que le tocan a [text] en [width] px.
+  @visibleForTesting
+  static ({double size, int lines}) fit(
+    String text,
+    double width,
+    TextStyle base,
+    TextScaler scaler,
+  ) {
+    bool fits(double size, int lines) {
+      final TextPainter p = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: base.copyWith(fontSize: size),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: lines,
+      )..layout(maxWidth: width);
+      final bool ok = !p.didExceedMaxLines;
+      p.dispose();
+      return ok;
+    }
+
+    for (double s = maxSize; s >= oneLineMin; s -= 2) {
+      if (fits(s, 1)) return (size: s, lines: 1);
+    }
+    for (double s = oneLineMin; s >= minSize; s -= 2) {
+      if (fits(s, 2)) return (size: s, lines: 2);
+    }
+    return (size: minSize, lines: 2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const TextStyle style = TextStyle(
+      color: Colors.white,
+      fontSize: maxSize,
+      fontWeight: FontWeight.w800,
+      height: 1.15,
+    );
+    final TextStyle base = DefaultTextStyle.of(context).style.merge(style);
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (BuildContext _, BoxConstraints c) {
+        final ({double size, int lines}) f = fit(
+          text,
+          c.maxWidth,
+          base,
+          scaler,
+        );
+        return Text(
+          text,
+          key: textKey,
+          maxLines: f.lines,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(fontSize: f.size),
+        );
+      },
     );
   }
 }

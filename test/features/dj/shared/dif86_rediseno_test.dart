@@ -374,7 +374,9 @@ void main() {
             final Text title = t.widget<Text>(
               find.byKey(const Key('fiesta-title')),
             );
-            expect(title.style?.fontSize ?? 0, greaterThanOrEqualTo(40));
+            // Gabriel 2026-12-23: el titulo se ajusta (44 a 26 px, hasta 2 lineas) para
+            // leerse completo; ver dj_fit_title_test.dart.
+            expect(title.style?.fontSize ?? 0, greaterThanOrEqualTo(26));
             final Text artist = t.widget<Text>(
               find.byKey(const Key('fiesta-artist')),
             );
