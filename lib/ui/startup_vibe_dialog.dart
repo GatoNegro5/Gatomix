@@ -143,7 +143,19 @@ StartupResumePlan startupResumePlan(
                 )),
     StartupResumeRoute.radioGenres => st,
     StartupResumeRoute.folders => fo,
-    StartupResumeRoute.radioFallback => st,
+    // 3.2.83: Radio sin pista en la sesion de la estacion pero con pista
+    // guardada en Live DJ y estacion activa: se pregunta igual con esa pista
+    // (antes caia al selector de generos).
+    StartupResumeRoute.radioFallback =>
+      st ??
+          (liveHas && hub.savedActiveStation() != null
+              ? StationResumeInfo(
+                  hub.savedActiveStation()!,
+                  stationTitleOf(hub.savedActiveStation()!),
+                  live!.current!,
+                  live.positionMs,
+                )
+              : null),
   };
   return StartupResumePlan(route, info);
 }
@@ -173,6 +185,16 @@ Future<void> runStartupResume(
         await ref.read(djUiProvider.notifier).setMode(DjMode.radio);
       }
       await hub.setListenTab(kListenTabGenres);
+      // 3.2.83: la sesion de la estacion no tiene pista pero Live DJ ya
+      // restauro la suya: seguir es dejarla donde quedo, sin rearmar la
+      // estacion (resumeActive caeria a playStation).
+      if (hub.resumeInfo() == null &&
+          (hub.savedLiveSnapshot()?.current ?? '').isNotEmpty) {
+        if (!ref.read(stationLivePlayingProvider)) {
+          await hub.toggleStationPause();
+        }
+        return;
+      }
       await hub.resumeActive();
   }
 }
