@@ -112,8 +112,11 @@ class LyricVocalMap {
       var validWords = 0;
       var firstMs = 1 << 62;
       var lastMs = -1;
+      final Set<int> annotations = _nonVocalAnnotationIndexes(list);
 
-      for (final dynamic entry in list) {
+      for (var idx = 0; idx < list.length; idx++) {
+        if (annotations.contains(idx)) continue;
+        final dynamic entry = list[idx];
         if (entry is! List || entry.length < 3) continue;
         final dynamic s0 = entry[0];
         final dynamic s1 = entry[1];
@@ -234,6 +237,112 @@ class _LrcEvent {
 final RegExp _lrcStampRe = RegExp(r'\[(\d{1,3}):(\d{2})\.(\d{2,3})\]');
 final RegExp _anyTagRe = RegExp(r'\[[^\]]*\]');
 final RegExp _hasAlnum = RegExp(r'[A-Za-z0-9áéíóúÁÉÍÓÚñÑüÜ]');
+
+/// 3.2.83 (decision de Gabriel 2026-12-24): anotaciones NO cantadas que whisper
+/// escribe en los archivos de palabras (p. ej. " (upbeat", "[Música]", "PLAYING]").
+/// Lista blanca explicita: solo estos descriptores se descartan; la letra
+/// cantada entre parentesis ("( Gloria )", "(Sin el amor)", "(hello)") se
+/// conserva. Las palabras sueltas sin parentesis ni corchetes ("solo",
+/// "silencio", "crowd") nunca se tocan porque pueden ser letra cantada.
+const Set<String> _kNonVocalDescriptors = <String>{
+  'upbeat',
+  'futuristic',
+  'música',
+  'music',
+  'aplausos',
+  'applause',
+  'gasps',
+  'blank_audio',
+  'playing',
+  'car engine rumbling',
+  'risas',
+  'risa',
+  'laughing',
+  'crowd',
+  'audience',
+  'breathing',
+  'whooshing',
+  'screaming',
+  'chanting',
+  'speaking',
+  'silencio',
+  'instrumental',
+  'solo',
+  'cantan',
+};
+
+/// Maximo de tokens siguientes en los que se busca el cierre de una anotacion.
+const int _kAnnotationLookahead = 4;
+
+final RegExp _kAnnotationOpenRe = RegExp(r'[\(\[]');
+final RegExp _kAnnotationCloseRe = RegExp(r'[\)\]]');
+final RegExp _kAnnotationBracketsRe = RegExp(r'[\(\)\[\]]');
+
+String _annotationCore(String token) => token
+    .toLowerCase()
+    .replaceAll(_kAnnotationBracketsRe, ' ')
+    .split(RegExp(r'\s+'))
+    .where((String s) => s.isNotEmpty)
+    .join(' ');
+
+String? _annotationTokenAt(List<dynamic> list, int i) {
+  if (i < 0 || i >= list.length) return null;
+  final dynamic e = list[i];
+  if (e is! List || e.length < 3) return null;
+  return '${e[2]}'.trim();
+}
+
+/// Indices de [list] que son anotaciones no vocales de whisper.
+Set<int> _nonVocalAnnotationIndexes(List<dynamic> list) {
+  final Set<int> drop = <int>{};
+  final int n = list.length;
+  for (var i = 0; i < n; i++) {
+    final String? w = _annotationTokenAt(list, i);
+    if (w == null || w.isEmpty) continue;
+    final RegExpMatch? open = _kAnnotationOpenRe.firstMatch(w);
+    if (open != null) {
+      final bool closedHere =
+          _kAnnotationCloseRe.firstMatch(w.substring(open.end)) != null;
+      if (closedHere) {
+        // Anotacion completa en un token: "[Música]", "(screaming)".
+        if (_kNonVocalDescriptors.contains(_annotationCore(w))) drop.add(i);
+        continue;
+      }
+      // Abre sin cerrar: buscar el cierre en los 4 tokens siguientes.
+      var closeAt = -1;
+      for (var k = i + 1; k < n && k <= i + _kAnnotationLookahead; k++) {
+        final String? wk = _annotationTokenAt(list, k);
+        if (wk == null) continue;
+        if (_kAnnotationCloseRe.hasMatch(wk)) {
+          closeAt = k;
+          break;
+        }
+        if (_kAnnotationOpenRe.hasMatch(wk)) break;
+      }
+      if (closeAt > i) {
+        final String joined = <String>[
+          for (var k = i; k <= closeAt; k++) _annotationTokenAt(list, k) ?? '',
+        ].join(' ');
+        if (_kNonVocalDescriptors.contains(_annotationCore(joined))) {
+          for (var k = i; k <= closeAt; k++) {
+            drop.add(k);
+          }
+          i = closeAt;
+        }
+        continue;
+      }
+      // Sin cierre ("(upbeat"): descartar solo este token si es descriptor.
+      if (_kNonVocalDescriptors.contains(_annotationCore(w))) drop.add(i);
+      continue;
+    }
+    // Cierre sin apertura en el mismo token ("PLAYING]"): solo si es descriptor.
+    if (_kAnnotationCloseRe.hasMatch(w) &&
+        _kNonVocalDescriptors.contains(_annotationCore(w))) {
+      drop.add(i);
+    }
+  }
+  return drop;
+}
 
 int _stampMs(RegExpMatch m) {
   final int min = int.parse(m.group(1)!);
