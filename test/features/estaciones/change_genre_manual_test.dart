@@ -297,8 +297,9 @@ void main() {
         }
       }
       expect(kUniversalStations.length, 7);
-      // El catalogo tiene 35 subgeneros (6+7+6+4+5+3+4).
-      expect(subs, 35);
+      // 2026-12-23: el catalogo tiene 34 subgeneros (5+7+6+4+5+3+4), sin
+      // 'Todas las Demas Nuevas' de Musica del Momento (quitado a proposito).
+      expect(subs, 34);
       expect(
         kUniversalStations.fold<int>(0, (int n, UniversalStation s) => n + s.subs.length),
         subs,

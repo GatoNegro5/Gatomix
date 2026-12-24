@@ -151,7 +151,13 @@ void main() {
         expect(stationFallbackSub(k), 'Todas', reason: k);
       }
       for (final UniversalStation u in kUniversalStations) {
-        expect(stationFallbackSub(u.key), isNotNull, reason: u.key);
+        // 2026-12-23: Musica del Momento ya no tiene 'Todas las Demas Nuevas'
+        // (quitado a proposito); no tiene bucket general y su fallback es null.
+        if (u.key == 'momento') {
+          expect(stationFallbackSub(u.key), isNull, reason: u.key);
+        } else {
+          expect(stationFallbackSub(u.key), isNotNull, reason: u.key);
+        }
       }
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
