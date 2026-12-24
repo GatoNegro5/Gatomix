@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'audio_path.dart';
 import 'gatomix_store.dart';
+import 'lyric_vocal_map.dart';
 
 /// Sección de `.gatomix.json` con el perfil de Phrase 8.
 /// No vive dentro de `djMetadata`: ese mapa solo guarda BPM y tonalidad.
@@ -229,6 +230,8 @@ PhrasePlan planPhrase8({
   required double incomingRate,
   PhraseTrack? outgoing,
   PhraseTrack? incoming,
+  LyricVocalMap? outgoingLyrics,
+  LyricVocalMap? incomingLyrics,
   bool lockExit = false,
 }) {
   final int mixLo = outDurationMs <= 0 ? 0 : (outDurationMs * 0.60).round();
@@ -308,14 +311,47 @@ PhrasePlan planPhrase8({
     incomingBpm: inBpm >= 60 ? inBpm : incomingBpm,
     incomingRate: incomingRate,
   );
+  final int fadeMs = phraseGridFadeMs(
+    bpm: sounded,
+    instrumental: instrumental,
+    durationMs: inDurationMs > 0 ? inDurationMs : cueDur,
+  );
+  if (!lockExit && outgoing != null && outgoingLyrics != null) {
+    final int? lyricOut = bestLyricOutgoingDownbeat(
+      phraseStartsMs: <int>[
+        for (final PhrasePhrase p in outgoing.phrases) p.startMs,
+      ],
+      lyrics: outgoingLyrics,
+      outDurationMs: outDurationMs,
+      windowMs: fadeMs,
+      anchorMs: mixOut,
+    );
+    if (lyricOut != null) {
+      mixOut = lyricOut;
+      energyExit = outgoing.outroMs == lyricOut;
+    }
+  }
+  if (incomingLyrics != null) {
+    final int? earlyCue = earlyLyricIncomingCue(
+      lyrics: incomingLyrics,
+      fadeMs: fadeMs,
+      durationMs: cueDur,
+      bpm: inBpm,
+      beatMs: incoming?.beatMs ?? 0,
+      phraseStartsMs: incoming == null
+          ? const <int>[]
+          : <int>[for (final PhrasePhrase p in incoming.phrases) p.startMs],
+      currentCueMs: cue,
+    );
+    if (earlyCue != null) {
+      cue = earlyCue;
+      phraseEntry = incoming != null && incoming.hitsDownbeat(earlyCue);
+    }
+  }
   return PhrasePlan(
     mixOutMs: mixOut,
     cueInMs: cue,
-    fadeMs: phraseGridFadeMs(
-      bpm: sounded,
-      instrumental: instrumental,
-      durationMs: inDurationMs > 0 ? inDurationMs : cueDur,
-    ),
+    fadeMs: fadeMs,
     energyExit: energyExit,
     phraseEntry: phraseEntry,
     instrumental: instrumental,

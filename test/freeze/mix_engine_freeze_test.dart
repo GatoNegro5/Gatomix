@@ -52,13 +52,17 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/display_bpm.dart': 'eb478c5254257b79',
     // MIX-3221-RESTORE (autorizado por Gabriel sobre HEAD): dna_mix.dart vuelve
     // a la mezcla de v3.2.21 (7fe371a, blob 39a9b9f). Antes: b84435ca9773e056.
-    'lib/core/dna_mix.dart': 'b84435ca9773e056',
+    // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
+    // 11:43, solo punto de inicio). Antes: b84435ca9773e056.
+    'lib/core/dna_mix.dart': '8599d0799fa15ff0',
     'lib/core/exact_mix.dart': '417e10c3138ce0ba',
     'lib/core/fiesta_set_mix.dart': 'f95ca94aa92d340c',
     'lib/core/genre_mix_fx.dart': '7d84a6ed86e3f6fb',
     'lib/core/livedj_next.dart': '00ddd512af9ddb6c',
     'lib/core/livedj_order.dart': '3d8ae8ae4807882b',
-    'lib/core/phrase_grid.dart': '6bca911e5c24156e',
+    // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
+    // 11:43, solo punto de inicio). Antes: 6bca911e5c24156e.
+    'lib/core/phrase_grid.dart': '7d473669d721d30a',
     'lib/core/queue_bpm.dart': 'cf0d26dc49302413',
     'lib/core/stored_grid.dart': '1d2f2528c5642d7b',
     'lib/providers/automix_provider.dart': '83a067146852ce95',
@@ -77,7 +81,9 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // Opcion B (autorizado por Gabriel 2026-12-23): masterLockEntry +
     // transparentLockRate (<2%) y post-mix recovery 4-8 s (A a 1.0x).
     // Antes: 09aaf98844098ef9.
-    'lib/providers/livedj_provider.dart': 'c8f88479d232be3f',
+    // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
+    // 11:43, solo punto de inicio). Antes: c8f88479d232be3f.
+    'lib/providers/livedj_provider.dart': 'bb9291b24ac9e0cd',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

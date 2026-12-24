@@ -24,6 +24,7 @@ import '../core/livedj_next.dart';
 import '../core/bpm_backfill_worker.dart';
 import '../core/livedj_order.dart';
 import '../core/dna_mix.dart';
+import '../core/lyric_vocal_map.dart';
 import '../core/phrase_grid.dart';
 import '../core/queue_bpm.dart';
 import '../core/display_bpm.dart';
@@ -500,6 +501,8 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       incomingRate: 1,
       outgoing: other ? PhraseGridMemory.peek(outPath) : null,
       incoming: incoming,
+      outgoingLyrics: other ? LyricVocalMemory.peek(outPath) : null,
+      incomingLyrics: LyricVocalMemory.peek(path),
       lockExit: other,
     ).cueInMs;
   }
@@ -605,6 +608,8 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
         incomingRate: 1,
         outgoing: PhraseGridMemory.peek(path),
         incoming: incoming,
+        outgoingLyrics: LyricVocalMemory.peek(path),
+        incomingLyrics: LyricVocalMemory.peek(peer),
       ).mixOutMs;
       // 3.1.73: la ventana de 12-16 s cabe entera antes del final de A.
       // 3.2.22: planPhrase8 acepta un outro hasta el 100 % (Rock -> Phrase 8
@@ -671,6 +676,8 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       inKey: inPath == null || inPath.isEmpty ? null : harmonicKeyOf(inPath),
       outgoing: PhraseGridMemory.peek(outPath),
       incoming: PhraseGridMemory.peek(inPath),
+      outgoingLyrics: LyricVocalMemory.peek(outPath),
+      incomingLyrics: LyricVocalMemory.peek(inPath),
       echoSupported: AfCaps.has('aecho'),
       eqSupported: AfCaps.has('equalizer'),
       exitLocked: exitLocked,

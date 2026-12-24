@@ -1,4 +1,5 @@
 import 'livedj_order.dart';
+import 'lyric_vocal_map.dart';
 import 'phrase_grid.dart';
 
 /// Cómo cruza DNA. El nombre en la UI no cambia.
@@ -167,6 +168,8 @@ DnaDecision decideDna({
   String? inKey,
   PhraseTrack? outgoing,
   PhraseTrack? incoming,
+  LyricVocalMap? outgoingLyrics,
+  LyricVocalMap? incomingLyrics,
   required bool echoSupported,
   required bool eqSupported,
   bool exitLocked = false,
@@ -179,10 +182,21 @@ DnaDecision decideDna({
       fadeMs: 18000,
       locked: exitLocked,
     );
+    var legacyCue = _baseCue(inDurationMs, fallbackCueMs);
+    if (incomingLyrics != null) {
+      final int? early = earlyLyricIncomingCue(
+        lyrics: incomingLyrics,
+        fadeMs: fit.fadeMs,
+        durationMs: inDurationMs,
+        bpm: inBpm,
+        currentCueMs: legacyCue,
+      );
+      if (early != null) legacyCue = early;
+    }
     return DnaDecision(
       kind: DnaKind.legacy,
       mixOutMs: fit.mixOutMs,
-      cueInMs: _baseCue(inDurationMs, fallbackCueMs),
+      cueInMs: legacyCue,
       fadeMs: fit.fadeMs,
       lockTempo: true,
       bassSwap: true,
@@ -260,24 +274,59 @@ DnaDecision decideDna({
     required int echoDelay,
     required double echoFb,
   }) {
+    var chosenOut = mixOut;
+    var chosenSource = source;
+    if (!exitLocked && outgoing != null && outgoingLyrics != null) {
+      final int? lyricOut = bestLyricOutgoingDownbeat(
+        phraseStartsMs: <int>[
+          for (final PhrasePhrase p in outgoing.phrases) p.startMs,
+        ],
+        lyrics: outgoingLyrics,
+        outDurationMs: outDurationMs,
+        windowMs: fade,
+        anchorMs: mixOut,
+      );
+      if (lyricOut != null) {
+        chosenOut = lyricOut;
+        chosenSource =
+            outgoingLyrics.vocalMsInWindow(lyricOut, lyricOut + fade) == 0
+            ? 'letra'
+            : 'letra_min';
+      }
+    }
+    var chosenCue = cueIn;
+    if (incomingLyrics != null) {
+      final int? early = earlyLyricIncomingCue(
+        lyrics: incomingLyrics,
+        fadeMs: fade,
+        durationMs: inDurationMs,
+        bpm: entryBpm,
+        beatMs: incoming?.beatMs ?? 0,
+        phraseStartsMs: incoming == null
+            ? const <int>[]
+            : <int>[for (final PhrasePhrase p in incoming.phrases) p.startMs],
+        currentCueMs: cueIn,
+      );
+      if (early != null) chosenCue = early;
+    }
     // 3.2.22: la mezcla perfecta se busca en 60-80 %, pero el fundido
     // tambien termina antes del 80 % (outro tardio incluido).
     final fit = dnaFitWindow(
       durationMs: outDurationMs,
-      mixOutMs: mixOut,
+      mixOutMs: chosenOut,
       fadeMs: fade,
       locked: exitLocked,
     );
     return DnaDecision(
       kind: kind,
       mixOutMs: fit.mixOutMs,
-      cueInMs: cueIn,
+      cueInMs: chosenCue,
       fadeMs: fit.fadeMs,
       lockTempo: lock,
       bassSwap: bass,
       echoDelayMs: echoDelay,
       echoFeedback: echoFb,
-      mixSource: source,
+      mixSource: chosenSource,
     );
   }
 
