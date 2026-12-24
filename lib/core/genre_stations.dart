@@ -1031,6 +1031,39 @@ List<String> stationSmartShuffle(
     return scan(okAt);
   }
 
+  // 2026-12-24 (orden de Gabriel 10:35): en la Radio la ENERGIA manda.
+  // Salto de nivel <= 2 respecto a la anterior va antes que el bloque de
+  // sub-genero y que el 8 % de BPM; no repetir artista sigue obligatorio.
+  // Orden: artista+energia+BPM<=8%+bloque -> artista+energia+BPM<=8% ->
+  // artista+energia+BPM mas cercano (sin pares 2:1, como 3.2.49; antes una
+  // sin BPM) -> artista+nivel mas cercano y luego BPM mas cercano (las de
+  // nivel desconocido despues de las de nivel conocido) -> respaldo de
+  // siempre. Solo con [energyContinuity]; el resto de llamadas no cambia.
+  double gapOf(int at) {
+    final double b = bpms[at];
+    if (lastBpm <= 0 || b <= 0) return 1e9;
+    final double g1 = stationBpmGap(lastBpm, b);
+    if (!stationBpmOctaveNear(lastBpm, b)) return g1;
+    final double g2 = stationBpmGap(lastBpm, b * 2);
+    final double g3 = stationBpmGap(lastBpm, b / 2);
+    return g2 < g3 ? g2 : g3;
+  }
+
+  int bestBy(bool Function(int at) okAt, double Function(int at) score) {
+    int best = -1;
+    double bestScore = double.infinity;
+    for (int q = 0; q < idx.length; q++) {
+      final int at = idx[q];
+      if (!okAt(at)) continue;
+      final double sc = score(at);
+      if (sc < bestScore - 1e-9) {
+        bestScore = sc;
+        best = q;
+      }
+    }
+    return best;
+  }
+
   while (idx.isNotEmpty) {
     final int r = idx.length;
     // Un artista con mas de la mitad de lo que queda tiene que ir ya.
@@ -1047,7 +1080,81 @@ List<String> stationSmartShuffle(
         forced != null ? k == forced : (k.isEmpty || k != last);
     bool near(int at) => stationBpmNear(lastBpm, bpms[at]);
     int pick = -1;
-    if (grouped && forced == null) {
+    if (energyContinuity) {
+      final int? prevLv = lastLv;
+      bool eOk(int at) {
+        final int? lv = levels[at];
+        return prevLv != null && lv != null && (lv - prevLv).abs() <= 2;
+      }
+
+      if (prevLv == null) {
+        // Anterior sin nivel: no se puede medir energia; BPM <= 8 % y, si
+        // no hay, la mas cercana (3.2.49).
+        if (grouped && forced == null) {
+          final bool stay0 = curBlock != null && run < target;
+          pick = scan(
+            (int at) =>
+                artistOk(keys[at]) &&
+                (stay0 ? blocks[at] == curBlock : blocks[at] != curBlock) &&
+                near(at),
+          );
+        }
+        if (pick < 0) pick = scan((int at) => artistOk(keys[at]) && near(at));
+        if (pick < 0 && lastBpm > 0) {
+          bool knownB(int at) => artistOk(keys[at]) && bpms[at] > 0;
+          pick = bestBy(
+            (int at) => knownB(at) && !stationBpmOctaveNear(lastBpm, bpms[at]),
+            (int at) => stationBpmGap(lastBpm, bpms[at]),
+          );
+          if (pick < 0) {
+            pick = scan((int at) => artistOk(keys[at]) && bpms[at] <= 0);
+          }
+          if (pick < 0) {
+            pick = bestBy(knownB, (int at) => stationBpmGap(lastBpm, bpms[at]));
+          }
+        }
+      } else {
+        if (grouped && forced == null) {
+          final bool stay = curBlock != null && run < target;
+          pick = scan(
+            (int at) =>
+                artistOk(keys[at]) &&
+                eOk(at) &&
+                near(at) &&
+                (stay ? blocks[at] == curBlock : blocks[at] != curBlock),
+          );
+        }
+        if (pick < 0) {
+          pick = scan((int at) => artistOk(keys[at]) && eOk(at) && near(at));
+        }
+        if (pick < 0 && lastBpm > 0) {
+          bool eKnown(int at) =>
+              artistOk(keys[at]) && eOk(at) && bpms[at] > 0;
+          pick = bestBy(
+            (int at) => eKnown(at) && !stationBpmOctaveNear(lastBpm, bpms[at]),
+            (int at) => stationBpmGap(lastBpm, bpms[at]),
+          );
+          if (pick < 0) {
+            pick = scan(
+              (int at) => artistOk(keys[at]) && eOk(at) && bpms[at] <= 0,
+            );
+          }
+          if (pick < 0) {
+            pick = bestBy(eKnown, (int at) => stationBpmGap(lastBpm, bpms[at]));
+          }
+        }
+        if (pick < 0) {
+          // Ninguna a <= 2 niveles: la de nivel conocido mas cercano en
+          // energia y, a igual distancia, BPM mas cercano.
+          pick = bestBy(
+            (int at) => artistOk(keys[at]) && levels[at] != null,
+            (int at) => (levels[at]! - prevLv).abs() * 1000.0 + gapOf(at),
+          );
+        }
+      }
+    }
+    if (pick < 0 && grouped && forced == null) {
+
       // Bloque abierto (< meta): sigue el mismo sub-genero; bloque cumplido:
       // rota a otro. Siempre sin repetir artista.
       final bool stay = curBlock != null && run < target;
@@ -1133,21 +1240,21 @@ List<String> discoveryOrderForSlots(
   }
   double bpm(String p) => bpmOf == null ? 0 : bpmOf(p);
   int? lv(String p) => levelOf == null ? null : levelOf(p);
+  // 2026-12-24 (Gabriel 10:35): energia primero, luego BPM. Costo =
+  // salto de energia * 1000 + salto relativo de BPM. Nivel desconocido en
+  // alguna de las dos cuenta como salto de 3 (peor que <= 2, mejor que un
+  // salto grande conocido).
   double pairCost(String a, String b) {
-    double c = 0;
-    final double ba = bpm(a);
-    final double bb = bpm(b);
-    if (ba > 0 && bb > 0) {
-      final double gap = (bb - ba).abs() / ba;
-      c += gap <= 0.08 ? gap : 1 + gap;
-    }
     final int? la = lv(a);
     final int? lb = lv(b);
-    if (la != null && lb != null) {
-      final int d = (lb - la).abs();
-      c += d <= 2 ? d * 0.05 : 1 + d * 0.1;
-    }
-    return c;
+    final double e = (la == null || lb == null)
+        ? 3.0
+        : (lb - la).abs().toDouble();
+    double g = 0.5;
+    final double ba = bpm(a);
+    final double bb = bpm(b);
+    if (ba > 0 && bb > 0) g = (bb - ba).abs() / ba;
+    return e * 1000.0 + g;
   }
 
   String? before(int slot) {

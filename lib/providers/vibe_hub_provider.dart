@@ -3040,6 +3040,22 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         );
       }
       if (pick.isEmpty || d.active != key) return 0;
+      // 2026-12-24 (Gabriel 10:35): en Radio el relleno se ordena desde la
+      // ultima de la cola con la misma prioridad (energia primero, luego
+      // BPM). Mismas pistas elegidas, solo cambia su orden. Automix igual.
+      if (!automix && pick.length > 1) {
+        final String? afterFill = l.queue.isNotEmpty ? l.queue.last : l.current;
+        pick = stationRefillOrder(
+          pick,
+          debugStationRng ?? Random(),
+          after: afterFill,
+          count: pick.length,
+          bpmOf: memoryBpm,
+          keyOf: camelotFromPath,
+          dnaOf: radioEnergyDnaOf,
+          energyContinuity: true,
+        );
+      }
       final Future<void> Function(List<String>)? hook = debugStationAppend;
       if (hook != null) {
         await hook(pick);
