@@ -77,7 +77,7 @@ void main() {
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_loose_2c_');
     root = '${tmp.path}${_s}Music${_s}ReGenial';
-    mix = '$root${_s}Mix';
+    mix = '$root${_s}Varios';
     Directory(mix).createSync(recursive: true);
     debugVibeRootOverride = root;
     debugTrackGenreIndexPath = '${tmp.path}${_s}idx.json';
@@ -287,7 +287,7 @@ void main() {
   ({String root, String mix}) freshCase() {
     final Directory d = Directory.systemTemp.createTempSync('gmx_loose_2c_b_');
     final String rt = '${d.path}${_s}Music${_s}ReGenial';
-    final String mx = '$rt${_s}Mix';
+    final String mx = '$rt${_s}Varios';
     Directory(mx).createSync(recursive: true);
     debugVibeRootOverride = rt;
     debugTrackGenreIndexPath = '${d.path}${_s}idx.json';

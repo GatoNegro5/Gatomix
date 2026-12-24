@@ -75,7 +75,7 @@ void main() {
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_discogs_hub_');
     root = '${tmp.path}${_s}Music${_s}ReGenial';
-    mix = '$root${_s}Mix';
+    mix = '$root${_s}Varios';
     Directory('$root${_s}Salsa').createSync(recursive: true);
     Directory(mix).createSync(recursive: true);
     debugVibeRootOverride = root;

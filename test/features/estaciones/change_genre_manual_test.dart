@@ -47,7 +47,7 @@ void main() {
   });
 
   String mk(String name, [int bytes = 300]) {
-    final String p = '${tmp.path}${_s}Music${_s}Mix$_s$name';
+    final String p = '${tmp.path}${_s}Music${_s}Varios$_s$name';
     File(p)
       ..createSync(recursive: true)
       ..writeAsBytesSync(List<int>.filled(bytes, 5));
@@ -193,7 +193,7 @@ void main() {
 
     setUp(() {
       root = '${tmp.path}${_s}Music${_s}ReGenial';
-      mix = '$root${_s}Mix';
+      mix = '$root${_s}Varios';
       Directory('$root${_s}Salsa').createSync(recursive: true);
       Directory(mix).createSync(recursive: true);
       debugVibeRootOverride = root;
@@ -288,6 +288,14 @@ void main() {
       for (final UniversalStation st in kUniversalStations) {
         expect(find.byKey(Key('change-genre-station-${st.key}')), findsOneWidget);
         for (final StationSub sub in st.subs) {
+          if (isHiddenFallbackSub(sub.label)) {
+            expect(
+              find.byKey(Key('change-genre-${st.key}-${sub.label}')),
+              findsNothing,
+              reason: '${st.key}/${sub.label}',
+            );
+            continue;
+          }
           expect(
             find.byKey(Key('change-genre-${st.key}-${sub.label}')),
             findsOneWidget,
@@ -296,12 +304,15 @@ void main() {
           subs++;
         }
       }
-      expect(kUniversalStations.length, 7);
-      // 2026-12-23: el catalogo tiene 34 subgeneros (5+7+6+4+5+3+4), sin
-      // 'Todas las Demas Nuevas' de Musica del Momento (quitado a proposito).
-      expect(subs, 34);
+      expect(kUniversalStations.length, 8);
+      // 2026-12-24: 8 estaciones, 32 subgeneros visibles (sin 'Todas').
+      expect(subs, 32);
       expect(
-        kUniversalStations.fold<int>(0, (int n, UniversalStation s) => n + s.subs.length),
+        kUniversalStations.fold<int>(
+          0,
+          (int n, UniversalStation s) =>
+              n + stationVisibleSubs(s.subs.map((StationSub x) => x.label)).length,
+        ),
         subs,
       );
       final ChangeGenreDialog dlg = tester.widget<ChangeGenreDialog>(

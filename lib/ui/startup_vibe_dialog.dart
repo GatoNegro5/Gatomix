@@ -329,7 +329,7 @@ class _StationPickerDialogState extends State<StationPickerDialog> {
       return;
     }
     final List<String> subs = stationTapSubs(s, <String>[
-      for (final String g in s.subGenres)
+      for (final String g in stationVisibleSubs(s.subGenres))
         if (_checks.isOn(s.key, g)) g,
     ], widget.savedChecked?.call(s.key));
     if (subs.isEmpty) return;
@@ -410,8 +410,8 @@ class _StationPickerDialogState extends State<StationPickerDialog> {
                         ),
                       ),
                       subtitle: Text(
-                        '${s.count} canciones · ${s.subGenres.length} '
-                        '${s.subGenres.length == 1 ? 'género' : 'géneros'}',
+                        '${s.count} canciones · ${stationVisibleSubs(s.subGenres).length} '
+                        '${stationVisibleSubs(s.subGenres).length == 1 ? 'género' : 'géneros'}',
                         style: const TextStyle(
                           color: Colors.white54,
                           fontSize: 12,
@@ -443,7 +443,7 @@ class _StationPickerDialogState extends State<StationPickerDialog> {
                       onTap: () => _toggleOpen(s),
                     ),
                     if (s.key == _open)
-                      for (final String g in s.subGenres)
+                      for (final String g in stationVisibleSubs(s.subGenres))
                         StationSubTile(
                           key: Key('station-sub-$g'),
                           label: g,

@@ -82,6 +82,7 @@ void main() {
         'Rock',
         'Baladas',
         'Música Nacional Bailable',
+        'Cuchilleras',
       ],
     );
     expect(st[0].subGenres, <String>[
@@ -96,8 +97,13 @@ void main() {
       'Cumbia',
       'Merengue',
       'Bachatas',
-      'Vallenatos',
       'Todas',
+    ]);
+    expect(st[7].subGenres, <String>[
+      'Vallenatos',
+      'Boleros',
+      'Valses',
+      'Rancheras',
     ]);
     expect(st[5].subGenres, <String>['En Inglés', 'En Español', 'Todas']);
     // Las carpetas solo viven en el mapa interno.
@@ -196,7 +202,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('vibe-hub-master-tropical')));
     await tester.pump();
-    expect(find.byIcon(Icons.check_box), findsNWidgets(8));
+    // 2026-12-24: Tropical visible = 4 sub-generos (Vallenatos paso a
+    // Cuchilleras y Todas se oculta) + maestro Tropical + maestro Momento.
+    expect(find.byIcon(Icons.check_box), findsNWidgets(6));
     final Finder mer = find.byKey(const Key('vibe-hub-cat-Merengue'));
     await tester.tap(mer);
     await tester.pump();
@@ -230,7 +238,7 @@ void main() {
             as Map<String, dynamic>;
     expect(
       ((doc['stations'] as Map)['tropical'] as Map)['subGenresChecked'],
-      <String>['Salsa', 'Cumbia', 'Bachatas', 'Vallenatos', 'Todas'],
+      <String>['Salsa', 'Cumbia', 'Bachatas'],
     );
     expect(tester.takeException(), isNull);
   });

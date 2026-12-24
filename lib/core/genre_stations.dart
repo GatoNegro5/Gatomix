@@ -78,13 +78,13 @@ const List<UniversalStation> kUniversalStations = <UniversalStation>[
     StationSub('Cumbia', 'Cumbia'),
     StationSub('Merengue', 'Merengue'),
     StationSub('Bachatas', 'Bachata'),
-    StationSub('Vallenatos', 'Vallenato'),
     StationSub('Todas', 'Música tropical bailable'),
   ]),
   UniversalStation('fiesta', 'Fiesta MIX', <StationSub>[
     StationSub('Crossover & Hora Loca', 'Crossover Hora Loca'),
     StationSub('Electro Fiesta & Guaracha', 'Guaracha Electro Fiesta'),
     StationSub('Hits Bailables', 'Hits bailables'),
+    StationSub('Mix', 'DJ Mix fiesta'),
     StationSub('Todas', 'Fiesta mix'),
   ]),
   UniversalStation('rock', 'Rock', <StationSub>[
@@ -104,6 +104,12 @@ const List<UniversalStation> kUniversalStations = <UniversalStation>[
     StationSub('Paseíto & Sanjuanito', 'Paseíto Sanjuanito Ecuador'),
     StationSub('Tecnocumbia', 'Tecnocumbia Ecuador'),
     StationSub('Todas', 'Música nacional bailable Ecuador'),
+  ]),
+  UniversalStation('cuchilleras', 'Cuchilleras', <StationSub>[
+    StationSub('Vallenatos', 'Vallenato'),
+    StationSub('Boleros', 'Bolero'),
+    StationSub('Valses', 'Vals'),
+    StationSub('Rancheras', 'Ranchera'),
   ]),
 ];
 
@@ -163,6 +169,11 @@ MapEntry<String, String>? _stationSubOfRaw(String folder) {
   // 3.2.58: ruta `Padre/Hijo` cuyo ultimo tramo dice balada/romant: manda
   // ese tramo aunque el padre diga 80 (`80s Espanol/Baladas y Pop`).
   final List<String> segs = f.split(RegExp(r'[\\/]'));
+  // 2026-12-24 (Gabriel 16:10): carpeta Mix (y sus subcarpetas) es
+  // exclusiva de Fiesta MIX; nunca entra a otra estacion ni a sueltas.
+  if (segs.any((String seg) => seg.trim() == 'mix')) {
+    return m('fiesta', 'Mix');
+  }
   if (segs.length > 1 && _has(segs.last, <String>['balada', 'romant'])) {
     final bool en =
         _has(segs.last, <String>['ingl', 'english']) ||
@@ -215,7 +226,10 @@ MapEntry<String, String>? _stationSubOfRaw(String folder) {
   if (f.contains('cumbia')) return m('tropical', 'Cumbia');
   if (f.contains('merengue')) return m('tropical', 'Merengue');
   if (f.contains('bachat')) return m('tropical', 'Bachatas');
-  if (f.contains('vallenato')) return m('tropical', 'Vallenatos');
+  if (f.contains('vallenato')) return m('cuchilleras', 'Vallenatos');
+  if (f.contains('bolero')) return m('cuchilleras', 'Boleros');
+  if (f.contains('vals')) return m('cuchilleras', 'Valses');
+  if (f.contains('rancher')) return m('cuchilleras', 'Rancheras');
   if (_has(f, <String>['balada', 'romant'])) {
     return _has(f, <String>['ingl', 'english'])
         ? m('baladas', 'En Inglés')
@@ -264,6 +278,36 @@ UniversalStation? universalStation(String key) {
 bool isStationSub(String key, String label) =>
     universalStation(key)?.subs.any((StationSub s) => s.label == label) ??
     false;
+
+/// true si [label] es el sub-genero interno de respaldo ("Todas"), oculto en
+/// el panel pero incluido por dentro cuando suena la estacion completa.
+bool isHiddenFallbackSub(String label) =>
+    label == 'Todas' || label.startsWith('Todas ');
+
+/// Sub-generos visibles (sin el respaldo interno "Todas").
+List<String> stationVisibleSubs(Iterable<String> subs) => <String>[
+  for (final String s in subs)
+    if (!isHiddenFallbackSub(s)) s,
+];
+
+/// Sub-generos visibles canonicos de la estacion [key].
+List<String> stationVisibleSubsOf(String key) => <String>[
+  for (final StationSub s
+      in universalStation(key)?.subs ?? const <StationSub>[])
+    if (!isHiddenFallbackSub(s.label)) s.label,
+];
+
+/// Expande [subs] con el respaldo interno ("Todas") cuando todos los
+/// sub-generos visibles de [key] estan marcados, para no dejar huerfanas
+/// carpetas sin sub-genero (como Fiesta/ o Nacional/).
+List<String> stationExpandWithFallback(String key, List<String> subs) {
+  final String? fb = stationFallbackSub(key);
+  if (fb == null || subs.contains(fb)) return subs;
+  final List<String> vis = stationVisibleSubsOf(key);
+  if (vis.isEmpty) return subs;
+  if (vis.every(subs.contains)) return <String>[...subs, fb];
+  return subs;
+}
 
 /// Arma las 7 estaciones universales (siempre todas, en orden) con las
 /// carpetas (nombre, canciones) mapeadas a cada sub-genero.
@@ -449,7 +493,9 @@ StationFeed? stationFeedFor(
   final UniversalStation? u = universalStation(key);
   StationFeed? best;
   int bestN = 1 << 30;
-  for (final String s in subs) {
+  final List<String> visSubs = stationVisibleSubs(subs);
+  final Iterable<String> targetSubs = visSubs.isNotEmpty ? visSubs : subs;
+  for (final String s in targetSubs) {
     StationSub? def;
     for (final StationSub d in u?.subs ?? const <StationSub>[]) {
       if (d.label == s) def = d;
@@ -614,6 +660,18 @@ class GenreSessionDoc {
           updatedAt: g.updatedAt,
         );
       }
+    }
+    // 2026-12-24: Vallenatos salio de Tropical hacia Cuchilleras. Limpiar
+    // sesiones guardadas de Tropical para que stationFolders no lo trate
+    // como nombre de carpeta literal.
+    final GenreSession? trop = d.stations['tropical'];
+    if (trop != null && trop.subGenresChecked.contains('Vallenatos')) {
+      d.stations['tropical'] = trop.copyWith(
+        subGenresChecked: <String>[
+          for (final String x in trop.subGenresChecked)
+            if (x != 'Vallenatos') x,
+        ],
+      );
     }
     return d;
   }
@@ -1611,7 +1669,7 @@ const List<_ArtistRule> _artistRules = <_ArtistRule>[
     'daniel santacruz',
     'luis miguel del amargue',
   ]),
-  _ArtistRule('tropical', 'Vallenatos', <String>[
+  _ArtistRule('cuchilleras', 'Vallenatos', <String>[
     'carlos vives',
     'diomedes diaz',
     'binomio de oro',
@@ -2333,7 +2391,12 @@ const List<List<String>> _keywordRules = <List<String>>[
   <String>['tropical', 'Cumbia', 'cumbia'],
   <String>['tropical', 'Merengue', 'merengue'],
   <String>['tropical', 'Bachatas', 'bachata'],
-  <String>['tropical', 'Vallenatos', 'vallenato'],
+  <String>['cuchilleras', 'Vallenatos', 'vallenato'],
+  <String>['cuchilleras', 'Boleros', 'bolero'],
+  <String>['cuchilleras', 'Valses', 'vals'],
+  <String>['cuchilleras', 'Valses', 'valses'],
+  <String>['cuchilleras', 'Rancheras', 'ranchera'],
+  <String>['cuchilleras', 'Rancheras', 'rancheras'],
   <String>['momento', 'Reggaetón', 'reggaeton'],
   <String>['momento', 'Reggaetón', 'perreo'],
   <String>['fiesta', 'Crossover & Hora Loca', 'hora loca'],
@@ -2568,6 +2631,10 @@ class TrackGenreClassifier {
     double bpm = 0,
   }) {
     final List<String> dirs = _dirsUnder(path, root);
+    // 2026-12-24 (Gabriel 16:10): carpeta Mix exclusiva de Fiesta MIX.
+    if (dirs.any((String d) => stationFold(d).trim() == 'mix')) {
+      return const TrackGenre('fiesta', 'Mix', 0);
+    }
     // Nivel 0: carpeta canonica de DiFogo (<Estacion>/<Sub>/archivo).
     if (dirs.length >= 2) {
       final MapEntry<String, String>? c = stationSubOfCanonical(
@@ -3009,6 +3076,14 @@ Future<TrackGenreBuckets> classifyTracks(
     try {
       m = await mt(p);
     } catch (_) {}
+    // 2026-12-24 (Gabriel 16:10): carpeta Mix exclusiva de Fiesta MIX
+    // incluso frente a entradas previas del indice o Discogs.
+    if (TrackGenreClassifier._dirsUnder(p, root)
+        .any((String d) => stationFold(d).trim() == 'mix')) {
+      out.add(p, const TrackGenre('fiesta', 'Mix', 0));
+      if (++n % 200 == 0) await Future<void>.delayed(Duration.zero);
+      continue;
+    }
     final TrackTagHint? hint = hintOf(p);
     final bool hinted = hint != null && !hint.isEmpty;
     TrackGenre? g = index.lookup(p, m);
@@ -3062,8 +3137,11 @@ Future<TrackGenreBuckets> classifyTracks(
         if (hit != null) {
           final int cut = hit.label.indexOf('/');
           if (cut > 0) {
-            final String st = hit.label.substring(0, cut);
+            String st = hit.label.substring(0, cut);
             final String sub = hit.label.substring(cut + 1);
+            if (st == 'tropical' && sub == 'Vallenatos') {
+              st = 'cuchilleras';
+            }
             if (isStationSub(st, sub)) g = TrackGenre(st, sub, 2);
           }
         }
@@ -3166,15 +3244,17 @@ class StationChecks {
     _on.clear();
     _focus = null;
     GenreStation? st = _find(key);
+    final List<String> vis0 =
+        st == null ? const <String>[] : stationVisibleSubs(st.subGenres);
     Set<String> subs = <String>{
       if (st != null)
         for (final String g in saved ?? const <String>[])
-          if (st.subGenres.contains(g)) g,
+          if (vis0.contains(g)) g,
     };
     if (subs.isEmpty) {
       st ??= _find('momento') ?? (_stations.isEmpty ? null : _stations.first);
       if (st == null) return;
-      subs = st.subGenres.toSet();
+      subs = stationVisibleSubs(st.subGenres).toSet();
     }
     if (subs.isEmpty) return;
     _on[st!.key] = subs;
@@ -3206,8 +3286,9 @@ class StationChecks {
       if (_focus == key) _focus = null;
       return;
     }
-    if (st.subGenres.isEmpty) return;
-    _on[key] = st.subGenres.toSet();
+    final List<String> vis = stationVisibleSubs(st.subGenres);
+    if (vis.isEmpty) return;
+    _on[key] = vis.toSet();
     _focus = key;
   }
 
@@ -3224,7 +3305,8 @@ class StationChecks {
 
   /// Sub-generos en visto de [key], en el orden del catalogo.
   List<String> picked(String key) => <String>[
-    for (final String g in _find(key)?.subGenres ?? const <String>[])
+    for (final String g
+        in stationVisibleSubs(_find(key)?.subGenres ?? const <String>[]))
       if (isOn(key, g)) g,
   ];
 

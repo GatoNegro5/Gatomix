@@ -80,7 +80,7 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
     StationChecks checks,
   ) async {
     final List<String> subs = stationTapSubs(st, <String>[
-      for (final String g in st.subGenres)
+      for (final String g in stationVisibleSubs(st.subGenres))
         if (checks.isOn(st.key, g)) g,
     ], n.stationSession(st.key)?.subGenresChecked);
     _played = true;
@@ -122,7 +122,7 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
   ) {
     if (st.key != s.activeStation) return;
     final List<String> subs = <String>[
-      for (final String g in st.subGenres)
+      for (final String g in stationVisibleSubs(st.subGenres))
         if (checks.isOn(st.key, g)) g,
     ];
     if (subs.isEmpty) return;
@@ -263,7 +263,8 @@ class _VibeHubViewState extends ConsumerState<VibeHubView> {
                             onMaster: () => _masterLive(st, n, checks, s),
                           ),
                           if (st.key == _open)
-                            for (final String g in st.subGenres)
+                            for (final String g
+                                in stationVisibleSubs(st.subGenres))
                               StationSubTile(
                                 key: Key('vibe-hub-cat-$g'),
                                 label: g,
@@ -405,7 +406,7 @@ class _StationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int subs = station.subGenres.length;
+    final int subs = stationVisibleSubs(station.subGenres).length;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       child: Material(
@@ -618,8 +619,15 @@ List<String> stationTapSubs(
   List<String>? saved,
 ) {
   if (checked.isNotEmpty) return checked;
-  if (saved != null && saved.isNotEmpty) return saved;
-  return List<String>.from(st.subGenres);
+  final List<String> vis = stationVisibleSubs(st.subGenres);
+  if (saved != null && saved.isNotEmpty) {
+    final List<String> kept = <String>[
+      for (final String g in saved)
+        if (vis.contains(g)) g,
+    ];
+    if (kept.isNotEmpty) return kept;
+  }
+  return vis;
 }
 
 /// 3.1.72: boton Play redondo estilo Spotify a la izquierda de cada

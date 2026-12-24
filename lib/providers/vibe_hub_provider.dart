@@ -325,17 +325,45 @@ List<String> stationNewArrivals(
   Iterable<CuratorEntry> pending,
   String station, {
   Set<String> used = const <String>{},
+  Iterable<String>? allowedSubs,
   bool Function(String path)? exists,
 }) {
   final bool Function(String) ok = exists ?? (String p) => File(p).existsSync();
+  final Set<String>? allow = allowedSubs == null
+      ? null
+      : <String>{
+          for (final String s in allowedSubs)
+            if (!isHiddenFallbackSub(s)) s,
+        };
+  final bool filterSub = allow != null && allow.isNotEmpty;
   final List<String> out = <String>[];
   for (final CuratorEntry e in pending) {
     if (e.stationId != station || used.contains(e.file)) continue;
     if (e.file.isEmpty || !ok(e.file) || out.contains(e.file)) continue;
+    // 2026-12-24 (Gabriel 16:06): visto dinamico en Internet: si el
+    // sub-genero esta desmarcado, nunca entra a la cola.
+    if (filterSub) {
+      final String? esub = e.subGenreId;
+      if (esub != null &&
+          esub.isNotEmpty &&
+          !isHiddenFallbackSub(esub) &&
+          !allow.contains(esub)) {
+        continue;
+      }
+    }
     // 3.2.58: ademas de la estacion que la busco, el nombre no puede ser de
     // OTRO genero segun el clasificador (Gabriel pt687u: no mezclar generos).
-    final String? real = _descubreNameStation(e.file);
+    final TrackGenre? realG = _descubreNameGenre(e.file);
+    final String? real = realG?.stationId;
     if (real != null && real != station && universalStation(station) != null) {
+      continue;
+    }
+    if (filterSub &&
+        realG != null &&
+        realG.stationId == station &&
+        realG.subGenreId != null &&
+        !isHiddenFallbackSub(realG.subGenreId!) &&
+        !allow.contains(realG.subGenreId)) {
       continue;
     }
     out.add(e.file);
@@ -343,12 +371,10 @@ List<String> stationNewArrivals(
   return out;
 }
 
-/// 3.2.58: estacion a la que el clasificador por nombre (artistas y palabras
-/// clave, sin disco) asigna una nueva de DESCUBRE; null si no la reconoce.
-String? _descubreNameStation(String path) {
+TrackGenre? _descubreNameGenre(String path) {
   try {
     final TrackGenre g = TrackGenreClassifier.classify(path);
-    return g.known ? g.stationId : null;
+    return g.known ? g : null;
   } catch (_) {
     return null;
   }
@@ -361,13 +387,40 @@ List<String> stationFreshArrivals(
   Set<String> before,
   Iterable<CuratorEntry> pending,
   String key, {
+  Iterable<String>? allowedSubs,
   bool Function(String path)? exists,
 }) {
   final bool Function(String) ok = exists ?? (String p) => File(p).existsSync();
-  return <String>[
-    for (final CuratorEntry e in pending)
-      if (!before.contains(e.id) && e.stationId == key && ok(e.file)) e.file,
-  ];
+  final Set<String>? allow = allowedSubs == null
+      ? null
+      : <String>{
+          for (final String s in allowedSubs)
+            if (!isHiddenFallbackSub(s)) s,
+        };
+  final bool filterSub = allow != null && allow.isNotEmpty;
+  final List<String> out = <String>[];
+  for (final CuratorEntry e in pending) {
+    if (before.contains(e.id) || e.stationId != key || !ok(e.file)) continue;
+    if (filterSub) {
+      final String? esub = e.subGenreId;
+      if (esub != null &&
+          esub.isNotEmpty &&
+          !isHiddenFallbackSub(esub) &&
+          !allow.contains(esub)) {
+        continue;
+      }
+      final TrackGenre? realG = _descubreNameGenre(e.file);
+      if (realG != null &&
+          realG.stationId == key &&
+          realG.subGenreId != null &&
+          !isHiddenFallbackSub(realG.subGenreId!) &&
+          !allow.contains(realG.subGenreId)) {
+        continue;
+      }
+    }
+    out.add(e.file);
+  }
+  return out;
 }
 
 String genreSessionsPath() =>
@@ -1488,18 +1541,29 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // si tampoco hay, toda la biblioteca. El curador solo suma aparte.
       String? fallback;
       if (all.isEmpty) {
-        final List<String> whole = stationAllSubs(key);
-        if (whole.isNotEmpty) all = await _stationPool(key, whole);
-        if (all.isNotEmpty) {
-          fallback =
-              '${stationTitleOf(key)}: sin canciones locales de '
-              '${subGenres.join(', ')}; suena la estación completa';
-        } else {
-          all = await _libraryPool();
+        final List<String> visAll = stationVisibleSubsOf(key);
+        final List<String> visChecked = stationVisibleSubs(subGenres);
+        final bool partialFilter =
+            visAll.isNotEmpty &&
+            visChecked.isNotEmpty &&
+            visChecked.length < visAll.length;
+        // 2026-12-24 (Gabriel 16:06): un filtro parcial sin canciones locales
+        // NUNCA vuelve a meter sub-generos desmarcados; usa solo los marcados
+        // mas Internet filtrado.
+        if (!partialFilter) {
+          final List<String> whole = stationAllSubs(key);
+          if (whole.isNotEmpty) all = await _stationPool(key, whole);
           if (all.isNotEmpty) {
             fallback =
-                '${stationTitleOf(key)}: sin canciones locales; suena toda '
-                'tu biblioteca';
+                '${stationTitleOf(key)}: sin canciones locales de '
+                '${subGenres.join(', ')}; suena la estación completa';
+          } else {
+            all = await _libraryPool();
+            if (all.isNotEmpty) {
+              fallback =
+                  '${stationTitleOf(key)}: sin canciones locales; suena toda '
+                  'tu biblioteca';
+            }
           }
         }
       }
@@ -2524,6 +2588,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       before,
       ref.read(curatorProvider).pending,
       key,
+      allowedSubs: subs,
     );
   }
 
@@ -3692,6 +3757,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   }
 
   Future<List<String>> _stationPool(String key, List<String> subs) async {
+    subs = stationExpandWithFallback(key, subs);
     final List<String> own = await _stationFolders(key, subs);
     final List<String> base = _withVirtual(
       stationDropSplit(await _stationTracks(own), own, _split, vibeMusicRoot()),
@@ -3758,25 +3824,80 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     }
     final GenreSession now = d.stations[key] ?? s;
     final StationLive live = _live();
+    // 2026-12-24: tambien sacar de la cola pistas de DESCUBRE (Internet) que
+    // pertenezcan a un sub-genero recien desmarcado.
+    final List<String> fullOffPool = <String>[...offPool];
+    if (off.isNotEmpty && live.queue.isNotEmpty) {
+      final Set<String> offSet = off.toSet();
+      final Map<String, CuratorEntry> byFile = <String, CuratorEntry>{};
+      try {
+        for (final CuratorEntry e in ref.read(curatorProvider).entries) {
+          if (e.file.isNotEmpty) byFile[stationPathKey(e.file)] = e;
+        }
+      } catch (_) {}
+      for (final String p in live.queue) {
+        final CuratorEntry? ce = byFile[stationPathKey(p)];
+        if (ce != null &&
+            ce.stationId == key &&
+            ce.subGenreId != null &&
+            offSet.contains(ce.subGenreId)) {
+          fullOffPool.add(p);
+          continue;
+        }
+        final TrackGenre? g = _descubreNameGenre(p);
+        if (g != null &&
+            g.stationId == key &&
+            g.subGenreId != null &&
+            offSet.contains(g.subGenreId)) {
+          fullOffPool.add(p);
+        }
+      }
+    }
     final StationSubFilter plan = stationSubFilterPlan(
       queue: live.queue,
       current: live.current,
       played: now.playedPaths,
-      offPool: offPool,
+      offPool: fullOffPool,
       onPool: onPool,
       keptPool: keptPool,
     );
+    final Set<String> dropKeys = <String>{
+      for (final String p in plan.drop) stationPathKey(p),
+    };
+    // 2026-12-24 (Gabriel 16:06): al volver a marcar un sub-genero, reinsertar
+    // respetando el orden vigente (energia primero, luego BPM).
+    List<String> addOrdered = plan.add;
+    if (addOrdered.length > 1) {
+      if (debugStationCollect == null) {
+        try {
+          preloadQueueBpmFromStore(addOrdered);
+        } catch (_) {}
+      }
+      final List<String> preAfter = <String>[
+        for (final String p in live.queue)
+          if (!dropKeys.contains(stationPathKey(p))) p,
+      ];
+      final String? afterAnchor =
+          preAfter.isNotEmpty ? preAfter.last : live.current;
+      addOrdered = stationRefillOrder(
+        addOrdered,
+        debugStationRng ?? Random(),
+        after: afterAnchor,
+        count: addOrdered.length,
+        bpmOf: memoryBpm,
+        keyOf: camelotFromPath,
+        dnaOf: radioEnergyDnaOf,
+        energyContinuity: true,
+      );
+    }
     final bool realDj = debugStationLive == null && debugStationPlay == null;
     if (realDj) {
       final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
       if (plan.drop.isNotEmpty) dj.dropTracksLive(plan.drop);
-      if (plan.add.isNotEmpty) {
-        dj.addAllTracks(<File>[for (final String p in plan.add) File(p)]);
+      if (addOrdered.isNotEmpty) {
+        dj.addAllTracks(<File>[for (final String p in addOrdered) File(p)]);
       }
     }
-    final Set<String> dropKeys = <String>{
-      for (final String p in plan.drop) stationPathKey(p),
-    };
     final List<String> after = realDj
         ? _live().queue
         : <String>[
@@ -3803,7 +3924,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     d.stations[key] = now.copyWith(
       subGenresChecked: List<String>.from(checked),
       remainingQueuePaths: <String>[
-        for (final String p in <String>[...after, ...plan.add])
+        for (final String p in <String>[...after, ...addOrdered])
           if (seen.add(stationPathKey(p))) p,
       ],
     );
@@ -4195,6 +4316,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           ref.read(curatorProvider).pending,
           key,
           used: used,
+          allowedSubs: subs,
         ),
       );
     }

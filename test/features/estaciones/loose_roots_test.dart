@@ -139,7 +139,9 @@ void main() {
   });
 
   test('el filtro no toca el escaneo actual de la biblioteca', () async {
-    _mp3('$root${_s}Mix${_s}Marc Anthony - Valio La Pena.mp3', 32);
+    // 2026-12-24: la carpeta Mix es exclusiva de Fiesta MIX; se usa una
+    // carpeta suelta neutra para probar que el filtro no toca la biblioteca.
+    _mp3('$root${_s}Varios${_s}Marc Anthony - Valio La Pena.mp3', 32);
     final ProviderContainer c = container();
     final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
     await hub.refresh();

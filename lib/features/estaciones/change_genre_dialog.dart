@@ -2,7 +2,8 @@
 // Solo UI: no escribe nada; devuelve (stationId, subGenreId) elegido.
 import 'package:flutter/material.dart';
 
-import '../../core/genre_stations.dart' show StationSub, kUniversalStations;
+import '../../core/genre_stations.dart'
+    show StationSub, isHiddenFallbackSub, kUniversalStations;
 
 /// Dialogo reutilizable en Win, Mac, Android e iPhone.
 class ChangeGenreDialog extends StatelessWidget {
@@ -56,7 +57,8 @@ class ChangeGenreDialog extends StatelessWidget {
                 ),
               ),
               for (final StationSub sub in st.subs)
-                _subTile(context, st.key, sub.label),
+                if (!isHiddenFallbackSub(sub.label))
+                  _subTile(context, st.key, sub.label),
             ],
           ],
         ),

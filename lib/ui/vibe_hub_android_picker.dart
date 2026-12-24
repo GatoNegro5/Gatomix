@@ -982,7 +982,8 @@ class _AndroidAdjustSheetState extends ConsumerState<_AndroidAdjustSheet> {
     final VibeHubNotifier n = ref.read(vibeHubProvider.notifier);
     final GenreStation st = widget.station;
     final StationChecks checks = widget.checks;
-    final bool allOn = checks.picked(st.key).length == st.subGenres.length;
+    final List<String> visSubs = stationVisibleSubs(st.subGenres);
+    final bool allOn = checks.picked(st.key).length == visSubs.length;
     final bool progress = n.hasStationProgress(st.key);
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -1032,7 +1033,7 @@ class _AndroidAdjustSheetState extends ConsumerState<_AndroidAdjustSheet> {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    for (final String g in st.subGenres)
+                    for (final String g in visSubs)
                       _chip(g, checks.isOn(st.key, g), () {
                         setState(() {
                           checks.toggleSub(st.key, g);
@@ -1054,7 +1055,7 @@ class _AndroidAdjustSheetState extends ConsumerState<_AndroidAdjustSheet> {
                     if (allOn) {
                       checks.toggleMaster(st.key);
                     } else {
-                      for (final String g in st.subGenres) {
+                      for (final String g in visSubs) {
                         if (!checks.isOn(st.key, g)) checks.toggleSub(st.key, g);
                       }
                       _empty = false;

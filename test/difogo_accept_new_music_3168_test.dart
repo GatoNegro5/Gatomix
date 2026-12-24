@@ -153,7 +153,7 @@ void main() {
       for (final UniversalStation u in kUniversalStations) {
         // 2026-12-23: Musica del Momento ya no tiene 'Todas las Demas Nuevas'
         // (quitado a proposito); no tiene bucket general y su fallback es null.
-        if (u.key == 'momento') {
+        if (u.key == 'momento' || u.key == 'cuchilleras') {
           expect(stationFallbackSub(u.key), isNull, reason: u.key);
         } else {
           expect(stationFallbackSub(u.key), isNotNull, reason: u.key);
@@ -180,10 +180,6 @@ void main() {
       );
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
-      final Finder list = find.descendant(
-        of: find.byKey(const ValueKey<String>('station-list')),
-        matching: find.byType(Scrollable),
-      );
       for (final String t in <String>['Ochenteras', 'Tropical', 'Baladas']) {
         // 3.1.69: el visto maestro enciende todos sus sub-generos y el
         // titulo solo despliega (y al final minimiza).
@@ -196,19 +192,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(t));
         await tester.pumpAndSettle();
-        final Finder todas = find.byKey(const Key('station-sub-Todas'));
-        await tester.scrollUntilVisible(todas, 60, scrollable: list);
-        expect(todas, findsOneWidget, reason: t);
-        expect(
-          find.descendant(of: todas, matching: find.byIcon(Icons.check_box)),
-          findsOneWidget,
-          reason: t,
-        );
+        // 2026-12-24: Todas se oculta en la UI (se incluye por dentro como
+        // respaldo cuando todos los generos visibles estan en visto).
+        expect(find.byKey(const Key('station-sub-Todas')), findsNothing, reason: t);
         await tester.ensureVisible(find.text(t));
         await tester.pumpAndSettle();
         await tester.tap(find.text(t));
         await tester.pumpAndSettle();
-        expect(todas, findsNothing, reason: t);
       }
       expect(tester.takeException(), isNull);
     },

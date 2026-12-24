@@ -300,7 +300,7 @@ void main() {
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
       await hub.refresh();
       expect(
-        await hub.playStation('fiesta', <String>['Hits Bailables']),
+        await hub.playStation('fiesta', stationVisibleSubsOf('fiesta')),
         greaterThan(0),
       );
       for (int i = 0; i < 100 && !c.read(liveDjProvider).isPlaying; i++) {

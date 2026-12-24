@@ -115,10 +115,12 @@ void main() {
     await tester.tap(find.byKey(const Key('vibe-hub-st-tropical')));
     await tester.pump();
     // 3.1.69: Tropical abre con su visto maestro apagado; al ponerlo se
-    // encienden sus 6 sub-generos (Momento sigue con su maestro).
+    // encienden sus 4 sub-generos visibles (Momento sigue con su maestro).
     await tester.tap(find.byKey(const Key('vibe-hub-master-tropical')));
     await tester.pump();
-    expect(find.byIcon(Icons.check_box), findsNWidgets(8));
+    // 2026-12-24: Tropical visible = 4 sub-generos (Vallenatos paso a
+    // Cuchilleras y Todas se oculta) + maestro Tropical + maestro Momento.
+    expect(find.byIcon(Icons.check_box), findsNWidgets(6));
     await tester.tap(find.byKey(const Key('vibe-hub-cat-Merengue')));
     await tester.pump();
     await tester.tap(find.text('Reproducir Estación en Shuffle'));
@@ -149,7 +151,7 @@ void main() {
     expect(doc['active'], 'tropical');
     expect(
       ((doc['stations'] as Map)['tropical'] as Map)['subGenresChecked'],
-      <String>['Salsa', 'Cumbia', 'Bachatas', 'Vallenatos', 'Todas'],
+      <String>['Salsa', 'Cumbia', 'Bachatas'],
     );
     expect(tester.takeException(), isNull);
   });
