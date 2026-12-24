@@ -3251,3 +3251,63 @@ class StationChecks {
     return true;
   }
 }
+
+/// 2026-12-24 (Gabriel 11:21, "regla doble como las grandes marcas"):
+/// estaciones de Radio donde una nueva de Internet solo entra si su
+/// sub-genero es propio de la estacion Y no es balada. Solo Musica del
+/// Momento; las demas estaciones no cambian.
+const Set<String> kInternetDoubleRuleStations = <String>{'momento'};
+
+/// Balada (regla doble) = nivel de energia <= 2 Y probabilidad bailable < 0,5,
+/// las dos cosas a la vez.
+const int kDoubleRuleBalladMaxLevel = 2;
+const double kDoubleRuleBalladMaxDanceProb = 0.5;
+
+/// Resultado de la regla doble para una nueva de Internet.
+enum InternetDoubleRule {
+  /// Puede entrar a la cola de la estacion.
+  allow,
+
+  /// Balada (nivel <= 2 y bailable < 0,5): no entra, queda pendiente.
+  ballad,
+
+  /// Su sub-genero no es propio de la estacion: no entra, queda pendiente.
+  otherSub,
+
+  /// Falta el nivel de energia o la probabilidad bailable: no entra todavia.
+  noData,
+}
+
+/// true si la regla doble aplica a la estacion [station].
+bool internetDoubleRuleFor(String station) =>
+    kInternetDoubleRuleStations.contains(station);
+
+/// Sub-generos propios de [station] segun el catalogo (Musica del Momento:
+/// Pop, Reggaeton, HipHop, Electronica, R&B). "Todas las Demas Nuevas" no es
+/// un sub-genero propio.
+Set<String> stationOwnSubs(String station) => <String>{
+  for (final StationSub s
+      in universalStation(station)?.subs ?? const <StationSub>[])
+    s.label,
+};
+
+/// Regla doble para la nueva de Internet [path] que quiere entrar a
+/// [station]. [sub] = estacion y sub-genero de la nueva (curador); null si no
+/// se sabe. No escribe nada.
+InternetDoubleRule internetDoubleRuleCheck(
+  String station,
+  String path, {
+  required MapEntry<String, String>? sub,
+  required int? level,
+  required double? danceProb,
+}) {
+  if (sub == null || sub.key != station || !stationOwnSubs(station).contains(sub.value)) {
+    return InternetDoubleRule.otherSub;
+  }
+  if (level == null || danceProb == null) return InternetDoubleRule.noData;
+  if (level <= kDoubleRuleBalladMaxLevel &&
+      danceProb < kDoubleRuleBalladMaxDanceProb) {
+    return InternetDoubleRule.ballad;
+  }
+  return InternetDoubleRule.allow;
+}

@@ -17,6 +17,8 @@ import '../core/brand_paths.dart'
 import '../core/dj_trace.dart' show djTrace;
 import '../core/fiesta_dance.dart';
 import '../core/fiesta_dance_store.dart';
+import '../core/gatomix_store.dart' show warmTrackDnaFor;
+import '../core/track_energy.dart' show EnergyScale;
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
@@ -4212,6 +4214,53 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       ..clear()
       ..addAll(fresh);
     if (ready.isEmpty || !state.discoveryOn) return 0;
+    // 2026-12-24 (Gabriel 11:21): regla doble SOLO en Musica del Momento.
+    // Una nueva de Internet entra solo si su sub-genero es propio de la
+    // estacion (Pop, Reggaeton, HipHop, Electronica, R&B) y no es balada
+    // (nivel de energia <= 2 Y probabilidad bailable < 0,5). Si falta el
+    // nivel o la probabilidad se leen del disco antes de decidir; si sigue
+    // sin datos, no entra todavia. Lo que no entra queda pendiente en
+    // DESCUBRE (no se borra ni se marca como usado).
+    if (internetDoubleRuleFor(key)) {
+      try {
+        await warmTrackDnaFor(ready);
+      } catch (_) {}
+      try {
+        EnergyScale.load();
+      } catch (_) {}
+      final Map<String, CuratorEntry> byFile = <String, CuratorEntry>{
+        for (final CuratorEntry e in ref.read(curatorProvider).entries)
+          stationPathKey(e.file): e,
+      };
+      final List<String> pass = <String>[];
+      for (final String p in ready) {
+        final CuratorEntry? e = byFile[stationPathKey(p)];
+        final MapEntry<String, String>? sub = e == null
+            ? null
+            : stationSubOfCurator(
+                stationId: e.stationId,
+                subGenreId: e.subGenreId,
+                genre: e.genre,
+                title: e.title,
+              );
+        double? prob;
+        try {
+          prob = FiestaFeatureCache.peekProb(p);
+        } catch (_) {}
+        final InternetDoubleRule v = internetDoubleRuleCheck(
+          key,
+          p,
+          sub: sub,
+          level: radioEnergyDnaOf(p)?.energyLevel,
+          danceProb: prob,
+        );
+        if (v == InternetDoubleRule.allow) pass.add(p);
+      }
+      ready
+        ..clear()
+        ..addAll(pass);
+      if (ready.isEmpty || !state.discoveryOn) return 0;
+    }
     _discoveryUsed.addAll(ready);
     _markStationQueued(key, ready);
     // 2026-12-09 (Gabriel pt690u): las nuevas ALTERNAN con la biblioteca (1 de
@@ -4221,6 +4270,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     // con sus vecinas (sin saltos tipo 115 -> 87).
     List<String> ordered = ready;
     if (ready.length > 1) {
+      // 2026-12-24: nivel de energia y BPM de las nuevas cargados del disco
+      // antes de repartirlas; sin ellos discoveryOrderForSlots empataba y
+      // dejaba el orden de llegada (Risk It All, balada, tras Ras Tas Tas).
+      try {
+        await warmTrackDnaFor(ready);
+        EnergyScale.load();
+        preloadQueueBpmFromStore(ready);
+      } catch (_) {}
       try {
         final List<String> fresh = liveDjFreshTracks(
           ref.read(liveDjProvider).queue,
