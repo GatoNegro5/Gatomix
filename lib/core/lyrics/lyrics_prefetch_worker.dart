@@ -18,6 +18,7 @@ import 'dart:io';
 import '../audio_path.dart' show audioPathKey;
 import '../library_guard.dart';
 import '../platform/platform_registry.dart' show TargetOs;
+import 'lyrics_queue_verifier.dart';
 
 /// Solo Windows y macOS generan letras (Whisper local). Android e iPhone no:
 /// el telefono tardaria muchas veces mas y gastaria bateria; reciben el .lrc
@@ -145,7 +146,11 @@ class LyricsPrefetchWorker {
   LyricsPrefetchWorker({
     required this.os,
     required this.upcoming,
-    required this.program,
+    this.program,
+    this.desfaseProgram,
+    this.verifier,
+    this.pendingCorrections,
+    this.onDesfaseDone,
     required this.hasLrc,
     required this.place,
     this.statePath,
@@ -162,7 +167,11 @@ class LyricsPrefetchWorker {
 
   /// Cola SOLO LECTURA: la que suena y las que siguen, en orden.
   final List<String> Function() upcoming;
-  final LyricsProgram program;
+  final LyricsProgram? program;
+  final LyricsDesfaseProgram? desfaseProgram;
+  final LyricsQueueVerifier? verifier;
+  final List<String> Function()? pendingCorrections;
+  final void Function(String mp3, LyricsDesfaseResult result)? onDesfaseDone;
 
   /// Ya hay letra (la de junto al audio o la del espejo).
   final bool Function(String mp3) hasLrc;
@@ -285,6 +294,19 @@ class LyricsPrefetchWorker {
     );
   }
 
+  String? _pickNextCorrection(Set<String> failedNow) {
+    if (desfaseProgram == null || verifier == null) return null;
+    final List<String> pending =
+        pendingCorrections?.call() ?? const <String>[];
+    for (final String p in pending) {
+      if (failedNow.contains(audioPathKey(p))) continue;
+      final File lrc = lrcReadFile(p, lyricsLrcPathOf(p));
+      if (!lrc.existsSync()) continue;
+      return p;
+    }
+    return null;
+  }
+
   /// Siguiente cancion a hacer, con la cola FRESCA: la que suena y las
   /// [lookahead] que siguen.
   String? _pickNext(Set<String> failedNow) {
@@ -363,13 +385,44 @@ class LyricsPrefetchWorker {
         if (processed.length >= maxPerRun) {
           return done(LyricsRunStatus.limitReached);
         }
+        final String? fixMp3 = _pickNextCorrection(failedNow);
+        if (fixMp3 != null) {
+          final String fixKey = audioPathKey(fixMp3);
+          final String lrcPath = lyricsLrcPathOf(fixMp3);
+          LyricsDesfaseResult dres;
+          try {
+            dres = await desfaseProgram!.run(
+              fixMp3,
+              lrcPath,
+              timeout: programTimeout,
+            );
+          } catch (_) {
+            dres = LyricsDesfaseResult(
+              estado: LyricsTrackEstado.noArreglable,
+              motivo: 'error_worker',
+              detailStatus: 'ERROR',
+              verificado: DateTime.now().toIso8601String(),
+            );
+          }
+          if (_stopped) return done(LyricsRunStatus.stopped);
+          verifier!.recordResult(fixMp3, dres);
+          onDesfaseDone?.call(fixMp3, dres);
+          if (dres.estado != LyricsTrackEstado.ok &&
+              dres.estado != LyricsTrackEstado.exentaMix) {
+            failedNow.add(fixKey);
+          }
+          processed.add(fixMp3);
+          continue;
+        }
+        final LyricsProgram? prog = program;
+        if (prog == null) break;
         final String? mp3 = _pickNext(failedNow);
         if (mp3 == null) break;
         final String key = audioPathKey(mp3);
         final _Entry? prev = _load()[key];
         LyricsProgramResult res;
         try {
-          res = await program.run(mp3, timeout: programTimeout);
+          res = await prog.run(mp3, timeout: programTimeout);
         } catch (_) {
           res = const LyricsProgramResult(LyricsOutcome.error);
         }
@@ -421,12 +474,27 @@ class LyricsPrefetchWorker {
     tick();
   }
 
+  /// Despierta una corrida inmediata si el trabajador esta libre.
+  void wake() {
+    if (!lyricsPrefetchEnabledOn(os) || _stopped || _running) return;
+    _running = true;
+    runOnce()
+        .catchError(
+          (Object _) =>
+              LyricsRunSummary(LyricsRunStatus.idle, const <String>[]),
+        )
+        .whenComplete(() => _running = false);
+  }
+
   void stop() {
     _stopped = true;
     _loop?.cancel();
     _loop = null;
     try {
-      program.cancel();
+      program?.cancel();
+    } catch (_) {}
+    try {
+      desfaseProgram?.cancel();
     } catch (_) {}
   }
 }

@@ -10,6 +10,9 @@ import '../../core/automix_genre_session.dart'
 import '../../core/brand_paths.dart';
 import '../../core/display_bpm.dart';
 import '../../core/lab_quarantine.dart';
+import '../../core/lyrics/lyrics_prefetch_worker.dart';
+import '../../core/lyrics/lyrics_program_runner.dart';
+import '../../core/lyrics/lyrics_queue_verifier.dart';
 import '../../core/platform/platform_registry.dart';
 import '../../core/track_name_clean.dart';
 import '../widgets/radio_track_actions.dart';
@@ -44,10 +47,72 @@ class AutomixWorkspace extends ConsumerStatefulWidget {
 
 class _AutomixWorkspaceState extends ConsumerState<AutomixWorkspace> {
   final GlobalKey _mixerKey = GlobalKey();
+  late final LyricsEstadoStore _lyricsEstadoStore;
+  late final LyricsQueueVerifier _lyricsQueueVerifier;
+  late final AutomixLyricsQueueController _lyricsQueueController;
+  LyricsPrefetchWorker? _desfaseWorker;
+  bool _filteringLyricsQueue = false;
+
+  void _scheduleLyricsQueueFilter() {
+    if (_filteringLyricsQueue || !mounted) return;
+    _filteringLyricsQueue = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _filteringLyricsQueue = false;
+      if (!mounted) return;
+      try {
+        _lyricsQueueController.filterQueue();
+      } catch (_) {}
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _lyricsEstadoStore = LyricsEstadoStore();
+    _lyricsQueueVerifier = LyricsQueueVerifier(store: _lyricsEstadoStore);
+    _lyricsQueueController = AutomixLyricsQueueController(
+      verifier: _lyricsQueueVerifier,
+      readQueue: () => <String>[
+        for (final File f in ref.read(automixQueueProvider)) f.path,
+      ],
+      readProtected: () {
+        final AutomixState s = ref.read(automixProvider);
+        return <String>{
+          if (s.currentTrackPath != null) audioPathKey(s.currentTrackPath!),
+          if (s.nextTrackPath != null) audioPathKey(s.nextTrackPath!),
+        };
+      },
+      removeTrack: (String p) {
+        if (!mounted) return;
+        ref.read(automixQueueProvider.notifier).removeTrack(p);
+      },
+      reinsertTrack: (String p) {
+        if (!mounted) return;
+        final File f = File(p);
+        if (f.existsSync()) {
+          ref.read(automixQueueProvider.notifier).addTrack(f);
+        }
+      },
+      onNeedVerify: (_) => _desfaseWorker?.wake(),
+    );
+    AutomixLyricsBridge.attach(_lyricsQueueController);
+    final DesfaseV2Program? desfase = DesfaseV2Program.discover(
+      PlatformRegistry.os,
+    );
+    if (desfase != null) {
+      _desfaseWorker = LyricsPrefetchWorker(
+        os: PlatformRegistry.os,
+        upcoming: () => <String>[
+          for (final File f in ref.read(automixQueueProvider)) f.path,
+        ],
+        desfaseProgram: desfase,
+        verifier: _lyricsQueueVerifier,
+        pendingCorrections: _lyricsQueueController.pendingCorrections,
+        onDesfaseDone: _lyricsQueueController.onCorrectionFinished,
+        hasLrc: lyricsHasLrc,
+        place: lyricsPlaceBesideAudio,
+      )..start();
+    }
     // 3.1.86: al entrar, la cola de los generos elegidos (misma firma: sigue
     // donde se quedo; vacia o distinta: se arma por lotes).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -57,14 +122,25 @@ class _AutomixWorkspaceState extends ConsumerState<AutomixWorkspace> {
           ref
               .read(automixProvider.notifier)
               .ensureGenreQueue()
-              .catchError((Object _) => AutomixGenreAction.none),
+              .catchError((Object _) => AutomixGenreAction.none)
+              .whenComplete(_scheduleLyricsQueueFilter),
         );
       } catch (_) {}
     });
   }
 
   @override
+  void dispose() {
+    AutomixLyricsBridge.detach(_lyricsQueueController);
+    _desfaseWorker?.stop();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen<List<File>>(automixQueueProvider, (previous, next) {
+      if (next.isNotEmpty) _scheduleLyricsQueueFilter();
+    });
     ref.listen<bool>(automixProvider.select((p) => p.isPlaying), (
       previous,
       isPlaying,

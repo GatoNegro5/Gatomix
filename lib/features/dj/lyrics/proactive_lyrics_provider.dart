@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gatomix/core/livedj_next.dart' show liveDjSidePaths;
 import 'package:gatomix/core/lyrics/lyrics_prefetch_worker.dart';
 import 'package:gatomix/core/lyrics/lyrics_program_runner.dart';
+import 'package:gatomix/core/lyrics/lyrics_queue_verifier.dart';
 import 'package:gatomix/core/platform/platform_registry.dart';
 import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
@@ -16,6 +17,12 @@ import 'package:gatomix/providers/livedj_provider.dart';
 final Provider<LyricsProgram?> lyricsProgramProvider = Provider<LyricsProgram?>(
   (Ref ref) => OfficialLyricsProgram.discover(PlatformRegistry.os),
 );
+
+/// Correctora de desfase v2 (solo Windows; null en Android/iOS/macOS).
+final Provider<LyricsDesfaseProgram?> lyricsDesfaseProgramProvider =
+    Provider<LyricsDesfaseProgram?>(
+      (Ref ref) => DesfaseV2Program.discover(PlatformRegistry.os),
+    );
 
 /// El trabajador, mientras el ajuste este encendido. Se mira desde el
 /// espacio Dj (ref.watch) para que viva con el.
@@ -28,7 +35,10 @@ final Provider<LyricsPrefetchWorker?> proactiveLyricsProvider =
       );
       if (!on) return null;
       final LyricsProgram? program = ref.watch(lyricsProgramProvider);
-      if (program == null) return null;
+      final LyricsDesfaseProgram? desfaseProgram = ref.watch(
+        lyricsDesfaseProgramProvider,
+      );
+      if (program == null && desfaseProgram == null) return null;
       final LyricsPrefetchWorker w = LyricsPrefetchWorker(
         os: os,
         upcoming: () {
@@ -44,6 +54,10 @@ final Provider<LyricsPrefetchWorker?> proactiveLyricsProvider =
           ];
         },
         program: program,
+        desfaseProgram: desfaseProgram,
+        verifier: AutomixLyricsBridge.verifier,
+        pendingCorrections: AutomixLyricsBridge.pendingCorrections,
+        onDesfaseDone: AutomixLyricsBridge.onCorrectionFinished,
         hasLrc: lyricsHasLrc,
         place: lyricsPlaceBesideAudio,
       );

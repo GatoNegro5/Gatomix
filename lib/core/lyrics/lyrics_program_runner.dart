@@ -11,6 +11,7 @@ import 'dart:io';
 import '../library_guard.dart';
 import '../platform/platform_registry.dart' show TargetOs;
 import 'lyrics_prefetch_worker.dart';
+import 'lyrics_queue_verifier.dart';
 
 /// Carpeta del programa oficial: `GATOMIX_LETRAS_DIR` o
 /// `<usuario>/Music/Laboratorio/Programa_Letras`. null si no hay usuario.
@@ -185,5 +186,201 @@ Future<bool> lyricsPlaceBesideAudio(String lrcPath, String mp3) async {
     return beside.existsSync() && beside.lengthSync() == bytes.length;
   } catch (_) {
     return false;
+  }
+}
+
+/// Carpeta de la correctora v2: GATOMIX_DESFASE_V2_DIR o
+/// USERPROFILE/Music/Laboratorio/Programa_Desfase_v2. null si no hay usuario.
+String? desfaseV2ProgramDir([Map<String, String>? env]) {
+  final Map<String, String> e = env ?? Platform.environment;
+  final String? o = e['GATOMIX_DESFASE_V2_DIR'];
+  if (o != null && o.isNotEmpty) return o;
+  final String? home = e['USERPROFILE'] ?? e['HOME'];
+  if (home == null || home.isEmpty) return null;
+  final String s = Platform.pathSeparator;
+  return '$home${s}Music${s}Laboratorio${s}Programa_Desfase_v2';
+}
+
+/// Lanza desfase_v2_cli.py en Windows (1 pista a la vez en segundo plano).
+/// En Android/iOS/macOS discover() devuelve null (Android consume .lrc + JSON
+/// por Sync LAN).
+class DesfaseV2Program implements LyricsDesfaseProgram {
+  DesfaseV2Program({
+    required this.python,
+    required this.script,
+    this.threads = 4,
+    this.noFallback = false,
+  });
+
+  final String python;
+  final String script;
+  final int threads;
+  final bool noFallback;
+
+  Process? _proc;
+
+  /// Solo habilitado en Windows (spec_cola_letras_v1.md §5-§6).
+  static DesfaseV2Program? discover(
+    TargetOs os, {
+    String? dir,
+    bool noFallback = false,
+  }) {
+    if (os != TargetOs.windows) return null;
+    final String? base = dir ?? desfaseV2ProgramDir();
+    if (base == null) return null;
+    final String s = Platform.pathSeparator;
+    final String script = '$base${s}desfase_v2_cli.py';
+    if (!File(script).existsSync()) return null;
+    final List<String> pyCandidates = <String>[
+      '$base$s.venv${s}Scripts${s}python.exe',
+      '$base${s}venv${s}Scripts${s}python.exe',
+      '${Directory(base).parent.path}${s}Programa_Letras$s.venv${s}Scripts${s}python.exe',
+    ];
+    String? py;
+    for (final String c in pyCandidates) {
+      if (File(c).existsSync()) {
+        py = c;
+        break;
+      }
+    }
+    if (py == null) return null;
+    return DesfaseV2Program(
+      python: py,
+      script: script,
+      noFallback: noFallback,
+    );
+  }
+
+  static LyricsDesfaseResult? _parseJsonPayload(String raw, double secs) {
+    try {
+      final Object? d = jsonDecode(raw);
+      if (d is! Map) return null;
+      final LyricsTrackEstado estado =
+          LyricsTrackEstado.parse(d['estado']) ?? LyricsTrackEstado.noArreglable;
+      final String motivo = d['motivo'] is String ? d['motivo'] as String : '';
+      final Object? det = d['detalle'];
+      final String detailStatus =
+          det is Map && det['status'] is String ? det['status'] as String : '';
+      final String verificado = d['verificado'] is String
+          ? d['verificado'] as String
+          : DateTime.now().toIso8601String();
+      return LyricsDesfaseResult(
+        estado: estado,
+        motivo: motivo,
+        detailStatus: detailStatus,
+        verificado: verificado,
+        seconds: secs,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<LyricsDesfaseResult> run(
+    String mp3,
+    String lrc, {
+    required Duration timeout,
+  }) async {
+    final String? exempt = lyricsExemptReason(mp3);
+    if (exempt != null) {
+      return LyricsDesfaseResult(
+        estado: LyricsTrackEstado.exentaMix,
+        motivo: exempt,
+        detailStatus: 'MIX_SIN_LETRA',
+        verificado: DateTime.now().toIso8601String(),
+        seconds: 0,
+      );
+    }
+    final Stopwatch sw = Stopwatch()..start();
+    final String s = Platform.pathSeparator;
+    final File stateFile = File(
+      '${Directory.systemTemp.path}${s}gatomix_desfase_v2_${pid}_${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    try {
+      final List<String> args = <String>[
+        script,
+        '--mp3',
+        mp3,
+        '--lrc',
+        lrc,
+        '--out-lrc',
+        lrc,
+        '--estado-json',
+        stateFile.path,
+        '--cpu-threads',
+        '$threads',
+        if (noFallback) '--no-fallback',
+      ];
+      final Process p = await Process.start(
+        python,
+        args,
+        workingDirectory: File(script).parent.path,
+      );
+      _proc = p;
+      final Future<String> stdoutFuture = p.stdout.transform(utf8.decoder).join();
+      unawaited(p.stderr.drain<void>());
+      final int code = await p.exitCode.timeout(
+        timeout,
+        onTimeout: () {
+          p.kill();
+          return -1;
+        },
+      );
+      _proc = null;
+      final double secs = sw.elapsedMilliseconds / 1000;
+      String stdoutText = '';
+      try {
+        stdoutText = await stdoutFuture;
+      } catch (_) {}
+      if (code == -1) {
+        return LyricsDesfaseResult(
+          estado: LyricsTrackEstado.noArreglable,
+          motivo: 'timeout',
+          detailStatus: 'ERROR',
+          verificado: DateTime.now().toIso8601String(),
+          seconds: secs,
+        );
+      }
+      if (stateFile.existsSync()) {
+        final LyricsDesfaseResult? parsed = _parseJsonPayload(
+          stateFile.readAsStringSync(),
+          secs,
+        );
+        if (parsed != null) return parsed;
+      }
+      final LyricsDesfaseResult? fromStdout = _parseJsonPayload(
+        stdoutText.trim(),
+        secs,
+      );
+      if (fromStdout != null) return fromStdout;
+      return LyricsDesfaseResult(
+        estado: LyricsTrackEstado.noArreglable,
+        motivo: code == 0 ? 'sin_respuesta_json' : 'error_cli_$code',
+        detailStatus: 'ERROR',
+        verificado: DateTime.now().toIso8601String(),
+        seconds: secs,
+      );
+    } catch (_) {
+      _proc = null;
+      return LyricsDesfaseResult(
+        estado: LyricsTrackEstado.noArreglable,
+        motivo: 'error_ejecucion',
+        detailStatus: 'ERROR',
+        verificado: DateTime.now().toIso8601String(),
+        seconds: sw.elapsedMilliseconds / 1000,
+      );
+    } finally {
+      try {
+        if (stateFile.existsSync()) stateFile.deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void cancel() {
+    final Process? p = _proc;
+    _proc = null;
+    p?.kill();
   }
 }
