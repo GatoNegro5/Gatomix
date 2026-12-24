@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/dna_mix.dart';
-import 'package:gatomix/core/lyric_vocal_map.dart';
+import 'package:gatomix/core/lyrics/lyric_vocal_map.dart';
 import 'package:gatomix/core/phrase_grid.dart';
 
 int _simultaneousClashMs(

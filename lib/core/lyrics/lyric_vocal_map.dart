@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'audio_path.dart';
-import 'lrc_timeline.dart';
+import '../audio_path.dart';
+import '../lrc_timeline.dart';
 
 /// Tramo de actividad vocal [startMs, endMs] (en ms, ya con margen de seguridad).
 class VocalSpan {

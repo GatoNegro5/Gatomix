@@ -24,7 +24,7 @@ import '../core/livedj_next.dart';
 import '../core/bpm_backfill_worker.dart';
 import '../core/livedj_order.dart';
 import '../core/dna_mix.dart';
-import '../core/lyric_vocal_map.dart';
+import '../core/lyrics/lyric_vocal_map.dart';
 import '../core/phrase_grid.dart';
 import '../core/queue_bpm.dart';
 import '../core/display_bpm.dart';

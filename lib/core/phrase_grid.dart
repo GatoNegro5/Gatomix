@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'audio_path.dart';
 import 'gatomix_store.dart';
-import 'lyric_vocal_map.dart';
+import 'lyrics/lyric_vocal_map.dart';
 
 /// Sección de `.gatomix.json` con el perfil de Phrase 8.
 /// No vive dentro de `djMetadata`: ese mapa solo guarda BPM y tonalidad.

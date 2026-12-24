@@ -54,7 +54,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // a la mezcla de v3.2.21 (7fe371a, blob 39a9b9f). Antes: b84435ca9773e056.
     // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
     // 11:43, solo punto de inicio). Antes: b84435ca9773e056.
-    'lib/core/dna_mix.dart': '8599d0799fa15ff0',
+    'lib/core/dna_mix.dart': '3caabb55e6680def',
     'lib/core/exact_mix.dart': '417e10c3138ce0ba',
     'lib/core/fiesta_set_mix.dart': 'f95ca94aa92d340c',
     'lib/core/genre_mix_fx.dart': '7d84a6ed86e3f6fb',
@@ -62,7 +62,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/livedj_order.dart': '3d8ae8ae4807882b',
     // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
     // 11:43, solo punto de inicio). Antes: 6bca911e5c24156e.
-    'lib/core/phrase_grid.dart': '7d473669d721d30a',
+    'lib/core/phrase_grid.dart': 'e602ae06c3974c85',
     'lib/core/queue_bpm.dart': 'cf0d26dc49302413',
     'lib/core/stored_grid.dart': '1d2f2528c5642d7b',
     'lib/providers/automix_provider.dart': '83a067146852ce95',
@@ -83,7 +83,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // Antes: 09aaf98844098ef9.
     // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
     // 11:43, solo punto de inicio). Antes: c8f88479d232be3f.
-    'lib/providers/livedj_provider.dart': 'bb9291b24ac9e0cd',
+    'lib/providers/livedj_provider.dart': '22b75ca503ea991a',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

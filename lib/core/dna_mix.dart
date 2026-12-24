@@ -1,5 +1,5 @@
 import 'livedj_order.dart';
-import 'lyric_vocal_map.dart';
+import 'lyrics/lyric_vocal_map.dart';
 import 'phrase_grid.dart';
 
 /// Cómo cruza DNA. El nombre en la UI no cambia.
