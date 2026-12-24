@@ -62,7 +62,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     'lib/core/livedj_order.dart': '3d8ae8ae4807882b',
     // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
     // 11:43, solo punto de inicio). Antes: 6bca911e5c24156e.
-    'lib/core/phrase_grid.dart': 'e602ae06c3974c85',
+    'lib/core/phrase_grid.dart': '5b16e3ebd8a93654',
     'lib/core/queue_bpm.dart': 'cf0d26dc49302413',
     'lib/core/stored_grid.dart': '1d2f2528c5642d7b',
     'lib/providers/automix_provider.dart': '83a067146852ce95',

@@ -316,8 +316,18 @@ PhrasePlan planPhrase8({
     instrumental: instrumental,
     durationMs: inDurationMs > 0 ? inDurationMs : cueDur,
   );
+  // 3.2.83: candado de no-regresion por letras. Se guardan los puntos previos
+  // (sin letras) y cada lado nuevo (saliente / entrante) solo se adopta si no
+  // empeora: ni su propia voz en la ventana del fundido, ni el choque total
+  // (voz en ambas a la vez). La saliente se evalua donde suena de verdad,
+  // tras el clamp unico de Phrase 8 [60 %, 80 % - 16 s].
+  final int prevOut = mixOut;
+  final int prevCue = cue;
+  final bool prevEnergyExit = energyExit;
+  final bool prevPhraseEntry = phraseEntry;
+  int? lyricOutCand;
   if (!lockExit && outgoing != null && outgoingLyrics != null) {
-    final int? lyricOut = bestLyricOutgoingDownbeat(
+    lyricOutCand = bestLyricOutgoingDownbeat(
       phraseStartsMs: <int>[
         for (final PhrasePhrase p in outgoing.phrases) p.startMs,
       ],
@@ -326,13 +336,10 @@ PhrasePlan planPhrase8({
       windowMs: fadeMs,
       anchorMs: mixOut,
     );
-    if (lyricOut != null) {
-      mixOut = lyricOut;
-      energyExit = outgoing.outroMs == lyricOut;
-    }
   }
+  int? earlyCueCand;
   if (incomingLyrics != null) {
-    final int? earlyCue = earlyLyricIncomingCue(
+    earlyCueCand = earlyLyricIncomingCue(
       lyrics: incomingLyrics,
       fadeMs: fadeMs,
       durationMs: cueDur,
@@ -343,10 +350,79 @@ PhrasePlan planPhrase8({
           : <int>[for (final PhrasePhrase p in incoming.phrases) p.startMs],
       currentCueMs: cue,
     );
-    if (earlyCue != null) {
-      cue = earlyCue;
-      phraseEntry = incoming != null && incoming.hitsDownbeat(earlyCue);
+  }
+  final bool outLyOk =
+      outgoingLyrics != null && outgoingLyrics.isValidFor(outDurationMs);
+  final bool inLyOk = incomingLyrics != null && incomingLyrics.isValidFor(cueDur);
+  final int win = fadeMs > 0 ? fadeMs : 8000;
+  int playedOut(int o) => _phrase8PlayedOutMs(outDurationMs, o);
+  int outVoc(int o) => outLyOk
+      ? outgoingLyrics.vocalMsInWindow(playedOut(o), playedOut(o) + win)
+      : 0;
+  int inVoc(int c) =>
+      inLyOk ? incomingLyrics.vocalMsInWindow(c, c + win) : 0;
+  int clash(int o, int c) {
+    if (!outLyOk || !inLyOk) return -1;
+    final int so = playedOut(o);
+    var total = 0;
+    for (var t = 0; t < win; t += 100) {
+      final int e = t + 100 < win ? t + 100 : win;
+      final int va = outgoingLyrics.vocalMsInWindow(so + t, so + e);
+      final int vb = incomingLyrics.vocalMsInWindow(c + t, c + e);
+      if (va > 0 && vb > 0) total += math.min(va, vb);
     }
+    return total;
+  }
+
+  var useOut = false;
+  if (lyricOutCand != null && lyricOutCand != prevOut) {
+    useOut = true;
+    // Lado saliente por separado: solo cuando no hay letra de la entrante
+    // (si hay ambas, decide el choque total).
+    if (outLyOk && !inLyOk && outVoc(lyricOutCand) > outVoc(prevOut)) useOut = false;
+    if (useOut && outLyOk && inLyOk) {
+      if (clash(lyricOutCand, prevCue) > clash(prevOut, prevCue)) {
+        useOut = false;
+      }
+    }
+  }
+  final int outAfterSide = useOut ? lyricOutCand! : prevOut;
+  var useCue = false;
+  if (earlyCueCand != null && earlyCueCand != prevCue) {
+    useCue = true;
+    // Lado entrante por separado: solo cuando no hay letra de la saliente.
+    if (inLyOk && !outLyOk && inVoc(earlyCueCand) > inVoc(prevCue)) useCue = false;
+    if (useCue && outLyOk && inLyOk) {
+      if (clash(outAfterSide, earlyCueCand) > clash(outAfterSide, prevCue)) {
+        useCue = false;
+      }
+    }
+  }
+  // Choque total con ambos lados nuevos: si sube respecto al previo y
+  // respecto a cada lado por separado, se vuelve al par previo.
+  if (useOut && useCue && outLyOk && inLyOk) {
+    final int cPrev = clash(prevOut, prevCue);
+    final int cBoth = clash(lyricOutCand!, earlyCueCand!);
+    if (cBoth > cPrev &&
+        cBoth > clash(lyricOutCand, prevCue) &&
+        cBoth > clash(prevOut, earlyCueCand)) {
+      useOut = false;
+      useCue = false;
+    }
+  }
+  if (useOut) {
+    mixOut = lyricOutCand!;
+    energyExit = outgoing != null && outgoing.outroMs == lyricOutCand;
+  } else {
+    mixOut = prevOut;
+    energyExit = prevEnergyExit;
+  }
+  if (useCue) {
+    cue = earlyCueCand!;
+    phraseEntry = incoming != null && incoming.hitsDownbeat(earlyCueCand);
+  } else {
+    cue = prevCue;
+    phraseEntry = prevPhraseEntry;
   }
   return PhrasePlan(
     mixOutMs: mixOut,
@@ -356,6 +432,34 @@ PhrasePlan planPhrase8({
     phraseEntry: phraseEntry,
     instrumental: instrumental,
   );
+}
+
+
+/// Punto donde suena de verdad la salida de Phrase 8: el mismo clamp unico
+/// que aplica livedj tras [planPhrase8] (extendedMixOutCap + dnaCapMixOut con
+/// 16 s), es decir [60 %, 80 % - 16 s]. Solo se usa para comparar letras.
+int _phrase8PlayedOutMs(int durationMs, int mixOutMs) {
+  if (durationMs <= 0 || mixOutMs <= 0) return mixOutMs;
+  const int windowMs = 16000;
+  const int tailMarginMs = 1500;
+  var m = mixOutMs;
+  final int latest = durationMs - windowMs - tailMarginMs;
+  if (m > latest) {
+    final int floor = durationMs ~/ 2;
+    final int capped = latest > floor ? latest : floor;
+    if (capped < m) m = capped;
+  }
+  final int lo = (durationMs * 0.60).round();
+  final int top = (durationMs * 0.80).round();
+  final int hi = top - windowMs;
+  if (hi < lo) {
+    m = lo;
+  } else if (m < lo) {
+    m = lo;
+  } else if (m > hi) {
+    m = hi;
+  }
+  return m;
 }
 
 int _entryDownbeat({
