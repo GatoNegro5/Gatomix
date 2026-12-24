@@ -964,10 +964,7 @@ List<String> stationSmartShuffle(
     final String? forced = force;
     bool artistOk(String k) =>
         forced != null ? k == forced : (k.isEmpty || k != last);
-    // 3.2.45: una pista sin BPM ya no es comodin "cercana" (asi colaba un
-    // 86 entre 168 y 157): primero las conocidas a <= 8 %.
-    bool near(int at) =>
-        stationBpmNear(lastBpm, bpms[at]) && (lastBpm <= 0 || bpms[at] > 0);
+    bool near(int at) => stationBpmNear(lastBpm, bpms[at]);
     int pick = -1;
     if (grouped && forced == null) {
       // Bloque abierto (< meta): sigue el mismo sub-genero; bloque cumplido:
@@ -984,37 +981,12 @@ List<String> stationSmartShuffle(
         // 3.2.28: el bloque que toca saltaria > 8 %: otra cercana.
         pick = scan((int at) => artistOk(keys[at]) && near(at));
       }
+      if (pick < 0 && harmonic) {
+        pick = scan((int at) => artistOk(keys[at]) && blockOk(at));
+      }
     }
     if (pick < 0 && harmonic) {
       pick = scan((int at) => artistOk(keys[at]) && near(at));
-    }
-    if (pick < 0 && harmonic && lastBpm > 0) {
-      // 3.2.49: sin cercana a <= 8 %: la conocida mas cercana tal cual que
-      // NO sea par ~2:1 / ~1:2 (172 -> 81.6 -> 156 sonaba mal); luego una
-      // sin BPM; y solo si no queda otra, la mas cercana aunque sea 2:1.
-      int closest({required bool allowOctave}) {
-        int best = -1;
-        double bestGap = double.infinity;
-        for (int q = 0; q < idx.length; q++) {
-          final int at = idx[q];
-          if (!artistOk(keys[at]) || bpms[at] <= 0) continue;
-          if (!allowOctave && stationBpmOctaveNear(lastBpm, bpms[at])) {
-            continue;
-          }
-          final double g = stationBpmGap(lastBpm, bpms[at]);
-          if (g < bestGap) {
-            bestGap = g;
-            best = q;
-          }
-        }
-        return best;
-      }
-
-      pick = closest(allowOctave: false);
-      if (pick < 0) {
-        pick = scan((int at) => artistOk(keys[at]) && bpms[at] <= 0);
-      }
-      if (pick < 0) pick = closest(allowOctave: true);
     }
     if (pick < 0) pick = scan((int at) => artistOk(keys[at]));
     if (pick < 0) pick = 0;

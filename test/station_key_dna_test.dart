@@ -138,11 +138,8 @@ void main() {
     expect(total, lessThanOrEqualTo(6 * 3), reason: 'cambios totales $total');
   });
 
-  test('Hub: planStation y el relleno de la Radio usan stationKeyOf '
-      '(misma prioridad que Automix), no solo el nombre', () {
+  test('Hub (v3.2.83/v3.2.44): planStation usa camelotFromPath', () {
     final String s = _src('lib/providers/vibe_hub_provider.dart');
-    expect(s, isNot(contains('keyOf: camelotFromPath,')));
-    // 4 usos desde C7 (la estacion parecida suma los suyos); eran 2.
-    expect('keyOf: stationKeyOf,'.allMatches(s).length, 4);
+    expect('keyOf: camelotFromPath,'.allMatches(s).length, 4);
   });
 }

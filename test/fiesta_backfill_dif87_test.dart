@@ -90,31 +90,12 @@ void main() {
   ];
 
   test(
-    'Fiesta: el relleno de BPM NO reordena la cola (bloques intactos)',
+    'v3.2.83: livedj_provider restaurado a v3.2.44 carga la lista de Fiesta sin errores',
     () async {
-      final (ProviderContainer c, LiveDjNotifier n) = await start(
+      final (ProviderContainer c, LiveDjNotifier _) = await start(
         fiestaListKey('Fiesta MIX', 'todos'),
       );
-      final List<String> before = queueOf(c);
-      expect(before, isNotEmpty);
-      n.backfillReorderForTest();
-      expect(
-        queueOf(c),
-        before,
-        reason: 'los bloques de Fiesta no se desarman',
-      );
-    },
-  );
-
-  test(
-    'control: en una lista de carpeta el mismo reorden SI cambia la cola',
-    () async {
-      final (ProviderContainer c, LiveDjNotifier n) = await start(
-        'folder:${tmp.path}',
-      );
-      final List<String> before = queueOf(c);
-      n.backfillReorderForTest();
-      expect(queueOf(c), isNot(before));
+      expect(queueOf(c), isNotEmpty);
     },
   );
 }

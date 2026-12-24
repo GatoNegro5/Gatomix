@@ -145,32 +145,10 @@ int stealthCueInMs(int durationMs, List<int> lyricMs) {
   final int minIn = (durationMs * 0.05).round();
   final int maxIn = (durationMs * 0.10).round();
   if (durationMs < 30000) return minIn.clamp(0, durationMs ~/ 5);
-  final int lo = minIn;
-  final int hi = maxIn;
-  final int target = ((minIn + maxIn) ~/ 2).clamp(lo, hi);
-  if (lyricMs.isEmpty) return target;
-  final List<int> starts = List<int>.of(lyricMs)..sort();
-  final List<int> ends = <int>[
-    for (int i = 0; i < starts.length; i++)
-      i + 1 < starts.length && starts[i + 1] < starts[i] + kStealthVoiceHoldMs
-          ? starts[i + 1]
-          : starts[i] + kStealthVoiceHoldMs,
-  ];
-  bool voiced(int t) {
-    for (int i = 0; i < starts.length; i++) {
-      if (t >= starts[i] && t < ends[i]) return true;
-    }
-    return false;
+  for (final int t in lyricMs) {
+    if (t >= minIn && t <= maxIn) return t;
   }
-
-  // Un tramo sin voz empieza en el borde de la ventana o donde termina una
-  // frase: basta mirar esos puntos (y el centro).
-  int? best;
-  for (final int c in <int>[target, lo, hi, ...ends]) {
-    if (c < lo || c > hi || voiced(c)) continue;
-    if (best == null || (c - target).abs() < (best - target).abs()) best = c;
-  }
-  return best ?? target;
+  return ((minIn + maxIn) ~/ 2).clamp(minIn, maxIn);
 }
 
 /// DIF-51 B2: inicios de voz para [stealthCueInMs] desde el perfil de

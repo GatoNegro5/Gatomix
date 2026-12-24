@@ -21,7 +21,8 @@ import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
 import '../features/estaciones/discogs_artist_index.dart';
-import '../core/livedj_order.dart' show camelotCompatible, harmonicDnaOf;
+import '../core/livedj_order.dart'
+    show camelotCompatible, camelotFromPath, harmonicDnaOf;
 import '../core/station_key.dart' show stationKeyOf;
 import '../core/similitud/similitud_service.dart';
 import '../core/queue_bpm.dart'
@@ -1633,7 +1634,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
             : (String p) => File(p).existsSync(),
         // 3.2.28: energia pareja (BPM en memoria, Camelot del nombre, ADN).
         bpmOf: memoryBpm,
-        keyOf: stationKeyOf,
+        keyOf: camelotFromPath,
         dnaOf: harmonicDnaOf,
       );
       final bool loaded = await _startPlan(key, subGenres, plan);
@@ -1725,7 +1726,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         rng: debugStationRng,
         exists: fake ? null : (String p) => File(p).existsSync(),
         bpmOf: memoryBpm,
-        keyOf: stationKeyOf,
+        keyOf: camelotFromPath,
         dnaOf: harmonicDnaOf,
       );
       _similarSeed = seedPath;
@@ -1815,7 +1816,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       after: after,
       count: want,
       bpmOf: memoryBpm,
-      keyOf: stationKeyOf,
+      keyOf: camelotFromPath,
       dnaOf: harmonicDnaOf,
     );
     // Gabriel 2026-12-10: el relleno de Fiesta MIX tampoco trae Rock,
@@ -1873,6 +1874,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// sigue sonando queda como sonada en el y al volver sigue exacto donde
   /// quedo (tambien tras reiniciar). La lista activa ya no es la de la
   /// Radio (`genre:`), asi Fiesta no toca la sesion de la Radio.
+  String? _fiestaSub;
+
+  /// v3.2.83: restaurado a v3.2.44 (sets de 8 por genero con fiestaSetFor y orden por energia).
   Future<bool> _playFiesta(
     String key,
     List<String> subs,
@@ -1881,49 +1885,29 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
     final PersistentLists lists = dj.setLists;
     await lists.store.load();
-    groups = await _fiestaBlockGroups(groups);
-    final String theme = fiestaThemeSub(subs);
-    final String listKey = fiestaListKey(key, theme);
     Future<TrackSet> next(List<String> exclude) async {
-      final TrackSet s = fiestaQueueFor(
+      final TrackSet s = await fiestaSetFor(
         lists,
         key,
         groups,
+        current: _fiestaSub,
         exclude: exclude,
-        sub: theme,
       );
+      if (!s.isEmpty) _fiestaSub = fiestaSubOfKey(s.owner);
       lists.saveSoon();
       return s;
     }
 
     final LiveDjState live = ref.read(liveDjProvider);
-    final String? playing = live.isPlaying ? live.currentTrackPath : null;
-    final String? prevKey = lists.activeKey;
-    if (prevKey != null && prevKey.startsWith('fiesta:') && prevKey != listKey) {
-      lists.noteState(
-        prevKey,
-        current: live.currentTrackPath,
-        positionMs: live.position.inMilliseconds,
-        upcoming: <String>[for (final File f in live.queue) f.path],
-      );
-      if (playing != null) lists.markPlayed(prevKey, playing);
-    }
-    final TrackSet first = await next(<String>[?playing]);
+    final TrackSet first = await next(<String>[
+      if (live.isPlaying && live.currentTrackPath != null)
+        live.currentTrackPath!,
+    ]);
     if (first.isEmpty) return false;
-    int pos = 0;
-    if (playing == null) {
-      final PersistentList? saved = lists.get(listKey);
-      final String? sc = saved?.currentPath;
-      if (sc != null &&
-          persistentPathKey(sc) == persistentPathKey(first.paths.first)) {
-        pos = saved!.positionMs;
-      }
-    }
     final bool ok = await dj.playSet(
       first,
       next: next,
-      activeKey: listKey,
-      positionMs: pos,
+      activeKey: persistentGenreKey(key),
     );
     if (ok) {
       lists.saveSoon();
@@ -3025,8 +3009,6 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           : s.subGenresChecked;
       final List<String> exclude = <String>[?l.current, ...l.queue];
       final int want = kStationRefillBatch;
-      // 3.2.45: mas candidatas que temas; se quedan las de BPM parejo.
-      final int pool = want * kStationRefillPool;
       final List<List<String>> tiers = <List<String>>[
         await _stationPool(key, subs),
       ];
@@ -3034,29 +3016,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         tiers,
         played: s.playedPaths,
         exclude: exclude,
-        count: pool,
+        count: want,
         allowReplay: false,
         rng: debugStationRng,
       );
       final bool automix = _savedModeIsAutomix();
-      if (automix) {
-        // PENDIENTE-2A: en Automix no se recicla ni entra otra carpeta o
-        // biblioteca; si quedan sin sonar de la misma estacion entran solo
-        // esas, y si ya no queda ninguna se marca fin de cola para parar.
-        if (pick.isEmpty) {
-          _setAutomixEnd(
-            AutomixQueueEndKind.genre,
-            key,
-            subGenres: subs,
-          );
-          return 0;
-        }
-      } else if (pick.length < want) {
-        // DIF-91 (Gabriel 2026-12-16 t787u/t789u/t790u): agotados los generos
-        // activos se rearma la cola con ESOS MISMOS (sin las ultimas sonadas);
-        // nunca entra otro genero, otra carpeta ni el resto de la biblioteca
-        // (antes Radio · Rock pasaba a 80s, salsa, actualidad).
-        // t792u/t793u: solo en modo Radio; Fiesta sigue como antes.
+      if (pick.length < want) {
+        // DIF-91 (filtro, no orden): en Radio nunca entra otro genero ni el resto de la biblioteca.
         if (readDjUi(djUiPath()).mode != DjMode.radio) {
           final List<String> whole = stationAllSubs(key);
           if (whole.isNotEmpty) tiers.add(await _stationPool(key, whole));
@@ -3066,25 +3032,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           tiers,
           played: s.playedPaths,
           exclude: exclude,
-          count: pool,
+          count: want,
           rng: debugStationRng,
         );
       }
-      // 3.2.45: BPM de las candidatas y de la ultima de la cola, y orden
-      // por cercania de BPM desde ella (sin saltos bruscos).
-      final String? after = l.queue.isNotEmpty ? l.queue.last : l.current;
-      if (debugStationCollect == null) {
-        await _warmStation(<String>[?after, ...pick]);
-      }
-      pick = stationRefillOrder(
-        pick,
-        debugStationRng ?? Random(),
-        after: after,
-        count: want,
-        bpmOf: memoryBpm,
-        keyOf: stationKeyOf,
-        dnaOf: harmonicDnaOf,
-      );
       if (pick.isEmpty || d.active != key) return 0;
       final Future<void> Function(List<String>)? hook = debugStationAppend;
       if (hook != null) {

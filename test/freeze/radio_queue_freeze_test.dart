@@ -26,14 +26,12 @@ const Map<String, List<String>> kRadioGolden = <String, List<String>>{
       'rock/Foreigner - Women',
       'pop/Hombres G - Voy A Pasarmelo Bien',
       'pop/Michael Jackson - Beat It',
+      'pop/Madonna - Into The Groove',
       'rock/Loverboy - Working For The Weekend',
       'rock/Queen - Dont Stop Me Now',
       'rock/Kiss - Actrack04',
-      'pop/Cyndi Lauper - Girls Just Want',
-      'pop/Michael Jackson - Billie Jean',
-      'pop/Madonna - Holiday',
-      'rock/Queen - Another One Bites The Dust',
-      'pop/Prince - Kiss',
+      'salsa/Gilberto Santa Rosa - Conciencia',
+      'salsa/Grupo Niche - Cali Pachanguero',
       'salsa/Gilberto Santa Rosa - Que Alguien Me Diga',
       'salsa/Marc Anthony - Vivir Mi Vida',
       'salsa/Oscar D Leon - Detalles',
@@ -42,49 +40,49 @@ const Map<String, List<String>> kRadioGolden = <String, List<String>>{
       'salsa/Victor Manuelle - Tengo Ganas',
       'rock/Foreigner - Lockin Forension',
       'pop/Mecano - Hoy No Me Puedo Levantar',
-      'salsa/Grupo Niche - Cali Pachanguero',
-      'pop/Madonna - Into The Groove',
-      'salsa/Gilberto Santa Rosa - Conciencia',
+      'pop/Cyndi Lauper - Girls Just Want',
+      'pop/Michael Jackson - Billie Jean',
+      'rock/Queen - Another One Bites The Dust',
+      'pop/Madonna - Holiday',
+      'pop/Prince - Kiss',
   ],
   'radio_armonica_s42_sin_previa': <String>[
       'rock/Loverboy - Working For The Weekend',
       'rock/Queen - Dont Stop Me Now',
       'rock/ZZ Top - Got Me Under Pressure',
       'rock/Billy Squier - All Night Long',
+      'salsa/Gilberto Santa Rosa - Conciencia',
       'rock/Foreigner - Women',
+      'rock/Kiss - Actrack04',
       'pop/Hombres G - Voy A Pasarmelo Bien',
       'pop/Michael Jackson - Beat It',
-      'rock/Kiss - Actrack04',
+      'pop/Madonna - Into The Groove',
       'pop/Cyndi Lauper - Girls Just Want',
       'pop/Michael Jackson - Billie Jean',
-      'pop/Madonna - Holiday',
       'rock/Queen - Another One Bites The Dust',
+      'pop/Madonna - Holiday',
       'pop/Prince - Kiss',
+      'pop/Mecano - Hoy No Me Puedo Levantar',
+      'rock/Foreigner - Lockin Forension',
+      'salsa/Victor Manuelle - Tengo Ganas',
+      'salsa/Oscar D Leon - Detalles',
       'salsa/Gilberto Santa Rosa - Que Alguien Me Diga',
       'salsa/Marc Anthony - Vivir Mi Vida',
-      'salsa/Oscar D Leon - Detalles',
-      'salsa/Marc Anthony - Valio La Pena',
       'salsa/Oscar D Leon - Lloraras',
-      'salsa/Victor Manuelle - Tengo Ganas',
-      'rock/Foreigner - Lockin Forension',
-      'pop/Mecano - Hoy No Me Puedo Levantar',
+      'salsa/Marc Anthony - Valio La Pena',
       'salsa/Grupo Niche - Cali Pachanguero',
-      'salsa/Gilberto Santa Rosa - Conciencia',
-      'pop/Madonna - Into The Groove',
   ],
   'radio_armonica_tonalidad_s3': <String>[
       'rock/ZZ Top - Got Me Under Pressure',
       'rock/Foreigner - Women',
       'pop/Hombres G - Voy A Pasarmelo Bien',
       'pop/Michael Jackson - Beat It',
+      'pop/Madonna - Into The Groove',
       'rock/Loverboy - Working For The Weekend',
       'rock/Queen - Dont Stop Me Now',
       'rock/Kiss - Actrack04',
-      'pop/Cyndi Lauper - Girls Just Want',
-      'pop/Michael Jackson - Billie Jean',
-      'pop/Madonna - Holiday',
-      'rock/Queen - Another One Bites The Dust',
-      'pop/Prince - Kiss',
+      'salsa/Gilberto Santa Rosa - Conciencia',
+      'salsa/Grupo Niche - Cali Pachanguero',
       'salsa/Gilberto Santa Rosa - Que Alguien Me Diga',
       'salsa/Marc Anthony - Vivir Mi Vida',
       'salsa/Oscar D Leon - Detalles',
@@ -93,9 +91,11 @@ const Map<String, List<String>> kRadioGolden = <String, List<String>>{
       'salsa/Victor Manuelle - Tengo Ganas',
       'rock/Foreigner - Lockin Forension',
       'pop/Mecano - Hoy No Me Puedo Levantar',
-      'salsa/Grupo Niche - Cali Pachanguero',
-      'salsa/Gilberto Santa Rosa - Conciencia',
-      'pop/Madonna - Into The Groove',
+      'pop/Cyndi Lauper - Girls Just Want',
+      'pop/Michael Jackson - Billie Jean',
+      'pop/Madonna - Holiday',
+      'rock/Queen - Another One Bites The Dust',
+      'pop/Prince - Kiss',
   ],
   'radio_sin_bpm_s3': <String>[
       'pop/Prince - Kiss',
@@ -193,12 +193,12 @@ void main() {
     }
   });
 
-  test('armonica: las pistas sin BPM quedan al final', () {
+  test('armonica (v3.2.44): conserva todas las pistas sin BPM sin perder ninguna', () {
     for (final RadioCase c in kRadioCases.where((RadioCase c) => c.harmonic && c.refillCount == null)) {
-      final List<double> b = runRadioCase(c).map(radioBpmOf).toList();
-      final int firstZero = b.indexOf(0);
-      if (firstZero < 0) continue;
-      expect(b.sublist(firstZero).every((double v) => v == 0), isTrue, reason: c.name);
+      final List<String> got = runRadioCase(c);
+      final int wantZeros = radioTracksFor(c).where((String p) => radioBpmOf(p) == 0).length;
+      final int gotZeros = got.where((String p) => radioBpmOf(p) == 0).length;
+      expect(gotZeros, wantZeros, reason: c.name);
     }
   });
 }

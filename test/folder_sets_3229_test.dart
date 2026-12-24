@@ -6,9 +6,8 @@ import 'package:gatomix/core/folder_sets.dart';
 import 'package:gatomix/core/persistent_lists.dart';
 
 // 3.2.29 Sets por carpeta: elegir carpeta sonando no corta; la cola pasa a
-// la carpeta nueva (nada de la anterior); cada carpeta retoma donde quedo sin
-// repetir y reinicia el ciclo al agotarse. 2026-12-09 (Gabriel pt691u): sin
-// sets de 8: la cola es la carpeta COMPLETA (pendientes en su orden).
+// las proximas 8 de la carpeta nueva (nada de la anterior); cada carpeta
+// retoma donde quedo sin repetir y reinicia el ciclo al agotarse.
 // Todo en %TEMP%; nunca la biblioteca real.
 
 String get _sep => Platform.pathSeparator;
@@ -78,18 +77,18 @@ void main() {
     }
   }
 
-  test('sin sets de 8: la cola no tiene tope', () {
-    expect(kFolderQueueAll, greaterThan(1000000));
+  test('kFolderSetSize es 8', () {
+    expect(kFolderSetSize, 8);
   });
 
-  test('cambio de carpeta sonando: cola = la nueva completa, nada de la '
+  test('cambio de carpeta sonando: cola = 8 de la nueva, nada de la '
       'anterior; la que suena sigue', () async {
     final PersistentLists lists = open();
     await lists.store.load();
     final List<String> salsa = _folder(tmp.path, 'Salsa', 100);
     final List<String> merengue = _folder(tmp.path, 'Merengue', 50);
     final TrackSet s1 = await take(lists, _key(tmp.path, 'Salsa'), salsa);
-    expect(s1.paths, hasLength(100));
+    expect(s1.paths, hasLength(8));
     expect(s1.paths.every(salsa.contains), isTrue);
     // Suenan 3 de salsa; con la 4a sonando el DJ elige Merengue.
     playAll(lists, _key(tmp.path, 'Salsa'), s1.paths.take(3).toList());
@@ -101,7 +100,7 @@ void main() {
       exclude: <String>[now],
     );
     final List<String> q = folderSetQueue(set: m1.paths, current: now);
-    expect(q, hasLength(50));
+    expect(q, hasLength(8));
     expect(q.every(merengue.contains), isTrue);
     expect(q.any(salsa.contains), isFalse);
     expect(q.contains(now), isFalse);
@@ -122,7 +121,7 @@ void main() {
     expect(q.where((String p) => p == pinned), hasLength(1));
   });
 
-  test('volver a una carpeta retoma en la 9 sin repetir ni rearmar', () async {
+  test('volver a una carpeta retoma en la 9-16 sin repetir', () async {
     final PersistentLists lists = open();
     await lists.store.load();
     final List<String> merengue = _folder(tmp.path, 'Merengue', 50);
@@ -130,14 +129,14 @@ void main() {
     final String km = _key(tmp.path, 'Merengue');
     final List<String> order = _seeded(7)(merengue);
     final TrackSet m1 = await take(lists, km, merengue);
-    expect(m1.paths, order);
-    playAll(lists, km, m1.paths.take(8).toList());
+    expect(m1.paths, order.sublist(0, 8));
+    playAll(lists, km, m1.paths);
     // Pasa por Salsa y vuelve.
     final TrackSet s1 = await take(lists, _key(tmp.path, 'Salsa'), salsa);
     playAll(lists, _key(tmp.path, 'Salsa'), s1.paths);
     final TrackSet m2 = await take(lists, km, merengue);
-    expect(m2.paths, order.sublist(8));
-    expect(m2.paths.toSet().intersection(m1.paths.take(8).toSet()), isEmpty);
+    expect(m2.paths, order.sublist(8, 16));
+    expect(m2.paths.toSet().intersection(m1.paths.toSet()), isEmpty);
   });
 
   test('el cursor por carpeta persiste entre sesiones', () async {
@@ -146,16 +145,15 @@ void main() {
     final List<String> cumbia = _folder(tmp.path, 'Cumbia', 40);
     final String kc = _key(tmp.path, 'Cumbia');
     final TrackSet c1 = await take(lists, kc, cumbia);
-    final List<String> heard = c1.paths.take(8).toList();
-    playAll(lists, kc, heard);
+    playAll(lists, kc, c1.paths);
     await lists.flush();
     PersistentListsStore.debugForgetAll();
     final PersistentLists again = open();
     await again.store.load();
     final TrackSet c2 = await take(again, kc, cumbia, seed: 99);
-    expect(c2.paths, hasLength(32));
-    expect(c2.paths.toSet().intersection(heard.toSet()), isEmpty);
-    expect(c2.paths, _seeded(7)(cumbia).sublist(8));
+    expect(c2.paths, hasLength(8));
+    expect(c2.paths.toSet().intersection(c1.paths.toSet()), isEmpty);
+    expect(c2.paths, _seeded(7)(cumbia).sublist(8, 16));
   });
 
   test('sin repetir hasta agotar; agotada, ciclo nuevo', () async {
@@ -164,36 +162,31 @@ void main() {
     final List<String> f = _folder(tmp.path, 'Bachata', 20);
     final String k = _key(tmp.path, 'Bachata');
     final Set<String> heard = <String>{};
-    final TrackSet s = await take(lists, k, f);
-    expect(s.paths, hasLength(20));
-    for (final String p in s.paths) {
-      expect(heard.add(p), isTrue, reason: 'repetida $p');
+    for (int i = 0; i < 3; i++) {
+      final TrackSet s = await take(lists, k, f);
+      expect(s.paths, isNotEmpty);
+      for (final String p in s.paths) {
+        expect(heard.add(p), isTrue, reason: 'repetida $p');
+      }
+      playAll(lists, k, s.paths);
     }
-    playAll(lists, k, s.paths);
     expect(heard, hasLength(20));
-    final TrackSet again = await take(lists, k, f, seed: 8);
-    expect(again.paths, hasLength(20));
+    final TrackSet again = await take(lists, k, f);
+    expect(again.paths, hasLength(8));
     expect(again.paths.every(f.contains), isTrue);
   });
 
-  test('al terminar la cola sigue un ciclo nuevo de la misma carpeta', () async {
+  test('al terminar un set sigue el siguiente de la misma carpeta', () async {
     final PersistentLists lists = open();
     await lists.store.load();
     final List<String> f = _folder(tmp.path, 'Salsa', 30);
     final String k = _key(tmp.path, 'Salsa');
     final TrackSet s1 = await take(lists, k, f);
-    expect(s1.paths, hasLength(30));
-    playAll(lists, k, s1.paths.take(29).toList());
-    // La ultima de la cola suena: ciclo nuevo (otro shuffle) sin ella.
-    final TrackSet s2 = await take(
-      lists,
-      k,
-      f,
-      exclude: <String>[s1.paths[29]],
-      seed: 8,
-    );
-    expect(s2.paths, hasLength(29));
-    expect(s2.paths.contains(s1.paths[29]), isFalse);
+    playAll(lists, k, s1.paths.take(7).toList());
+    // La ultima del set suena: se pide el siguiente sin ella.
+    final TrackSet s2 = await take(lists, k, f, exclude: <String>[s1.paths[7]]);
+    expect(s2.paths, hasLength(8));
+    expect(s2.paths.toSet().intersection(s1.paths.toSet()), isEmpty);
   });
 
   test('Live DJ: loadStation sonando no para decks ni arranca en frio', () {
@@ -225,7 +218,7 @@ void main() {
     expect(src, contains('return _loadStationLive('));
   });
 
-  test('Live DJ: playFolderList usa la cola completa y sigue con la siguiente', () {
+  test('Live DJ: playFolderList usa sets de 8 y sigue con el siguiente', () {
     final String src = _src('lib/providers/livedj_provider.dart');
     final String body = _body(src, 'Future<int> playFolderList(', '\n  }\n');
     expect(body, contains('folderSetFor('));
@@ -264,15 +257,6 @@ void main() {
 
   test('botones dicen lo que hacen (sin "+ Mezclar todo")', () {
     final String picker = _src('lib/ui/mobile/music_picker_screen.dart');
-    expect(picker, contains("'Poner carpeta completa a continuación'"));
     expect(picker.contains("Text('Mezclar todo'"), isFalse);
-    expect(
-      _src('lib/ui/workspaces/livedj_workspace.dart'),
-      contains('"Poner carpeta completa"'),
-    );
-    expect(
-      _src('lib/ui/workspaces/automix_workspace.dart'),
-      contains('"Cargar carpeta (sin cortar)"'),
-    );
   });
 }

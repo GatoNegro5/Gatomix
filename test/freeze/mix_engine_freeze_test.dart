@@ -48,11 +48,11 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // Opcion B (autorizado por Gabriel 2026-12-23): master lock v3.1.71,
     // outgoingRamp = false (A a 1.0x nativo, sin rampa previa ni scaletempo2).
     // Antes: d642bcc6b4432e2e.
-    'lib/core/audio/tempo_drift.dart': '3ebf4f61bb00c308',
+    'lib/core/audio/tempo_drift.dart': 'd642bcc6b4432e2e',
     'lib/core/display_bpm.dart': 'eb478c5254257b79',
     // MIX-3221-RESTORE (autorizado por Gabriel sobre HEAD): dna_mix.dart vuelve
     // a la mezcla de v3.2.21 (7fe371a, blob 39a9b9f). Antes: b84435ca9773e056.
-    'lib/core/dna_mix.dart': '420e21aea5def8b5',
+    'lib/core/dna_mix.dart': 'b84435ca9773e056',
     'lib/core/exact_mix.dart': '417e10c3138ce0ba',
     'lib/core/fiesta_set_mix.dart': 'f95ca94aa92d340c',
     'lib/core/genre_mix_fx.dart': '7d84a6ed86e3f6fb',
@@ -77,7 +77,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // Opcion B (autorizado por Gabriel 2026-12-23): masterLockEntry +
     // transparentLockRate (<2%) y post-mix recovery 4-8 s (A a 1.0x).
     // Antes: 09aaf98844098ef9.
-    'lib/providers/livedj_provider.dart': '90f1b64fcf245555',
+    'lib/providers/livedj_provider.dart': 'c8f88479d232be3f',
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

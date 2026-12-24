@@ -2,36 +2,34 @@ import 'dart:math';
 
 import 'genre_stations.dart'
     show kStationStoreWarm, stationPathKey, stationSmartShuffle, trackBlockKey;
-import 'livedj_order.dart' show harmonicDnaOf, harmonicKeyOf;
+import 'livedj_order.dart' show HarmonicDna, harmonicDnaOf, harmonicKeyOf;
 import 'persistent_lists.dart';
-import 'queue_bpm.dart' show memoryBpm, preloadQueueBpmFromStore;
+import 'queue_bpm.dart' show memoryBpm, preloadQueueBpmAsync, preloadQueueBpmFromStore;
 
-/// 3.2.29 Sets por carpeta y Modo Fiesta. Dart puro: arma la cola desde las
-/// listas persistentes (`folder:<ruta>` y `fiesta:<estacion>/todos`), sin
-/// repetir hasta agotar y retomando donde quedo. No toca decks, fundidos,
-/// rampas ni preRoll.
-/// 2026-12-09 (Gabriel pt691u): "nunca traigas canciones de 20 en 20 eso
-/// causa muchos problemas". Ya no hay sets de 8: la cola es la lista
-/// COMPLETA de pendientes de la carpeta (o de la estacion en Fiesta). Cada
-/// lista guarda su orden y su punto; solo cuando se acabo entera se arma de
-/// nuevo con otro shuffle.
+/// 3.2.29 Sets por carpeta y Modo Fiesta. Dart puro: arma los sets de
+/// [kFolderSetSize] pistas desde las listas persistentes (`folder:<ruta>` y
+/// `fiesta:<estacion>/<sub>`), sin repetir hasta agotar y retomando donde
+/// quedo. No toca decks, fundidos, rampas ni preRoll.
 
-/// Sin tope: la cola lleva todas las pendientes.
-const int kFolderQueueAll = 1 << 30;
+/// Pistas por set (una carpeta elegida o un genero del Modo Fiesta).
+const int kFolderSetSize = 8;
 
 /// Grupo sin sub-genero propio en el Modo Fiesta.
 const String kFiestaOtherSub = 'otros';
 
-/// Lista unica del Modo Fiesta con todos sus generos intercalados.
+/// Sin tope (conservado por compatibilidad de API; las colas usan sets de 8 de v3.2.44).
+const int kFolderQueueAll = 1 << 30;
+
+/// Lista unica del Modo Fiesta (compatibilidad de API).
 const String kFiestaAllSub = 'todos';
 
-/// DIF-87 (Gabriel 2026-12-10): tope de un set por genero en Fiesta.
+/// DIF-87: tope de un set por genero en Fiesta.
 const int kFiestaBlockSize = 8;
 
-/// DIF-87: mix largos (> ~15 min) forman su propio bloque de a uno.
+/// DIF-87: mix largos (> ~15 min).
 const String kFiestaLongMixSub = 'Mix largo';
 
-/// DIF-87: pistas sin genero por carpeta, ID3 ni artista conocido.
+/// DIF-87: pistas sin genero conocido.
 const String kFiestaUnknownSub = 'Otros';
 
 /// Set listo para la cola: [owner] es la clave de la lista persistente que
@@ -47,8 +45,6 @@ class TrackSet {
 String fiestaListKey(String station, String sub) =>
     'fiesta:${station.trim().toLowerCase()}/${sub.trim().toLowerCase()}';
 
-/// DIF-80 (Gabriel pt699u/t700u): tema de Fiesta = sus generos ordenados y
-/// unidos con `+`; cada tema tiene SU cola (`fiesta:<estacion>/<tema>`).
 String fiestaThemeSub(Iterable<String> subs) {
   final List<String> s = <String>{
     for (final String x in subs)
@@ -57,6 +53,7 @@ String fiestaThemeSub(Iterable<String> subs) {
   return s.isEmpty ? kFiestaAllSub : s.join('+');
 }
 
+
 /// Genero (`<sub>`) de una clave [fiestaListKey]; null si no lo es.
 String? fiestaSubOfKey(String? key) {
   if (key == null || !key.startsWith('fiesta:')) return null;
@@ -64,12 +61,12 @@ String? fiestaSubOfKey(String? key) {
   return slash < 0 ? null : key.substring(slash + 1);
 }
 
-/// Pendientes de [pending] (en su orden, todas salvo [size]), sin [exclude]
-/// (por clave de ruta) ni repetidas.
+/// Hasta [size] pendientes de [pending] (en su orden), sin [exclude] (por
+/// clave de ruta) ni repetidas.
 List<String> takeFolderSet(
   List<String> pending, {
   Iterable<String> exclude = const <String>[],
-  int size = kFolderQueueAll,
+  int size = kFolderSetSize,
 }) {
   final Set<String> skip = <String>{
     for (final String p in exclude) persistentPathKey(p),
@@ -82,17 +79,17 @@ List<String> takeFolderSet(
   return out;
 }
 
-/// Cola completa de la lista [key] con las pistas [all]: todas las
-/// pendientes desde la siguiente; las de [exclude] (la que suena) no entran.
+/// Siguiente set de la lista [key] con las pistas [all]. Retoma en la
+/// siguiente pendiente; las de [exclude] (la que suena, la cola) no entran.
 /// Si no queda ninguna pendiente fuera de [exclude], la lista se reinicia
-/// (ciclo nuevo con [buildOrder], "shuffle 2") y la cola sale del ciclo nuevo.
+/// (ciclo nuevo con [buildOrder]) y el set sale del ciclo nuevo.
 List<String> nextListSet(
   PersistentLists lists,
   String key,
   List<String> all, {
   required PersistentBuildOrder buildOrder,
   Iterable<String> exclude = const <String>[],
-  int size = kFolderQueueAll,
+  int size = kFolderSetSize,
 }) {
   if (all.isEmpty) return const <String>[];
   final List<String> ex = List<String>.from(exclude);
@@ -125,6 +122,33 @@ List<String> folderSetQueue({
   return out;
 }
 
+/// Orden dentro del set por energia (BPM, Camelot, ADN) con las reglas de
+/// 3.2.28; con menos de 2 BPM conocidos queda como vino de la lista.
+List<String> folderSetOrder(
+  List<String> set, {
+  String? after,
+  Random? rng,
+  double Function(String path)? bpmOf,
+  String? Function(String path)? keyOf,
+  HarmonicDna? Function(String path)? dnaOf,
+}) {
+  if (set.length < 2 || bpmOf == null) return List<String>.from(set);
+  var known = 0;
+  for (final String p in set) {
+    if (bpmOf(p) > 0) known++;
+  }
+  if (known < 2) return List<String>.from(set);
+  return stationSmartShuffle(
+    set,
+    rng ?? Random(),
+    after: after,
+    blockOf: (_) => null,
+    bpmOf: bpmOf,
+    keyOf: keyOf,
+    dnaOf: dnaOf,
+  );
+}
+
 /// Modo Fiesta: pistas de la estacion por sub-genero (las generales en
 /// [kFiestaOtherSub]), en orden de ruta dentro de cada grupo.
 Map<String, List<String>> fiestaGroups(
@@ -150,9 +174,155 @@ Map<String, List<String>> fiestaGroups(
   return out;
 }
 
-/// Modo Fiesta: [groups] (genero -> pistas) en una sola cola intercalada.
-/// Cada genero se baraja con [order] y sus pistas se reparten parejo a lo
-/// largo de toda la cola (posicion (i + 0.5) / n), sin lotes por genero.
+/// Modo Fiesta: siguiente genero. El que hace mas tiempo no suena
+/// ([lastUsedMs], 0 = nunca), distinto de [current] si hay otro; empate por
+/// nombre. Con un solo genero devuelve ese.
+String? fiestaNextSub(Map<String, int> lastUsedMs, {String? current}) {
+  if (lastUsedMs.isEmpty) return null;
+  final List<String> subs = lastUsedMs.keys.toList()..sort();
+  String? best;
+  for (final String s in subs) {
+    if (subs.length > 1 && s == current) continue;
+    if (best == null || lastUsedMs[s]! < lastUsedMs[best]!) best = s;
+  }
+  return best ?? subs.first;
+}
+
+/// Modo Fiesta: siguiente set de [station]. Elige el genero con
+/// [fiestaNextSub] (fecha de su lista persistente), toma sus proximas
+/// [size] sin repetir (ciclo por genero) y las ordena con [order].
+/// [current] es el genero del set anterior.
+TrackSet fiestaNextSet(
+  PersistentLists lists,
+  String station,
+  Map<String, List<String>> groups, {
+  required PersistentBuildOrder buildOrder,
+  String? current,
+  Iterable<String> exclude = const <String>[],
+  int size = kFolderSetSize,
+  List<String> Function(List<String> set)? order,
+}) {
+  final Map<String, int> used = <String, int>{
+    for (final MapEntry<String, List<String>> e in groups.entries)
+      if (e.value.isNotEmpty)
+        e.key: lists.get(fiestaListKey(station, e.key))?.updatedAtMs ?? 0,
+  };
+  final List<String> ex = List<String>.from(exclude);
+  String? sub = fiestaNextSub(used, current: current);
+  while (sub != null) {
+    final String key = fiestaListKey(station, sub);
+    final List<String> set = nextListSet(
+      lists,
+      key,
+      groups[sub]!,
+      buildOrder: buildOrder,
+      exclude: ex,
+      size: size,
+    );
+    if (set.isNotEmpty) {
+      return TrackSet(key, order == null ? set : order(set));
+    }
+    used.remove(sub);
+    sub = used.isEmpty ? null : fiestaNextSub(used, current: current);
+  }
+  return const TrackSet('', <String>[]);
+}
+
+/// Orden de las listas nuevas de sets (Smart Shuffle de 3.1.70/3.2.1).
+List<String> folderSetBuildOrder(List<String> xs) =>
+    stationSmartShuffle(xs, Random());
+
+/// BPM y ADN del set a memoria, con tope [kDnaWarmWait]. Nunca falla.
+Future<void> warmFolderSet(List<String> set) async {
+  if (set.isEmpty) return;
+  try {
+    preloadQueueBpmFromStore(set);
+  } catch (_) {}
+  try {
+    await preloadQueueBpmAsync(set).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {},
+    );
+  } catch (_) {}
+}
+
+/// Orden de energia del set con lo que ya esta en memoria (sin disco).
+List<String> folderSetEnergyOrder(List<String> set, {String? after}) =>
+    folderSetOrder(
+      set,
+      after: after,
+      bpmOf: memoryBpm,
+      keyOf: harmonicKeyOf,
+      dnaOf: harmonicDnaOf,
+    );
+
+/// Set de la carpeta [key] listo para la cola: siguiente de su lista
+/// persistente, calentado ([warm]) y ordenado por energia. Con [keepHead]
+/// la primera (la retomada) queda primera.
+Future<TrackSet> folderSetFor(
+  PersistentLists lists,
+  String key,
+  List<String> all, {
+  List<String> exclude = const <String>[],
+  bool keepHead = false,
+  bool warm = true,
+  bool energyOrder = true,
+  PersistentBuildOrder buildOrder = folderSetBuildOrder,
+}) async {
+  final List<String> raw = nextListSet(
+    lists,
+    key,
+    all,
+    buildOrder: buildOrder,
+    exclude: exclude,
+  );
+  if (raw.isEmpty) return TrackSet(key, const <String>[]);
+  if (!energyOrder) return TrackSet(key, raw);
+  if (warm) await warmFolderSet(raw);
+  final String? after = exclude.isEmpty ? null : exclude.first;
+  final List<String> ordered = keepHead
+      ? <String>[
+          raw.first,
+          ...folderSetEnergyOrder(raw.sublist(1), after: raw.first),
+        ]
+      : folderSetEnergyOrder(raw, after: after);
+  return TrackSet(key, ordered);
+}
+
+/// Modo Fiesta: siguiente set de [station] calentado y ordenado por
+/// energia (ver [fiestaNextSet]).
+Future<TrackSet> fiestaSetFor(
+  PersistentLists lists,
+  String station,
+  Map<String, List<String>> groups, {
+  String? current,
+  List<String> exclude = const <String>[],
+  bool warm = true,
+  bool energyOrder = true,
+  PersistentBuildOrder buildOrder = folderSetBuildOrder,
+}) async {
+  final TrackSet raw = fiestaNextSet(
+    lists,
+    station,
+    groups,
+    buildOrder: buildOrder,
+    current: current,
+    exclude: exclude,
+  );
+  if (raw.isEmpty) return raw;
+  if (!energyOrder) return raw;
+  if (warm) await warmFolderSet(raw.paths);
+  return TrackSet(
+    raw.owner,
+    folderSetEnergyOrder(
+      raw.paths,
+      after: exclude.isEmpty ? null : exclude.first,
+    ),
+  );
+}
+
+// ---- Compatibilidad API post-3.2.44 (conservadas para UI/carpetas madre) ----
+
 List<String> fiestaInterleave(
   Map<String, List<String>> groups,
   PersistentBuildOrder order,
@@ -269,12 +439,7 @@ TrackSet fiestaQueueFor(
 }
 
 /// Orden de las listas nuevas (Smart Shuffle de 3.1.70/3.2.1).
-List<String> folderSetBuildOrder(List<String> xs) =>
-    stationSmartShuffle(xs, Random());
 
-/// Orden de una lista nueva con energia pareja (BPM guardado sin abrir los
-/// MP3, Camelot y ADN en memoria). Solo al armarla: la lista guardada no se
-/// reordena al volver.
 List<String> folderEnergyBuildOrder(List<String> xs) {
   try {
     preloadQueueBpmFromStore(
@@ -296,29 +461,6 @@ List<String> folderEnergyBuildOrder(List<String> xs) {
 /// una lista nueva se arma con energia pareja ([folderEnergyBuildOrder]);
 /// [warm] no lee nada mas (sin tandas ni esperas). [buildOrder] manda si se
 /// pasa.
-Future<TrackSet> folderSetFor(
-  PersistentLists lists,
-  String key,
-  List<String> all, {
-  List<String> exclude = const <String>[],
-  bool keepHead = false,
-  bool warm = true,
-  bool energyOrder = true,
-  PersistentBuildOrder? buildOrder,
-}) async {
-  final PersistentBuildOrder order =
-      buildOrder ??
-      (energyOrder && warm ? folderEnergyBuildOrder : folderSetBuildOrder);
-  return TrackSet(
-    key,
-    nextListSet(lists, key, all, buildOrder: order, exclude: exclude),
-  );
-}
-
-// ---- 2026-12-09 Por carpetas en Automix y Fiesta: carpetas madre ----
-// Gabriel pt691u: "solo las carpetas Madre Ejm Actualidad Español y debe
-// incluir todas las subcarpetas con visto o con x se excluyen las
-// subcarpetas". Radio no usa esto (sigue con su navegador de carpetas).
 
 String _folderNorm(String p) {
   String s = p.replaceAll('\\', '/').toLowerCase();

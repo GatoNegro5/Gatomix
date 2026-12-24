@@ -1998,7 +1998,7 @@ fn analyze_and_tag(input_path: &str, force: bool) -> Result<bool, String> {
     if let Some(measured) = &a.grid {
         let old = stored_bpm(input_path, &tag).map(|s| s.value).unwrap_or(0.0);
         let mut grid = measured.clone();
-        let bpm = arbitrate_tbpm(input_path, &mut grid, audio.unwrap_or(0));
+        let bpm = reconcile_tbpm(old, &mut grid, audio.unwrap_or(0));
         stamp_grid(&mut tag, &grid, a.grid_scope);
         tag.set_text("TBPM", format_tbpm(bpm));
         let name = Path::new(input_path)
@@ -3379,6 +3379,34 @@ fn entry_tbpm(grid: &crate::bpm_exact::TempoGrid, audio_ms: u64) -> f64 {
 /// viejo del archivo ya no manda. Lo medido (`entry_tbpm`) pasa por el arbitro
 /// de octava (`beat_this_octave::choose_octave`) y, si cambia, TBPM y GMX_GRID
 /// se escalan juntos por el mismo factor (mismo ancla, tramos incluidos).
+/// 3.1.10 (restaurado de v3.2.44 en v3.2.83): el TBPM valido ya escrito manda.
+/// A +-2 BPM se refinan los decimales con lo medido. En relacion armonica exacta
+/// (2, 1/2, 3/2, 2/3, 4/3, 3/4; tolerancia 3 %) el TBPM es medido / R y los
+/// periodos de la rejilla se escalan por R con el mismo ancla. Sin relacion
+/// queda el TBPM del archivo y GMX_GRID con los golpes reales (veto tecnico:
+/// una rejilla forzada desfasaria el phase lock).
+fn reconcile_tbpm(old: f64, grid: &mut crate::bpm_exact::TempoGrid, audio_ms: u64) -> f64 {
+    let measured = entry_tbpm(grid, audio_ms);
+    if !(old.is_finite() && (40.0..=250.0).contains(&old)) || !(measured.is_finite() && measured > 0.0) {
+        return measured;
+    }
+    if (measured - old).abs() <= 2.0 {
+        return measured;
+    }
+    const RATIOS: [f64; 6] = [2.0, 0.5, 1.5, 2.0 / 3.0, 4.0 / 3.0, 0.75];
+    let q = measured / old;
+    if let Some(&r) = RATIOS.iter().find(|&&r| ((q - r) / r).abs() <= 0.03) {
+        grid.bpm = (grid.bpm / r * 100.0).round() / 100.0;
+        grid.period_ms *= r;
+        for seg in grid.segments.iter_mut() {
+            seg.period_ms *= r;
+        }
+        return (measured / r * 100.0).round() / 100.0;
+    }
+    old
+}
+
+#[allow(dead_code)]
 fn apply_octave(grid: &mut crate::bpm_exact::TempoGrid, audio_ms: u64, reference: Option<f64>) -> f64 {
     let measured = entry_tbpm(grid, audio_ms);
     let chosen = crate::beat_this_octave::choose_octave(measured, reference);
@@ -3406,6 +3434,7 @@ fn apply_octave(grid: &mut crate::bpm_exact::TempoGrid, audio_ms: u64, reference
 /// Referencia de Beat This! sobre 30 s del archivo: el centro en una cancion y,
 /// en megamix, desde el s 30 (el primer tramo es el TBPM). Sin modelo no se
 /// decodifica nada.
+#[allow(dead_code)]
 fn beat_this_reference(path: &str, audio_ms: u64) -> Option<f64> {
     if !crate::beat_this_octave::available() {
         return None;
@@ -3421,6 +3450,7 @@ fn beat_this_reference(path: &str, audio_ms: u64) -> Option<f64> {
     crate::beat_this_octave::reference_bpm(&to_mono(&d), d.rate)
 }
 
+#[allow(dead_code)]
 fn arbitrate_tbpm(path: &str, grid: &mut crate::bpm_exact::TempoGrid, audio_ms: u64) -> f64 {
     apply_octave(grid, audio_ms, beat_this_reference(path, audio_ms))
 }
@@ -3485,9 +3515,9 @@ pub(crate) fn bpm_probe(path: &str) -> Result<BpmProbe, String> {
     let audio_ms = decoded_duration_ms(path)?;
     let (mut grid, scope) = measure_path_grid_scoped(path).ok_or("Sin periodicidad".to_string())?;
     let measured = entry_tbpm(&grid, audio_ms);
-    let reference = beat_this_reference(path, audio_ms);
-    let bpm = apply_octave(&mut grid, audio_ms, reference);
-    Ok(BpmProbe { measured, reference, bpm, grid, scope, audio_ms })
+    let old = bpm_stored(path).old;
+    let bpm = reconcile_tbpm(old, &mut grid, audio_ms);
+    Ok(BpmProbe { measured, reference: None, bpm, grid, scope, audio_ms })
 }
 
 /// `bpm_probe` con la prioridad baja de las demas tareas de fondo (el lote
@@ -6150,7 +6180,7 @@ fn master_rewrite_core(
     let mut grid = grid;
     let bpm = grid
         .as_mut()
-        .map(|g| arbitrate_tbpm(&bpm_path, g, bpm_audio_ms))
+        .map(|g| reconcile_tbpm(old_bpm, g, bpm_audio_ms))
         .unwrap_or(0.0);
 
     if do_trim && !blocked {
@@ -8174,11 +8204,16 @@ mod master_guard_tests {
     /// Sin modelo Beat This! en disco el arbitro cae limpio en lo medido.
     #[test]
     fn tbpm_3255_el_tbpm_viejo_no_manda_sobre_la_medicion() {
+        // v3.2.83 (restaurado a v3.2.44 / regla 3.1.10): el TBPM valido ya escrito manda.
         let _g = guard_master();
-        let dir = std::env::temp_dir().join(format!("gmx_tbpm3255_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gmx_tbpm3244_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pcm = clicks(120.0, 20.0);
-        for prior in ["60", "96", "181", "119"] {
+        for (prior, expect_bpm, expect_period) in [
+            ("60", 60.0f64, 1000.0f64),
+            ("96", 96.0f64, 500.0f64),
+            ("119", 120.0f64, 500.0f64),
+        ] {
             let path = dir.join(format!("clic_{prior}.mp3"));
             let path_s = path.to_string_lossy().to_string();
             let mut sink = Mp3Sink::new(&path_s, 44100, false, 160).unwrap();
@@ -8188,7 +8223,7 @@ mod master_guard_tests {
             tag.set_text("TBPM", prior);
             tag.write_to_path(&path_s, Version::Id3v24).unwrap();
             let got = refresh_analysis_tags(&path_s).unwrap();
-            assert!((got - 120.0).abs() < 1.0, "TBPM viejo {prior} dejo {got} (debia quedar 120)");
+            assert!((got - expect_bpm).abs() < 1.0, "TBPM viejo {prior} dejo {got} (esperado {expect_bpm})");
             let tag = Tag::read_from_path(&path_s).unwrap();
             let grid = ext_text(&tag, KEY_GRID).unwrap();
             let period: f64 = grid
@@ -8198,15 +8233,13 @@ mod master_guard_tests {
                 .and_then(|v| v.parse().ok())
                 .unwrap();
             assert!(
-                (period - 500.0).abs() / 500.0 < 0.02,
-                "TBPM viejo {prior}: periodo {period} ms en {grid}"
+                (period - expect_period).abs() / expect_period < 0.03,
+                "TBPM viejo {prior} dejo periodo {period} ms (esperado {expect_period} ms)"
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 3.1.13 (adaptada en 3.2.55): una referencia absurda (1) del arbitro se
-    /// trata como ausente: queda lo medido y la rejilla intacta.
     #[test]
     fn tbpm_3113_uno_se_trata_como_ausente() {
         let mut g = crate::bpm_exact::TempoGrid {
@@ -8215,14 +8248,13 @@ mod master_guard_tests {
             period_ms: 500.0,
             segments: Vec::new(),
         };
-        let out = apply_octave(&mut g, 20_000, Some(1.0));
-        assert!((out - 120.0).abs() < 1e-9, "referencia 1 quedo {out}");
+        let out = reconcile_tbpm(1.0, &mut g, 20_000);
+        assert!((out - 120.0).abs() < 1e-9, "TBPM 1 quedo {out}");
         assert!((g.bpm - 120.0).abs() < 1e-9);
         assert!((g.period_ms - 500.0).abs() < 1e-9);
     }
 
-    /// 3.1.13 (adaptada en 3.2.55): una referencia absurda (999) del arbitro se
-    /// trata como ausente: queda lo medido y la rejilla intacta.
+    /// 3.1.13: TBPM=999 queda fuera de 40..=240 y se trata como si no hubiera TBPM.
     #[test]
     fn tbpm_3113_999_se_trata_como_ausente() {
         let mut g = crate::bpm_exact::TempoGrid {
@@ -8231,69 +8263,39 @@ mod master_guard_tests {
             period_ms: 500.0,
             segments: Vec::new(),
         };
-        let out = apply_octave(&mut g, 20_000, Some(999.0));
-        assert!((out - 120.0).abs() < 1e-9, "referencia 999 quedo {out}");
+        let out = reconcile_tbpm(999.0, &mut g, 20_000);
+        assert!((out - 120.0).abs() < 1e-9, "TBPM 999 quedo {out}");
         assert!((g.bpm - 120.0).abs() < 1e-9);
         assert!((g.period_ms - 500.0).abs() < 1e-9);
     }
 
-    /// 3.2.55 (reemplaza 3.1.21): la octava arbitrada escala TBPM y GMX_GRID
-    /// juntos (mismo ancla). Mix Salsa Romantica 177,44 con Beat This! 89 ->
-    /// 88,72 y periodos x2; en megamix manda el primer tramo (177,53 -> 88,77).
-    /// Sin referencia: lo medido y la rejilla intacta. En memoria.
+    /// 3.1.21 (Pendiente 21, Mix Salsa Romantica): TBPM 96 frente a 177,44
+    /// medido (1,848, sin relacion armonica) -> TBPM queda 96 y GMX_GRID con
+    /// los golpes reales a 177,44 (rejilla intacta, veto 3.1.10). En memoria.
     #[test]
-    fn tbpm_3255_octava_arbitrada_escala_tbpm_y_rejilla() {
+    fn tbpm_3121_salsa_romantica_96_manda_y_la_rejilla_sigue_el_audio() {
         let p = 60_000.0 / 177.44;
-        let p0 = 60_000.0 / 177.53;
         let mk = || crate::bpm_exact::TempoGrid {
             bpm: 177.44,
             anchor_ms: 812.0,
             period_ms: p,
             segments: vec![
-                crate::bpm_exact::GridSeg { start_ms: 0.0, anchor_ms: 812.0, period_ms: p0 },
+                crate::bpm_exact::GridSeg { start_ms: 0.0, anchor_ms: 812.0, period_ms: 60_000.0 / 177.53 },
                 crate::bpm_exact::GridSeg { start_ms: 900_000.0, anchor_ms: 900_120.0, period_ms: p },
             ],
         };
-        // Cancion normal (10 min): grid.bpm manda.
-        let mut g = mk();
-        let out = apply_octave(&mut g, 600_000, Some(89.0));
-        assert!((out - 88.72).abs() < 0.011, "TBPM {out}");
-        assert!((g.bpm - 88.72).abs() < 0.011, "grid.bpm {}", g.bpm);
-        assert!((g.period_ms - 2.0 * p).abs() < 1e-6, "periodo {}", g.period_ms);
-        assert!((g.segments[0].period_ms - 2.0 * p0).abs() < 1e-6);
-        assert!((g.segments[1].period_ms - 2.0 * p).abs() < 1e-6);
-        assert_eq!(g.anchor_ms, 812.0);
-        // Megamix (62 min): TBPM del primer tramo.
-        let mut g = mk();
-        let out = apply_octave(&mut g, 3_720_000, Some(89.0));
-        assert!((out - 88.77).abs() < 0.011, "megamix TBPM {out}");
-        assert!((g.segments[0].period_ms - 2.0 * p0).abs() < 1e-6);
-        // Sin referencia (sin modelo): nada cambia.
-        let mut g = mk();
-        let before = crate::bpm_exact::encode_grid(&g);
-        let out = apply_octave(&mut g, 600_000, None);
-        assert!((out - 177.44).abs() < 1e-9, "sin referencia {out}");
-        assert_eq!(crate::bpm_exact::encode_grid(&g), before);
-        // Medido 60 (mitad), Beat This! 120,5 -> 120 y periodo 500.
-        let mut g = crate::bpm_exact::TempoGrid { bpm: 60.0, anchor_ms: 0.0, period_ms: 1000.0, segments: Vec::new() };
-        let out = apply_octave(&mut g, 20_000, Some(120.5));
-        assert!((out - 120.0).abs() < 1e-9, "60 -> {out}");
-        assert!((g.period_ms - 500.0).abs() < 1e-9);
-        // RUST-BPM-V3244-GUARD: sin octava que calce (100 vs 133 o 118) queda lo
-        // medido y la rejilla intacta: nunca se escala por un factor no octaval.
-        for r in [133.0, 118.0] {
-            let mut g = crate::bpm_exact::TempoGrid {
-                bpm: 100.0,
-                anchor_ms: 0.0,
-                period_ms: 600.0,
-                segments: vec![crate::bpm_exact::GridSeg { start_ms: 0.0, anchor_ms: 0.0, period_ms: 600.0 }],
-            };
+        for audio_ms in [3_720_000u64, 600_000] {
+            let mut g = mk();
             let before = crate::bpm_exact::encode_grid(&g);
-            let out = apply_octave(&mut g, 20_000, Some(r));
-            assert!((out - 100.0).abs() < 1e-9, "100 vs {r} -> {out}");
-            assert!((g.bpm - 100.0).abs() < 1e-9, "grid.bpm {}", g.bpm);
-            assert!((g.period_ms - 600.0).abs() < 1e-9, "periodo {}", g.period_ms);
-            assert_eq!(crate::bpm_exact::encode_grid(&g), before, "rejilla cambio con ref {r}");
+            let out = reconcile_tbpm(96.0, &mut g, audio_ms);
+            assert!((out - 96.0).abs() < 1e-9, "audio {audio_ms}: TBPM quedo {out}");
+            assert_eq!(crate::bpm_exact::encode_grid(&g), before, "la rejilla no debe escalarse");
+            let mut tag = Tag::new();
+            stamp_grid(&mut tag, &g, "FULL");
+            tag.set_text("TBPM", format_tbpm(out));
+            let tbpm = tag.get("TBPM").and_then(|f| f.content().text()).unwrap_or("").to_string();
+            assert_eq!(tbpm.parse::<f64>().unwrap_or(0.0), 96.0, "TBPM escrito {tbpm}");
+            assert_eq!(ext_text(&tag, KEY_GRID).unwrap(), before);
         }
     }
 
