@@ -22,7 +22,7 @@ import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
 import '../core/genre_stations.dart';
 import '../features/estaciones/discogs_artist_index.dart';
 import '../core/livedj_order.dart'
-    show camelotCompatible, camelotFromPath, harmonicDnaOf;
+    show camelotCompatible, camelotFromPath;
 import '../core/station_key.dart' show stationKeyOf;
 import '../core/similitud/similitud_service.dart';
 import '../core/queue_bpm.dart'
@@ -1635,7 +1635,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         // 3.2.28: energia pareja (BPM en memoria, Camelot del nombre, ADN).
         bpmOf: memoryBpm,
         keyOf: camelotFromPath,
-        dnaOf: harmonicDnaOf,
+        dnaOf: radioEnergyDnaOf,
+        energyContinuity: true,
       );
       final bool loaded = await _startPlan(key, subGenres, plan);
       await frozen;
@@ -1727,7 +1728,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         exists: fake ? null : (String p) => File(p).existsSync(),
         bpmOf: memoryBpm,
         keyOf: camelotFromPath,
-        dnaOf: harmonicDnaOf,
+        dnaOf: radioEnergyDnaOf,
+        energyContinuity: true,
       );
       _similarSeed = seedPath;
       final bool loaded = await _startPlan(
@@ -1817,7 +1819,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       count: want,
       bpmOf: memoryBpm,
       keyOf: camelotFromPath,
-      dnaOf: harmonicDnaOf,
+      dnaOf: radioEnergyDnaOf,
+      energyContinuity: true,
     );
     // Gabriel 2026-12-10: el relleno de Fiesta MIX tampoco trae Rock,
     // Baladas, Vallenatos ni lentas (el respaldo de biblioteca si podia).
@@ -4197,8 +4200,30 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     _markStationQueued(key, ready);
     // 2026-12-09 (Gabriel pt690u): las nuevas ALTERNAN con la biblioteca (1 de
     // la biblioteca, 1 nueva), despues de lo que fija el candado; API publica.
+    // 3.2.84 (Gabriel 2026-12-24): misma cantidad y mismas posiciones; solo
+    // se elige que nueva va en cada hueco para que encaje en BPM y energia
+    // con sus vecinas (sin saltos tipo 115 -> 87).
+    List<String> ordered = ready;
+    if (ready.length > 1) {
+      try {
+        final List<String> fresh = liveDjFreshTracks(
+          ref.read(liveDjProvider).queue,
+          <File>[for (final String p in ready) File(p)],
+          ref.read(liveDjProvider).currentTrackPath,
+        ).map((File f) => f.path).toList();
+        ordered = discoveryOrderForSlots(
+          _live().queue,
+          fresh,
+          every: kDiscoveryAlternate,
+          bpmOf: memoryBpm,
+          levelOf: (String p) => radioEnergyDnaOf(p)?.energyLevel,
+        );
+      } catch (_) {
+        ordered = ready;
+      }
+    }
     return ref.read(liveDjProvider.notifier).interleaveDiscovery(<File>[
-      for (final String p in ready) File(p),
+      for (final String p in ordered) File(p),
     ], every: kDiscoveryAlternate);
   }
 }

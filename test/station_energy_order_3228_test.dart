@@ -284,7 +284,8 @@ void main() {
       expect(s, contains('.timeout(kDnaWarmWait'));
       expect(s, contains('bpmOf: memoryBpm,'));
       expect(s, contains('keyOf: camelotFromPath,'));
-      expect(s, contains('dnaOf: harmonicDnaOf,'));
+      // 3.2.84 (Gabriel 2026-12-24): ADN con nivel de energia guardado o derivado.
+      expect(s, contains('dnaOf: radioEnergyDnaOf,'));
     });
 
     test('Automix: lista retomada tambien pasa por el orden armonico', () {

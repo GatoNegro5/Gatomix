@@ -2,7 +2,10 @@ import 'dart:io';
 import 'dart:math';
 
 import 'gatomix_store.dart' show peekTrackDna, warmTrackDnaFor, TrackDnaEntry;
-import 'livedj_order.dart' show buildHarmonicShuffle, HarmonicDna;
+import 'queue_bpm.dart' show knownBpm;
+import 'track_energy.dart' show EnergyScale, levelFromStored;
+import 'livedj_order.dart'
+    show buildHarmonicShuffle, HarmonicDna, harmonicDnaOf;
 import 'session_store.dart';
 export 'brand_paths.dart' show kTrackGenreIndexName, kOldTrackGenreIndexName;
 
@@ -666,6 +669,7 @@ StationPlan planStation(
   double Function(String path)? bpmOf,
   String? Function(String path)? keyOf,
   HarmonicDna? Function(String path)? dnaOf,
+  bool energyContinuity = false,
 }) {
   final Random r = rng ?? Random();
   final bool Function(String) ok = exists ?? (String p) => true;
@@ -709,6 +713,7 @@ StationPlan planStation(
       bpmOf: bpmOf,
       keyOf: keyOf,
       dnaOf: dnaOf,
+      energyContinuity: energyContinuity,
     ),
   );
   if (current == null && queue.isEmpty && all.isNotEmpty) {
@@ -719,6 +724,7 @@ StationPlan planStation(
       bpmOf: bpmOf,
       keyOf: keyOf,
       dnaOf: dnaOf,
+      energyContinuity: energyContinuity,
     );
     return StationPlan(
       currentTrackPath: null,
@@ -842,6 +848,7 @@ List<String> stationWarmWindow(
   double Function(String path)? bpmOf,
   String? Function(String path)? keyOf,
   HarmonicDna? Function(String path)? dnaOf,
+  bool energyContinuity = false,
 }) {
   if (bpmOf != null) {
     int known = 0;
@@ -857,7 +864,7 @@ List<String> stationWarmWindow(
           continueFrom: after,
           rng: rng,
           subOf: blockOf ?? trackBlockKey,
-          dnaOf: dnaOf,
+          dnaOf: energyContinuity ? _withDerivedLevel(dnaOf) : dnaOf,
         ).tracks,
       );
       final Set<String> got = <String>{
@@ -877,6 +884,47 @@ List<String> stationWarmWindow(
     pool[j] = t;
   }
   return (pool, false);
+}
+
+/// 3.2.84 (orden de Gabriel 2026-12-24): ADN para ordenar la cola de la
+/// Radio con nivel de energia SIEMPRE que se pueda calcular. Si la pista
+/// tiene [energyLevel] guardado, se usa tal cual. Si no (pistas medidas
+/// despues del ultimo relevel o movidas de carpeta), se deriva de las
+/// metricas ya guardadas (energy, beatDensity, brightness + BPM) con la
+/// misma formula y la misma escala por deciles de la biblioteca
+/// ([levelFromStored]), sin escribir nada. Sin metricas queda sin nivel.
+/// No toca la mezcla: solo alimenta el orden de la cola.
+HarmonicDna? radioEnergyDnaOf(String path) {
+  final HarmonicDna? d = harmonicDnaOf(path);
+  if (d?.energyLevel != null) return d;
+  final TrackDnaEntry? e = peekTrackDna(path);
+  if (e == null) return d;
+  final int? lv = levelFromStored(
+    e,
+    knownBpm(path),
+    scale: EnergyScale.peek() ?? EnergyScale.load(),
+  );
+  if (lv == null) return d;
+  return HarmonicDna(
+    energy: d?.energy ?? e.energy,
+    brightness: d?.brightness ?? e.brightness,
+    beatDensity: d?.beatDensity ?? e.beatDensity,
+    lang: d?.lang ?? e.lang,
+    energyLevel: lv,
+    camelot: d?.camelot,
+  );
+}
+
+/// Con [dnaOf] de la Radio: nivel guardado o derivado ([radioEnergyDnaOf]).
+HarmonicDna? Function(String path)? _withDerivedLevel(
+  HarmonicDna? Function(String path)? dnaOf,
+) {
+  if (dnaOf == null) return null;
+  return (String p) {
+    final HarmonicDna? d = dnaOf(p);
+    if (d?.energyLevel != null) return d;
+    return radioEnergyDnaOf(p) ?? d;
+  };
 }
 
 /// 3.1.70 Smart Shuffle: Fisher-Yates y despues dispersion de artistas, para
@@ -899,7 +947,10 @@ List<String> stationSmartShuffle(
   double Function(String path)? bpmOf,
   String? Function(String path)? keyOf,
   HarmonicDna? Function(String path)? dnaOf,
+  bool energyContinuity = false,
 }) {
+  final HarmonicDna? Function(String path)? dna =
+      energyContinuity ? _withDerivedLevel(dnaOf) : dnaOf;
   final (List<String> pool, bool harmonic) = _stationSeed(
     tracks,
     rng,
@@ -908,6 +959,7 @@ List<String> stationSmartShuffle(
     bpmOf: bpmOf,
     keyOf: keyOf,
     dnaOf: dnaOf,
+    energyContinuity: energyContinuity,
   );
   if (pool.isEmpty) return pool;
   final double Function(String path)? bo = harmonic ? bpmOf : null;
@@ -950,6 +1002,35 @@ List<String> stationSmartShuffle(
     return -1;
   }
 
+  // 3.2.84: continuidad de energia (solo Radio, [energyContinuity]).
+  final List<int?> levels = <int?>[
+    for (final String p in pool)
+      energyContinuity && dna != null ? dna(p)?.energyLevel : null,
+  ];
+  int? lastLv = energyContinuity && dna != null && after != null
+      ? dna(after)?.energyLevel
+      : null;
+  // Sin nivel (ni guardado ni derivable) no pasa como compatible si hay
+  // otra candidata con nivel cercano; solo entra si no queda otra opcion.
+  bool energyOk(int at) {
+    final int? lv = levels[at];
+    final int? prev = lastLv;
+    if (prev == null || lv == null) return false;
+    return (lv - prev).abs() <= 2;
+  }
+
+  // 3.2.84: misma busqueda; con [energyContinuity] y nivel conocido de la
+  // anterior, primero busca una candidata con salto de nivel <= 2 y, si no
+  // hay ninguna que cumpla esa regla, usa la de siempre. Artista, bloque y
+  // BPM mandan igual: la energia solo desempata dentro de cada regla.
+  int scanE(bool Function(int at) okAt) {
+    if (energyContinuity && lastLv != null) {
+      final int e = scan((int at) => okAt(at) && energyOk(at));
+      if (e >= 0) return e;
+    }
+    return scan(okAt);
+  }
+
   while (idx.isNotEmpty) {
     final int r = idx.length;
     // Un artista con mas de la mitad de lo que queda tiene que ir ya.
@@ -976,21 +1057,22 @@ List<String> stationSmartShuffle(
       }
 
       // 3.2.28: sin BPM [near] siempre es true (orden de 3.2.1).
-      pick = scan((int at) => artistOk(keys[at]) && blockOk(at) && near(at));
+      pick = scanE((int at) => artistOk(keys[at]) && blockOk(at) && near(at));
       if (pick < 0 && harmonic) {
         // 3.2.28: el bloque que toca saltaria > 8 %: otra cercana.
-        pick = scan((int at) => artistOk(keys[at]) && near(at));
+        pick = scanE((int at) => artistOk(keys[at]) && near(at));
       }
       if (pick < 0 && harmonic) {
-        pick = scan((int at) => artistOk(keys[at]) && blockOk(at));
+        pick = scanE((int at) => artistOk(keys[at]) && blockOk(at));
       }
     }
     if (pick < 0 && harmonic) {
-      pick = scan((int at) => artistOk(keys[at]) && near(at));
+      pick = scanE((int at) => artistOk(keys[at]) && near(at));
     }
-    if (pick < 0) pick = scan((int at) => artistOk(keys[at]));
+    if (pick < 0) pick = scanE((int at) => artistOk(keys[at]));
     if (pick < 0) pick = 0;
     final int at = idx.removeAt(pick);
+    if (levels[at] != null) lastLv = levels[at];
     out.add(pool[at]);
     if (bpms[at] > 0) lastBpm = bpms[at];
     final String k = keys[at];
@@ -1018,6 +1100,93 @@ List<String> stationSmartShuffle(
   return out;
 }
 
+/// 3.2.84 (orden de Gabriel 2026-12-24): orden de las nuevas de Internet
+/// antes de intercalarlas en la cola de la Radio. La cantidad y las
+/// posiciones NO cambian: [interleave] las mete igual que antes
+/// (posiciones locked + every - 1, luego + every cada vez). Aqui solo se
+/// decide QUE nueva va en cada hueco: cada hueco queda entre la pista de
+/// antes y la de despues, y se le asigna la nueva pendiente que menos
+/// salta con esas dos (BPM relativo <= 8 % y energia <= 2 niveles cuentan
+/// como encaje; si ninguna encaja, la de menor salto). [locked] = prefijo
+/// fijo estimado (0 sin cruce; durante un cruce o con la siguiente ya
+/// armada puede ser 1 o mas: la asignacion es aproximada). Con 0 o 1 nueva
+/// devuelve la lista igual. No toca la mezcla ni la cola directamente.
+List<String> discoveryOrderForSlots(
+  List<String> queue,
+  List<String> fresh, {
+  int every = 2,
+  int locked = 0,
+  double Function(String path)? bpmOf,
+  int? Function(String path)? levelOf,
+}) {
+  if (fresh.length < 2) return List<String>.of(fresh);
+  final int step = every < 1 ? 1 : every;
+  // Simula la insercion para conocer los vecinos de cada hueco.
+  final List<String?> sim = <String?>[...queue];
+  final List<int> slots = <int>[];
+  int pos = locked + step - 1;
+  for (int k = 0; k < fresh.length; k++) {
+    if (pos > sim.length) pos = sim.length;
+    sim.insert(pos, null);
+    slots.add(pos);
+    pos += step;
+  }
+  double bpm(String p) => bpmOf == null ? 0 : bpmOf(p);
+  int? lv(String p) => levelOf == null ? null : levelOf(p);
+  double pairCost(String a, String b) {
+    double c = 0;
+    final double ba = bpm(a);
+    final double bb = bpm(b);
+    if (ba > 0 && bb > 0) {
+      final double gap = (bb - ba).abs() / ba;
+      c += gap <= 0.08 ? gap : 1 + gap;
+    }
+    final int? la = lv(a);
+    final int? lb = lv(b);
+    if (la != null && lb != null) {
+      final int d = (lb - la).abs();
+      c += d <= 2 ? d * 0.05 : 1 + d * 0.1;
+    }
+    return c;
+  }
+
+  String? before(int slot) {
+    for (int i = slot - 1; i >= 0; i--) {
+      if (sim[i] != null) return sim[i];
+    }
+    return null;
+  }
+
+  String? afterOf(int slot) {
+    for (int i = slot + 1; i < sim.length; i++) {
+      if (sim[i] != null) return sim[i];
+    }
+    return null;
+  }
+
+  final List<String> left = List<String>.of(fresh);
+  final List<String> out = <String>[];
+  for (final int slot in slots) {
+    final String? b = before(slot);
+    final String? a = afterOf(slot);
+    int best = 0;
+    double bestCost = double.infinity;
+    for (int i = 0; i < left.length; i++) {
+      final String f = left[i];
+      final double c =
+          (b == null ? 0 : pairCost(b, f)) + (a == null ? 0 : pairCost(f, a));
+      if (c < bestCost - 1e-9) {
+        bestCost = c;
+        best = i;
+      }
+    }
+    final String chosen = left.removeAt(best);
+    sim[slot] = chosen;
+    out.add(chosen);
+  }
+  return out;
+}
+
 /// 3.2.45: pistas cuyo BPM guardado (nombre y `.gatomix.json`, sin abrir
 /// el MP3) se lee antes de armar la cola de una estacion.
 const int kStationStoreWarm = 1500;
@@ -1037,6 +1206,7 @@ List<String> stationRefillOrder(
   double Function(String path)? bpmOf,
   String? Function(String path)? keyOf,
   HarmonicDna? Function(String path)? dnaOf,
+  bool energyContinuity = false,
 }) {
   if (count <= 0 || candidates.isEmpty) return <String>[];
   final List<String> out = stationSmartShuffle(
@@ -1046,6 +1216,7 @@ List<String> stationRefillOrder(
     bpmOf: bpmOf,
     keyOf: keyOf,
     dnaOf: dnaOf,
+    energyContinuity: energyContinuity,
   );
   return out.length <= count ? out : out.sublist(0, count);
 }
