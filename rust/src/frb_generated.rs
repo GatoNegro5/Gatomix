@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1247684078;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -244299870;
 
 // Section: executor
 
@@ -46,6 +46,49 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__api__core_dsp__analyze_vocal_activity_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "analyze_vocal_activity",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_input_path = <String>::sse_decode(&mut deserializer);
+            let api_model_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Result::<_, ()>::Ok(
+                            crate::api::core_dsp::analyze_vocal_activity(
+                                api_input_path,
+                                api_model_path,
+                            )
+                            .await,
+                        )?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__core_dsp__auto_detect_and_inject_bpm_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1620,6 +1663,20 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::api::core_dsp::VocalSegmentDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::core_dsp::VocalSegmentDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for crate::api::core_dsp::MasterRewrite {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1768,6 +1825,57 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
+impl SseDecode for crate::api::core_dsp::VocalActivityDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_ok = <bool>::sse_decode(deserializer);
+        let mut var_durMs = <u64>::sse_decode(deserializer);
+        let mut var_hopMs = <u32>::sse_decode(deserializer);
+        let mut var_thresh = <f32>::sse_decode(deserializer);
+        let mut var_segments =
+            <Vec<crate::api::core_dsp::VocalSegmentDto>>::sse_decode(deserializer);
+        let mut var_introGapStartS = <f64>::sse_decode(deserializer);
+        let mut var_introGapEndS = <f64>::sse_decode(deserializer);
+        let mut var_out6080StartS = <f64>::sse_decode(deserializer);
+        let mut var_out6080EndS = <f64>::sse_decode(deserializer);
+        let mut var_out6080MinProbS = <f64>::sse_decode(deserializer);
+        let mut var_out6080MinProb = <f64>::sse_decode(deserializer);
+        let mut var_out6090StartS = <f64>::sse_decode(deserializer);
+        let mut var_out6090EndS = <f64>::sse_decode(deserializer);
+        let mut var_error = <String>::sse_decode(deserializer);
+        return crate::api::core_dsp::VocalActivityDto {
+            ok: var_ok,
+            dur_ms: var_durMs,
+            hop_ms: var_hopMs,
+            thresh: var_thresh,
+            segments: var_segments,
+            intro_gap_start_s: var_introGapStartS,
+            intro_gap_end_s: var_introGapEndS,
+            out_60_80_start_s: var_out6080StartS,
+            out_60_80_end_s: var_out6080EndS,
+            out_60_80_min_prob_s: var_out6080MinProbS,
+            out_60_80_min_prob: var_out6080MinProb,
+            out_60_90_start_s: var_out6090StartS,
+            out_60_90_end_s: var_out6090EndS,
+            error: var_error,
+        };
+    }
+}
+
+impl SseDecode for crate::api::core_dsp::VocalSegmentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_startS = <f64>::sse_decode(deserializer);
+        let mut var_endS = <f64>::sse_decode(deserializer);
+        let mut var_meanProb = <f64>::sse_decode(deserializer);
+        return crate::api::core_dsp::VocalSegmentDto {
+            start_s: var_startS,
+            end_s: var_endS,
+            mean_prob: var_meanProb,
+        };
+    }
+}
+
 impl SseDecode for crate::api::whisper_lrc::WhisperTranscript {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1791,88 +1899,94 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        2 => wire__crate__api__core_dsp__auto_detect_and_inject_bpm_impl(
+        2 => wire__crate__api__core_dsp__analyze_vocal_activity_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        3 => wire__crate__api__core_dsp__beat_grid_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__core_dsp__check_watermark_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__similitud__clap2_embed_track_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__similitud__clap2_posiciones_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__core_dsp__clear_watermark_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__core_dsp__decode_mono_pcm_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__core_dsp__encode_to_mp3_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__core_dsp__exact_duration_ms_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__core_dsp__get_audio_duration_ms_impl(
+        3 => wire__crate__api__core_dsp__auto_detect_and_inject_bpm_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__core_dsp__init_app_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__core_dsp__inject_watermark_impl(port, ptr, rust_vec_len, data_len),
-        14 => {
+        4 => wire__crate__api__core_dsp__beat_grid_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__core_dsp__check_watermark_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__similitud__clap2_embed_track_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__similitud__clap2_posiciones_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__core_dsp__clear_watermark_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__core_dsp__decode_mono_pcm_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__core_dsp__encode_to_mp3_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__core_dsp__exact_duration_ms_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__core_dsp__get_audio_duration_ms_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        13 => wire__crate__api__core_dsp__init_app_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__core_dsp__inject_watermark_impl(port, ptr, rust_vec_len, data_len),
+        15 => {
             wire__crate__api__core_dsp__is_master_recording_impl(port, ptr, rust_vec_len, data_len)
         }
-        15 => wire__crate__api__core_dsp__karaoke_cancel_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__core_dsp__karaoke_progress_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__core_dsp__karaoke_separate_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__core_dsp__karaoke_separate_with_impl(
+        16 => wire__crate__api__core_dsp__karaoke_cancel_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__core_dsp__karaoke_progress_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__core_dsp__karaoke_separate_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__core_dsp__karaoke_separate_with_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => {
+        20 => {
             wire__crate__api__core_dsp__len_mismatch_value_impl(port, ptr, rust_vec_len, data_len)
         }
-        20 => wire__crate__api__core_dsp__master_arm_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__core_dsp__master_cancel_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__core_dsp__master_priority_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__core_dsp__master_rewrite_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__core_dsp__normalize_lufs_impl(port, ptr, rust_vec_len, data_len),
-        25 => {
+        21 => wire__crate__api__core_dsp__master_arm_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__core_dsp__master_cancel_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__core_dsp__master_priority_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__core_dsp__master_rewrite_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__core_dsp__normalize_lufs_impl(port, ptr, rust_vec_len, data_len),
+        26 => {
             wire__crate__api__core_dsp__outro_energy_end_ms_impl(port, ptr, rust_vec_len, data_len)
         }
-        26 => wire__crate__api__core_dsp__process_auto_trim_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__core_dsp__process_full_pipeline_impl(
+        27 => wire__crate__api__core_dsp__process_auto_trim_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__core_dsp__process_full_pipeline_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__core_metadata__process_metadata_impl(
+        29 => wire__crate__api__core_metadata__process_metadata_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__core_dsp__read_audio_genre_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__core_dsp__read_gmx_marks_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__core_dsp__read_master_tags_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__core_dsp__read_track_meta_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__core_dsp__rewrite_tlen_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__core_dsp__set_gmx_mark_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__core_dsp__start_master_recording_impl(
+        30 => wire__crate__api__core_dsp__read_audio_genre_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__core_dsp__read_gmx_marks_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__core_dsp__read_master_tags_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__core_dsp__read_track_meta_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__core_dsp__rewrite_tlen_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__core_dsp__set_gmx_mark_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__core_dsp__start_master_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => wire__crate__api__core_dsp__stop_master_recording_impl(
+        37 => wire__crate__api__core_dsp__stop_master_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
-        39 => {
+        38 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
             wire__crate__api__core_dsp__track_meta_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        40 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
+        41 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
             port,
             ptr,
             rust_vec_len,
@@ -2081,6 +2195,61 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::TrackMeta>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core_dsp::VocalActivityDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.ok.into_into_dart().into_dart(),
+            self.dur_ms.into_into_dart().into_dart(),
+            self.hop_ms.into_into_dart().into_dart(),
+            self.thresh.into_into_dart().into_dart(),
+            self.segments.into_into_dart().into_dart(),
+            self.intro_gap_start_s.into_into_dart().into_dart(),
+            self.intro_gap_end_s.into_into_dart().into_dart(),
+            self.out_60_80_start_s.into_into_dart().into_dart(),
+            self.out_60_80_end_s.into_into_dart().into_dart(),
+            self.out_60_80_min_prob_s.into_into_dart().into_dart(),
+            self.out_60_80_min_prob.into_into_dart().into_dart(),
+            self.out_60_90_start_s.into_into_dart().into_dart(),
+            self.out_60_90_end_s.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core_dsp::VocalActivityDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::VocalActivityDto>
+    for crate::api::core_dsp::VocalActivityDto
+{
+    fn into_into_dart(self) -> crate::api::core_dsp::VocalActivityDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core_dsp::VocalSegmentDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start_s.into_into_dart().into_dart(),
+            self.end_s.into_into_dart().into_dart(),
+            self.mean_prob.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core_dsp::VocalSegmentDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::VocalSegmentDto>
+    for crate::api::core_dsp::VocalSegmentDto
+{
+    fn into_into_dart(self) -> crate::api::core_dsp::VocalSegmentDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::whisper_lrc::WhisperTranscript {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2211,6 +2380,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::api::core_dsp::VocalSegmentDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::core_dsp::VocalSegmentDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::core_dsp::MasterRewrite {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2315,6 +2494,35 @@ impl SseEncode for u8 {
 impl SseEncode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
+}
+
+impl SseEncode for crate::api::core_dsp::VocalActivityDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.ok, serializer);
+        <u64>::sse_encode(self.dur_ms, serializer);
+        <u32>::sse_encode(self.hop_ms, serializer);
+        <f32>::sse_encode(self.thresh, serializer);
+        <Vec<crate::api::core_dsp::VocalSegmentDto>>::sse_encode(self.segments, serializer);
+        <f64>::sse_encode(self.intro_gap_start_s, serializer);
+        <f64>::sse_encode(self.intro_gap_end_s, serializer);
+        <f64>::sse_encode(self.out_60_80_start_s, serializer);
+        <f64>::sse_encode(self.out_60_80_end_s, serializer);
+        <f64>::sse_encode(self.out_60_80_min_prob_s, serializer);
+        <f64>::sse_encode(self.out_60_80_min_prob, serializer);
+        <f64>::sse_encode(self.out_60_90_start_s, serializer);
+        <f64>::sse_encode(self.out_60_90_end_s, serializer);
+        <String>::sse_encode(self.error, serializer);
+    }
+}
+
+impl SseEncode for crate::api::core_dsp::VocalSegmentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.start_s, serializer);
+        <f64>::sse_encode(self.end_s, serializer);
+        <f64>::sse_encode(self.mean_prob, serializer);
+    }
 }
 
 impl SseEncode for crate::api::whisper_lrc::WhisperTranscript {

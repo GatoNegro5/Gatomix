@@ -61,6 +61,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<VocalSegmentDto> dco_decode_list_vocal_segment_dto(dynamic raw);
+
+  @protected
   MasterRewrite dco_decode_master_rewrite(dynamic raw);
 
   @protected
@@ -92,6 +95,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  VocalActivityDto dco_decode_vocal_activity_dto(dynamic raw);
+
+  @protected
+  VocalSegmentDto dco_decode_vocal_segment_dto(dynamic raw);
 
   @protected
   WhisperTranscript dco_decode_whisper_transcript(dynamic raw);
@@ -133,6 +142,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<VocalSegmentDto> sse_decode_list_vocal_segment_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MasterRewrite sse_decode_master_rewrite(SseDeserializer deserializer);
 
   @protected
@@ -164,6 +178,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  VocalActivityDto sse_decode_vocal_activity_dto(SseDeserializer deserializer);
+
+  @protected
+  VocalSegmentDto sse_decode_vocal_segment_dto(SseDeserializer deserializer);
 
   @protected
   WhisperTranscript sse_decode_whisper_transcript(SseDeserializer deserializer);
@@ -214,6 +234,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_vocal_segment_dto(
+    List<VocalSegmentDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_master_rewrite(MasterRewrite self, SseSerializer serializer);
 
   @protected
@@ -245,6 +271,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vocal_activity_dto(
+    VocalActivityDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_vocal_segment_dto(
+    VocalSegmentDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_whisper_transcript(

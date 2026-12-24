@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import '../audio_path.dart';
 import '../lrc_timeline.dart';
+import 'vocal_activity_cache.dart';
 
 /// Tramo de actividad vocal [startMs, endMs] (en ms, ya con margen de seguridad).
 class VocalSpan {
@@ -13,7 +14,7 @@ class VocalSpan {
   const VocalSpan(this.startMs, this.endMs);
 }
 
-enum LyricVocalSource { wordsJson, lrc }
+enum LyricVocalSource { wordsJson, lrc, vad }
 
 /// Márgenes de seguridad documentados:
 /// - `.gmx_words.json` (palabras con inicio y fin reales): ±250 / +350 ms para
@@ -64,6 +65,13 @@ class LyricVocalMap {
   /// Valida que la letra corresponda a un audio de duración [durationMs].
   /// Si [durationMs] <= 0 (aún no medida), basta con tener tramos válidos.
   bool isValidFor(int durationMs) {
+    if (source == LyricVocalSource.vad) {
+      if (spans.isEmpty) return true;
+      if (durationMs > 0 && lastVocalMs > durationMs + kLyricPastAudioToleranceMs) {
+        return false;
+      }
+      return true;
+    }
     if (spans.isEmpty) return false;
     if (durationMs > 0) {
       if (firstVocalMs >= durationMs) return false;
@@ -283,6 +291,8 @@ int? bestLyricOutgoingDownbeat({
   required int anchorMs,
   double baseFraction = 0.60,
   double topFraction = 0.80,
+  double extendedTopFraction = 0.90,
+  bool allowExtendTo90 = true,
 }) {
   if (outDurationMs <= 0 || phraseStartsMs.isEmpty) return null;
   if (!lyrics.isValidFor(outDurationMs)) return null;
@@ -318,6 +328,32 @@ int? bestLyricOutgoingDownbeat({
       best = s;
       bestVocal = vMs;
       bestDist = dist;
+    }
+  }
+
+  // 3.2.83 (autorizado por Gabriel): SOLO si en 60â€“80 % cantan sin pausa
+  // (ningun downbeat tiene 0 ms de voz), ampliar busqueda hasta 90 %.
+  if (allowExtendTo90 && bestVocal > 0 && extendedTopFraction > topFraction) {
+    final int extTop = (outDurationMs * extendedTopFraction).round();
+    final int extHiFit = math.min(extTop - win, outDurationMs - win - 1500);
+    if (extHiFit > hiFit) {
+      int? extBest;
+      var extVocal = bestVocal;
+      var extDist = 1 << 62;
+      for (final int s in phraseStartsMs) {
+        if (s <= hiFit || s > extHiFit) continue;
+        final int vMs = lyrics.vocalMsInWindow(s, s + win);
+        if (vMs >= extVocal) continue;
+        final int dist = (s - anchorMs).abs();
+        if (extBest == null ||
+            vMs < extVocal ||
+            (vMs == extVocal && (dist < extDist || (dist == extDist && s < extBest)))) {
+          extBest = s;
+          extVocal = vMs;
+          extDist = dist;
+        }
+      }
+      if (extBest != null) return extBest;
     }
   }
   return best;
@@ -397,10 +433,32 @@ class LyricVocalMemory {
   static LyricVocalMap? peek(String? audioPath) {
     if (audioPath == null || audioPath.isEmpty) return null;
     final String key = audioPathKey(audioPath);
-    if (_cache.containsKey(key)) return _cache[key];
+    if (_cache.containsKey(key)) {
+      final LyricVocalMap? cached = _cache[key];
+      if (cached != null) return cached;
+      // Sin letra en disco: consultar respaldo VAD (si ya estÃ¡ listo en cachÃ©).
+      return VocalActivityCache.peek(audioPath);
+    }
     final LyricVocalMap? loaded = _loadFromDisk(audioPath);
     _cache[key] = loaded;
-    return loaded;
+    return loaded ?? VocalActivityCache.peek(audioPath);
+  }
+
+  /// Verdadero si la pista ya cuenta con letras vÃ¡lidas (.gmx_words.json o .lrc).
+  static bool hasLyricsOnDisk(String? audioPath) {
+    if (audioPath == null || audioPath.isEmpty) return false;
+    final String key = audioPathKey(audioPath);
+    if (_cache.containsKey(key)) return _cache[key] != null;
+    final LyricVocalMap? loaded = _loadFromDisk(audioPath);
+    _cache[key] = loaded;
+    return loaded != null;
+  }
+
+  static void clear() => _cache.clear();
+
+  static void evict(String? audioPath) {
+    if (audioPath == null || audioPath.isEmpty) return;
+    _cache.remove(audioPathKey(audioPath));
   }
 
   static LyricVocalMap? _loadFromDisk(String audioPath) {

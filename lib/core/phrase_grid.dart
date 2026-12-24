@@ -202,6 +202,7 @@ class PhrasePlan {
   final bool energyExit;
   final bool phraseEntry;
   final bool instrumental;
+  final bool extendedExit;
 
   const PhrasePlan({
     required this.mixOutMs,
@@ -210,6 +211,7 @@ class PhrasePlan {
     required this.energyExit,
     required this.phraseEntry,
     required this.instrumental,
+    this.extendedExit = false,
   });
 }
 
@@ -355,7 +357,16 @@ PhrasePlan planPhrase8({
       outgoingLyrics != null && outgoingLyrics.isValidFor(outDurationMs);
   final bool inLyOk = incomingLyrics != null && incomingLyrics.isValidFor(cueDur);
   final int win = fadeMs > 0 ? fadeMs : 8000;
-  int playedOut(int o) => _phrase8PlayedOutMs(outDurationMs, o);
+  final int cap80 = outDurationMs > 0
+      ? (outDurationMs * 0.80).round() - win
+      : 0;
+  final bool candExtended90 =
+      lyricOutCand != null && outDurationMs > 0 && lyricOutCand > cap80;
+  int playedOut(int o) => _phrase8PlayedOutMs(
+    outDurationMs,
+    o,
+    topFraction: (candExtended90 && o == lyricOutCand) ? 0.90 : 0.80,
+  );
   int outVoc(int o) => outLyOk
       ? outgoingLyrics.vocalMsInWindow(playedOut(o), playedOut(o) + win)
       : 0;
@@ -431,14 +442,19 @@ PhrasePlan planPhrase8({
     energyExit: energyExit,
     phraseEntry: phraseEntry,
     instrumental: instrumental,
+    extendedExit: useOut && candExtended90,
   );
 }
 
 
 /// Punto donde suena de verdad la salida de Phrase 8: el mismo clamp unico
 /// que aplica livedj tras [planPhrase8] (extendedMixOutCap + dnaCapMixOut con
-/// 16 s), es decir [60 %, 80 % - 16 s]. Solo se usa para comparar letras.
-int _phrase8PlayedOutMs(int durationMs, int mixOutMs) {
+/// 16 s), es decir [60 %, 80 % - 16 s] (o 90 % si se ampliÃ³ por voz continua).
+int _phrase8PlayedOutMs(
+  int durationMs,
+  int mixOutMs, {
+  double topFraction = 0.80,
+}) {
   if (durationMs <= 0 || mixOutMs <= 0) return mixOutMs;
   const int windowMs = 16000;
   const int tailMarginMs = 1500;
@@ -450,7 +466,7 @@ int _phrase8PlayedOutMs(int durationMs, int mixOutMs) {
     if (capped < m) m = capped;
   }
   final int lo = (durationMs * 0.60).round();
-  final int top = (durationMs * 0.80).round();
+  final int top = (durationMs * topFraction).round();
   final int hi = top - windowMs;
   if (hi < lo) {
     m = lo;

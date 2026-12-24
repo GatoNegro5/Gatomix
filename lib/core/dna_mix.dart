@@ -85,12 +85,13 @@ int dnaFallbackCueMs(int durationMs, int leadMs) {
   required int mixOutMs,
   required int fadeMs,
   bool locked = false,
+  double topFraction = kDnaMixTop,
 }) {
   var m = mixOutMs;
   var f = fadeMs < 0 ? 0 : fadeMs;
   if (durationMs <= 0) return (mixOutMs: m, fadeMs: f);
   final int lo = (durationMs * kDnaMixBase).round();
-  final int top = (durationMs * kDnaMixTop).round();
+  final int top = (durationMs * topFraction).round();
   if (!locked) {
     final int hi = top - f;
     if (hi < lo) {
@@ -120,12 +121,14 @@ int dnaCapMixOut({
   required int durationMs,
   required int mixOutMs,
   required int fadeMs,
+  double topFraction = kDnaMixTop,
 }) {
   if (durationMs <= 0) return mixOutMs;
   return dnaFitWindow(
     durationMs: durationMs,
     mixOutMs: mixOutMs,
     fadeMs: fadeMs,
+    topFraction: topFraction,
   ).mixOutMs;
 }
 
@@ -274,8 +277,15 @@ DnaDecision decideDna({
     required int echoDelay,
     required double echoFb,
   }) {
+    final fitPrev = dnaFitWindow(
+      durationMs: outDurationMs,
+      mixOutMs: mixOut,
+      fadeMs: fade,
+      locked: exitLocked,
+    );
     var chosenOut = mixOut;
     var chosenSource = source;
+    var extendedByLyrics = false;
     if (!exitLocked && outgoing != null && outgoingLyrics != null) {
       final int? lyricOut = bestLyricOutgoingDownbeat(
         phraseStartsMs: <int>[
@@ -288,6 +298,8 @@ DnaDecision decideDna({
       );
       if (lyricOut != null) {
         chosenOut = lyricOut;
+        extendedByLyrics =
+            outDurationMs > 0 && lyricOut > (outDurationMs * kDnaMixTop).round() - fade;
         chosenSource =
             outgoingLyrics.vocalMsInWindow(lyricOut, lyricOut + fade) == 0
             ? 'letra'
@@ -310,13 +322,40 @@ DnaDecision decideDna({
       if (early != null) chosenCue = early;
     }
     // 3.2.22: la mezcla perfecta se busca en 60-80 %, pero el fundido
-    // tambien termina antes del 80 % (outro tardio incluido).
-    final fit = dnaFitWindow(
+    // tambien termina antes del 80 % (o 90 % solo cuando se ampliÃ³ por voz
+    // continua en 60-80 %).
+    final double fitTop = extendedByLyrics ? 0.90 : kDnaMixTop;
+    var fit = dnaFitWindow(
       durationMs: outDurationMs,
       mixOutMs: chosenOut,
       fadeMs: fade,
       locked: exitLocked,
+      topFraction: fitTop,
     );
+    // 3.2.83: candado de no-regresion en DNA cuando ambas pistas tienen mapa vocal.
+    if (outgoingLyrics != null &&
+        incomingLyrics != null &&
+        outgoingLyrics.isValidFor(outDurationMs) &&
+        incomingLyrics.isValidFor(inDurationMs)) {
+      int clash(int o, int c, int w) {
+        var total = 0;
+        for (var t = 0; t < w; t += 100) {
+          final int e = t + 100 < w ? t + 100 : w;
+          final int va = outgoingLyrics.vocalMsInWindow(o + t, o + e);
+          final int vb = incomingLyrics.vocalMsInWindow(c + t, c + e);
+          if (va > 0 && vb > 0) total += va < vb ? va : vb;
+        }
+        return total;
+      }
+
+      final int cPrev = clash(fitPrev.mixOutMs, cueIn, fitPrev.fadeMs);
+      final int cNew = clash(fit.mixOutMs, chosenCue, fit.fadeMs);
+      if (cNew > cPrev) {
+        fit = fitPrev;
+        chosenCue = cueIn;
+        chosenSource = source;
+      }
+    }
     return DnaDecision(
       kind: kind,
       mixOutMs: fit.mixOutMs,

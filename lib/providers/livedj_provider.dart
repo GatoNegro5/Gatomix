@@ -25,6 +25,8 @@ import '../core/bpm_backfill_worker.dart';
 import '../core/livedj_order.dart';
 import '../core/dna_mix.dart';
 import '../core/lyrics/lyric_vocal_map.dart';
+import '../core/lyrics/spleeter_vad_assets.dart';
+import '../core/lyrics/vocal_activity_cache.dart';
 import '../core/phrase_grid.dart';
 import '../core/queue_bpm.dart';
 import '../core/display_bpm.dart';
@@ -253,6 +255,9 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
   // Análisis de Phrase 8, una pista por vez, fuera del tick.
   Future<void> _phraseJobs = Future<void>.value();
   final Set<String> _phrasePending = <String>{};
+  // 3.2.83: detector offline de voz (Spleeter sobre rten), solo pistas sin letra.
+  Future<void> _vadJobs = Future<void>.value();
+  final Set<String> _vadPending = <String>{};
   int _publishedFadeMs = 0;
 
   late final PlatformMixStrategy _liveStrategy;
@@ -385,6 +390,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     } catch (_) {}
     if (PhraseGridMemory.peek(path) != null) {
       _refreshPhraseMixOut();
+      _scheduleVocalActivity(path);
       return;
     }
     try {
@@ -427,8 +433,79 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       }
       PhraseGridMemory.save(path, track);
       _refreshPhraseMixOut();
+      _scheduleVocalActivity(path);
     } catch (_) {
       PhraseGridMemory.giveUp(path);
+    }
+  }
+
+  void _scheduleVocalActivity(String? path) {
+    if (path == null || path.isEmpty) return;
+    if (!_wantsPhraseProfile()) return;
+    if (LyricVocalMemory.hasLyricsOnDisk(path)) return;
+    if (VocalActivityCache.peek(path) != null || VocalActivityCache.gaveUp(path)) {
+      return;
+    }
+    final String key = audioPathKey(path);
+    if (!_vadPending.add(key)) return;
+    _vadJobs = _vadJobs.then((_) async {
+      try {
+        await _runVocalActivity(path);
+      } finally {
+        _vadPending.remove(key);
+      }
+    });
+  }
+
+  Future<void> _runVocalActivity(String path) async {
+    if (LyricVocalMemory.hasLyricsOnDisk(path)) return;
+    if (VocalActivityCache.peek(path) != null || VocalActivityCache.gaveUp(path)) {
+      return;
+    }
+    try {
+      final File file = File(path);
+      if (!file.existsSync()) {
+        VocalActivityCache.giveUp(path);
+        return;
+      }
+      final String modelPath = await SpleeterVadAssets.ensure();
+      final rust_dsp.VocalActivityDto dto = await rust_dsp.analyzeVocalActivity(
+        inputPath: path,
+        modelPath: modelPath,
+      );
+      if (!dto.ok || dto.durMs <= BigInt.zero) {
+        VocalActivityCache.giveUp(path);
+        return;
+      }
+      final FileStat st = file.statSync();
+      final VocalActivityEntry entry = VocalActivityEntry(
+        hopMs: dto.hopMs,
+        thresh: dto.thresh,
+        durMs: dto.durMs.toInt(),
+        size: st.size,
+        mtimeMs: st.modified.millisecondsSinceEpoch,
+        segments: <VocalActivitySegment>[
+          for (final rust_dsp.VocalSegmentDto s in dto.segments)
+            VocalActivitySegment(s.startS, s.endS, s.meanProb),
+        ],
+        introGap: dto.introGapEndS > 0
+            ? <double>[dto.introGapStartS, dto.introGapEndS]
+            : null,
+        out6080Gap: dto.out6080EndS > 0
+            ? <double>[dto.out6080StartS, dto.out6080EndS]
+            : null,
+        out6080MinProb: dto.out6080MinProb >= 0
+            ? <double>[dto.out6080MinProbS, dto.out6080MinProb]
+            : null,
+        out6090Gap: dto.out6090EndS > 0
+            ? <double>[dto.out6090StartS, dto.out6090EndS]
+            : null,
+      );
+      VocalActivityCache.remember(path, entry);
+      LyricVocalMemory.evict(path);
+      _refreshPhraseMixOut();
+    } catch (_) {
+      VocalActivityCache.giveUp(path);
     }
   }
 
@@ -599,7 +676,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       final PhraseTrack? incoming = PhraseGridMemory.peek(peer);
       final double peerBpm = _extractBpm(peer);
       final int peerDur = incoming?.durationMs ?? 0;
-      final int phraseOut = planPhrase8(
+      final PhrasePlan phrasePlan = planPhrase8(
         outDurationMs: effDurMs,
         inDurationMs: peerDur,
         fallbackMixOutMs: snapped,
@@ -610,18 +687,19 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
         incoming: incoming,
         outgoingLyrics: LyricVocalMemory.peek(path),
         incomingLyrics: LyricVocalMemory.peek(peer),
-      ).mixOutMs;
+      );
       // 3.1.73: la ventana de 12-16 s cabe entera antes del final de A.
-      // 3.2.22: planPhrase8 acepta un outro hasta el 100 % (Rock -> Phrase 8
-      // llegaba al ~98 %); el clamp unico lo deja en 80 % - 16 s.
+      // 3.2.22: clamp unico en 80 % - 16 s (o 90 % solo cuando se ampliÃ³ por
+      // voz continua en 60-80 %, autorizado 2026-12-24).
       return dnaCapMixOut(
         durationMs: effDurMs,
         mixOutMs: extendedMixOutCap(
           durationMs: effDurMs,
-          mixOutMs: phraseOut,
+          mixOutMs: phrasePlan.mixOutMs,
           windowMs: kPhrase8MaxMs,
         ),
         fadeMs: kPhrase8MaxMs,
+        topFraction: phrasePlan.extendedExit ? 0.90 : kDnaMixTop,
       );
     }
     final String? peer = _phrasePeerPath();
@@ -637,10 +715,15 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       fallbackCueMs: _phraseFallbackCue(peer, peerDur),
       outRate: 1,
     );
+    final double dnaTop =
+        (effDurMs > 0 && dna.mixOutMs > (effDurMs * kDnaMixTop).round() - dna.fadeMs)
+        ? 0.90
+        : kDnaMixTop;
     final int out = dnaCapMixOut(
       durationMs: effDurMs,
       mixOutMs: dna.mixOutMs,
       fadeMs: dna.fadeMs,
+      topFraction: dnaTop,
     );
     if (effDurMs > 0) {
       final double pct = out * 100.0 / effDurMs;

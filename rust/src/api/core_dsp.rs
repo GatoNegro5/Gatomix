@@ -6912,6 +6912,93 @@ fn karaoke_separate_vocals(
     Ok(true)
 }
 
+
+// =========================================================================
+// 3.2.83: Detector offline de actividad vocal (VAD) Spleeter 2-stems sobre rten
+// =========================================================================
+
+pub struct VocalSegmentDto {
+    pub start_s: f64,
+    pub end_s: f64,
+    pub mean_prob: f64,
+}
+
+pub struct VocalActivityDto {
+    pub ok: bool,
+    pub dur_ms: u64,
+    pub hop_ms: u32,
+    pub thresh: f32,
+    pub segments: Vec<VocalSegmentDto>,
+    pub intro_gap_start_s: f64,
+    pub intro_gap_end_s: f64,
+    pub out_60_80_start_s: f64,
+    pub out_60_80_end_s: f64,
+    pub out_60_80_min_prob_s: f64,
+    pub out_60_80_min_prob: f64,
+    pub out_60_90_start_s: f64,
+    pub out_60_90_end_s: f64,
+    pub error: String,
+}
+
+fn vad_eco_pool() -> std::sync::Arc<rten::ThreadPool> {
+    let pool = rten::ThreadPool::with_num_threads(1);
+    pool.run(|| {
+        rayon::broadcast(|_| std::mem::forget(PriorityGuard::enter()));
+    });
+    std::sync::Arc::new(pool)
+}
+
+/// Analiza actividad vocal offline con Spleeter vocals.onnx (rten, 1 hilo EcoQoS).
+/// Nunca bloquea el hilo UI; si falla devuelve ok = false.
+pub async fn analyze_vocal_activity(
+    input_path: String,
+    model_path: String,
+) -> VocalActivityDto {
+    let pool = vad_eco_pool();
+    match crate::spleeter_vad::analyze_file_cached(&input_path, &model_path, Some(pool)) {
+        Ok(res) => VocalActivityDto {
+            ok: true,
+            dur_ms: res.dur_ms,
+            hop_ms: res.hop_ms,
+            thresh: res.thresh,
+            segments: res
+                .segments
+                .into_iter()
+                .map(|s| VocalSegmentDto {
+                    start_s: s.start_s,
+                    end_s: s.end_s,
+                    mean_prob: s.mean_prob,
+                })
+                .collect(),
+            intro_gap_start_s: res.intro_gap.map(|g| g.0).unwrap_or(-1.0),
+            intro_gap_end_s: res.intro_gap.map(|g| g.1).unwrap_or(-1.0),
+            out_60_80_start_s: res.out_60_80_gap.map(|g| g.0).unwrap_or(-1.0),
+            out_60_80_end_s: res.out_60_80_gap.map(|g| g.1).unwrap_or(-1.0),
+            out_60_80_min_prob_s: res.out_60_80_min_prob.map(|g| g.0).unwrap_or(-1.0),
+            out_60_80_min_prob: res.out_60_80_min_prob.map(|g| g.1).unwrap_or(-1.0),
+            out_60_90_start_s: res.out_60_90_gap.map(|g| g.0).unwrap_or(-1.0),
+            out_60_90_end_s: res.out_60_90_gap.map(|g| g.1).unwrap_or(-1.0),
+            error: String::new(),
+        },
+        Err(e) => VocalActivityDto {
+            ok: false,
+            dur_ms: 0,
+            hop_ms: crate::spleeter_vad::HOP_MS,
+            thresh: crate::spleeter_vad::VOCAL_THRESH,
+            segments: Vec::new(),
+            intro_gap_start_s: -1.0,
+            intro_gap_end_s: -1.0,
+            out_60_80_start_s: -1.0,
+            out_60_80_end_s: -1.0,
+            out_60_80_min_prob_s: -1.0,
+            out_60_80_min_prob: -1.0,
+            out_60_90_start_s: -1.0,
+            out_60_90_end_s: -1.0,
+            error: e,
+        },
+    }
+}
+
 #[cfg(test)]
 mod gapless_tests {
     use super::*;

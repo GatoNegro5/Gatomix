@@ -90,6 +90,8 @@ flutter:
     - assets/models/beat_this/
     # _K Paso 2: modelo de karaoke SCNet estandar int8 (MIT, rten 0.24); se extrae a soporte en las 4 plataformas.
     - assets/models/scnet/
+    # 3.2.83: detector offline de voz Spleeter 2-stems vocals.onnx (MIT, rten 0.24).
+    - assets/models/spleeter/
     # Similitud (Radio, 2026-12-04): CLAP2-XS int8 (Apache-2.0) + cabecita + LDA; Rust lo lee en escritorio, Android/iPhone lo extraen.
     - assets/models/clap2/
     - assets/data/gatomix_discogs_cc0.txt.gz
