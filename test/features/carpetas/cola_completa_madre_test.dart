@@ -114,18 +114,17 @@ void main() {
   );
 
   group('Hub', () {
-    test('la madre arma su cola COMPLETA con todas sus subcarpetas', () async {
+    // v3.2.83 (580ab3c, colas de v3.2.44): la madre sale por sets de
+    // kFolderSetSize = 8 (motherFolderPlan usa nextListSet).
+    test('la madre arma un set de 8 con canciones de sus subcarpetas', () async {
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
-      expect(await hub.playMotherFolder(actualidad), 13);
+      expect(await hub.playMotherFolder(actualidad), kFolderSetSize);
       final List<String> got = _all(folderPlays.single);
-      expect(got, hasLength(13));
-      expect(got.toSet(), hasLength(13));
+      expect(got, hasLength(kFolderSetSize));
+      expect(got.toSet(), hasLength(kFolderSetSize));
       expect(got.every((String p) => p.startsWith(actualidad)), isTrue);
-      // Subcarpetas a cualquier profundidad y las sueltas de la madre.
-      expect(got.where((String p) => p.contains('Clasicos')), hasLength(2));
-      expect(got.where((String p) => p.endsWith('Suelta.mp3')), hasLength(1));
       expect(hub.folderListening, isTrue);
       await hub.folderSettled;
     });
@@ -142,9 +141,12 @@ void main() {
       addTearDown(c2.dispose);
       final VibeHubNotifier hub2 = c2.read(vibeHubProvider.notifier);
       expect(hub2.motherExcluded(actualidad), hasLength(1));
-      expect(await hub2.playMotherFolder(actualidad), 9);
+      // Quedan 9 (13 - 4 de Reggaeton): el set de 8 sale solo de esas.
+      expect(await hub2.playMotherFolder(actualidad), kFolderSetSize);
       final List<String> got = _all(folderPlays.single);
+      expect(got, hasLength(kFolderSetSize));
       expect(got.any((String p) => p.contains('Reggaeton')), isFalse);
+      expect(got.every((String p) => p.startsWith(actualidad)), isTrue);
       // ✓ otra vez: vuelve a entrar.
       await hub2.toggleMotherSub(actualidad, '$actualidad${_s}Reggaeton');
       expect(hub2.motherExcluded(actualidad), isEmpty);
@@ -155,7 +157,7 @@ void main() {
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
-      expect(await hub.playMotherFolder(actualidad), 13);
+      expect(await hub.playMotherFolder(actualidad), kFolderSetSize);
       final List<String> a1 = _all(folderPlays.last);
       // Suenan 4 de Actualidad (Live DJ las anota en su lista).
       final PersistentLists l = lists();
@@ -163,15 +165,20 @@ void main() {
       for (final String p in a1.take(4)) {
         expect(l.markPlayed(ka, p), isTrue);
       }
-      // Aplasta Musica del Momento: su propia cola completa.
-      expect(await hub.playMotherFolder(momento), 8);
+      // Aplasta Musica del Momento: su propio set de 8.
+      expect(await hub.playMotherFolder(momento), kFolderSetSize);
       final List<String> m1 = _all(folderPlays.last);
       expect(m1.every((String p) => p.startsWith(momento)), isTrue);
       expect(l.markPlayed(persistentFolderKey(momento), m1.first), isTrue);
-      // Vuelve a Actualidad: desde la 5a, mismo orden, nada repetido.
-      expect(await hub.playMotherFolder(actualidad), 9);
-      expect(_all(folderPlays.last), a1.sublist(4));
-      // Y Musica del Momento sigue desde su 2a.
+      // Vuelve a Actualidad: siguiente set de 8 desde la 5a del anterior,
+      // mismo orden guardado, nada de las 4 sonadas.
+      expect(await hub.playMotherFolder(actualidad), kFolderSetSize);
+      final List<String> a2 = _all(folderPlays.last);
+      expect(a2.take(4), a1.sublist(4));
+      expect(a2.any(a1.take(4).contains), isFalse);
+      expect(a2.toSet(), hasLength(kFolderSetSize));
+      expect(a2.every((String p) => p.startsWith(actualidad)), isTrue);
+      // Y Musica del Momento sigue desde su 2a (quedan 7 sin sonar).
       expect(await hub.playMotherFolder(momento), 7);
       expect(_all(folderPlays.last), m1.sublist(1));
       await hub.folderSettled;
@@ -222,7 +229,7 @@ void main() {
       await hub.folderSettled;
     });
 
-    test('Automix: al acabarse la cola entera NO recicla y arma automixEnd', () async {
+    test('Automix: al acabarse la cola entera se rearma sola con otro shuffle y sin automixEnd', () async {
       writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.automix));
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
@@ -242,12 +249,18 @@ void main() {
         queue: const <String>[],
         force: true,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 80));
-      expect(appended, isEmpty);
-      final AutomixQueueEnd? end = c.read(vibeHubProvider).automixEnd;
-      expect(end, isNotNull);
-      expect(end!.kind, AutomixQueueEndKind.folder);
-      expect(end.target, momento);
+      // Gabriel 2026-12-24 20:46: Automix tambien se rearma solo con otro
+      // shuffle de la misma madre y no avisa fin de cola (como Fiesta).
+      for (int i = 0; i < 50 && appended.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(appended, hasLength(1));
+      expect(appended.single, hasLength(7));
+      expect(appended.single.contains(q.last), isFalse);
+      expect(appended.single.toSet(), q.take(7).toSet());
+      expect(appended.single.every((String p) => p.startsWith(momento)), isTrue);
+      expect(c.read(vibeHubProvider).automixEnd, isNull);
+      expect(c.read(vibeHubProvider).folderMessage, isNull);
       await hub.folderSettled;
     });
 

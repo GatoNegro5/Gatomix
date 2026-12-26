@@ -181,12 +181,13 @@ void main() {
   test('3199 fuentes: dos motores con punto medio y vuelta por BPM', () {
     final String am = _read('lib/providers/automix_provider.dart');
     final String ld = _read('lib/providers/livedj_provider.dart');
-    // Automix conserva symmetricEntry; Live DJ usa master lock (Opcion B).
+    // v3.2.83 (580ab3c, mezcla de v3.2.44): Live DJ vuelve al punto medio
+    // simetrico (symmetricEntry) y la saliente vuelve a hacer rampa.
     expect(am.contains('symmetricEntry('), isTrue);
     expect(am.contains('state.customMixOutMs - kDawnLeadMs'), isTrue);
-    expect(ld.contains('masterLockEntry(fadingBpm, incomingBpm)'), isTrue);
-    expect(ld.contains('transparentLockRate('), isTrue);
-    expect(ld.contains('_startPostMixRecovery(incomingPlayer);'), isTrue);
-    expect(TempoDrift().outgoingRamp, isFalse);
+    expect(ld.contains('symmetricEntry('), isTrue);
+    expect(ld.contains('masterLockEntry(fadingBpm, incomingBpm)'), isFalse);
+    expect(ld.contains('_startPostMixRecovery(incomingPlayer, bpm: _incomingNatBpm);'), isTrue);
+    expect(TempoDrift().outgoingRamp, isTrue);
   });
 }

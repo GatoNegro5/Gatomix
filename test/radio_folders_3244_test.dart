@@ -223,16 +223,24 @@ void main() {
   });
 
   test(
-    'filtro sin canciones: suena la estacion completa (curador aparte)',
+    'filtro parcial sin canciones: no vuelve a la estacion completa '
+    '(d3c6fe4, visto dinamico)',
     () async {
       final ProviderContainer c = ProviderContainer();
       addTearDown(c.dispose);
       final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
       await hub.refresh();
       final int n = await hub.playStation('ochenteras', <String>['Disco']);
-      expect(n, 30);
-      expect(c.read(vibeHubProvider).message, contains('estación completa'));
-      expect(c.read(vibeHubProvider).discoveryOn, isFalse);
+      // d3c6fe4: un filtro parcial sin canciones locales NUNCA vuelve a
+      // meter sub-generos desmarcados: 0 y sin aviso de estacion completa.
+      expect(n, 0);
+      expect(
+        c.read(vibeHubProvider).message ?? '',
+        isNot(contains('estación completa')),
+      );
+      // Sin canciones locales de lo marcado, la Radio usa Internet
+      // filtrado (descubrimiento) para ese genero.
+      expect(c.read(vibeHubProvider).discoveryOn, isTrue);
       await hub.stationsSettled;
     },
   );

@@ -56,7 +56,9 @@ void main() {
     final String ld = _read('lib/providers/livedj_provider.dart');
     // 3.1.99: la regla < 2 % vive en el plan simetrico de los dos motores.
     expect(am.contains('symmetricEntry('), isTrue);
-    expect(ld.contains('transparentLockRate('), isTrue);
+    // v3.2.83 (580ab3c, mezcla de v3.2.44): Live DJ entra con symmetricEntry.
+    expect(ld.contains('transparentLockRate('), isFalse);
+    expect(ld.contains('symmetricEntry('), isTrue);
     final String td = _read('lib/core/audio/tempo_drift.dart');
     expect(td.contains('bpmNoStretch(a, b)'), isTrue);
   });

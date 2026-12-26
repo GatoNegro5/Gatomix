@@ -61,7 +61,8 @@ void main() {
     final Map<String, GenreStation> by = <String, GenreStation>{
       for (final GenreStation s in st) s.title: s,
     };
-    expect(st.length, 7);
+    // d3c6fe4: entro la estacion Cuchilleras (7 -> 8).
+    expect(st.length, 8);
     expect(by['Ochenteras']!.folders['Pop'], <String>[
       '80s Espanol',
       '80s Ingles',
@@ -117,10 +118,11 @@ void main() {
     expect(find.text('80s Espanol'), findsNothing);
     await tester.tap(find.text('Ochenteras'));
     await tester.pumpAndSettle();
-    // 3.1.69: desplegar no marca; el visto maestro enciende los 7.
+    // 3.1.69: desplegar no marca; el visto maestro enciende los visibles.
+    // d3c6fe4: "Todas" oculta -> 6 sub-generos de Ochenteras + 2 maestros.
     await tester.tap(find.byKey(const Key('station-master-ochenteras')));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_box), findsNWidgets(9));
+    expect(find.byIcon(Icons.check_box), findsNWidgets(8));
     expect(find.text('Dance 80s'), findsNothing);
     await tester.tap(find.text('Eurodance'));
     await tester.pumpAndSettle();
@@ -128,13 +130,13 @@ void main() {
     await tester.pumpAndSettle();
     final StationPick pick = got! as StationPick;
     expect(pick.key, 'ochenteras');
+    // d3c6fe4: "Todas" oculta; al desmarcar Eurodance quedan los visibles.
     expect(pick.subGenres, <String>[
       'Disco',
       'Punk',
       'Pop',
       'Rock',
       'HipHop',
-      'Todas',
     ]);
     expect(tester.takeException(), isNull);
   });

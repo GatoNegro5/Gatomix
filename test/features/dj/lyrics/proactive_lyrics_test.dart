@@ -377,7 +377,13 @@ json.dump(est, open(a.estado, "w"))
           final String args = File('$outDir${_s}ARGS.txt').readAsStringSync();
           expect(args, contains('--baja'), reason: 'prioridad baja');
           expect(args, contains('--archivo'));
-          expect(args, isNot(contains('_K')));
+          // El '_K' se busca solo en el nombre de la cancion (--archivo):
+          // la carpeta temporal aleatoria puede traer '_K' en la ruta.
+          final List<String> argv = args.trim().split(' ');
+          final int ai = argv.indexOf('--archivo');
+          expect(ai, greaterThanOrEqualTo(0));
+          final String song = argv[ai + 1].split(RegExp(r'[\\/]')).last;
+          expect(song, isNot(contains('_K')));
           // Un karaoke ni se lanza.
           final LyricsProgramResult k = await p.run(
             mp3('Una cancion_K'),

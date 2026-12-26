@@ -28,12 +28,14 @@ void main() {
     ];
     final int cue = stealthCueInMs(240000, voice);
     expect(cue, inInclusiveRange(12000, 24000));
-    expect(cue, greaterThanOrEqualTo(19500), reason: 'cae sobre voz: $cue');
-    expect(cue, lessThan(26000), reason: 'cae sobre voz: $cue');
+    // v3.2.83 (580ab3c, mezcla de v3.2.44): Stealth entra en el primer
+  // inicio de frase dentro del 5-10 % (aqui 12000), sin buscar tramo sin voz.
+  expect(cue, 12000, reason: 'primer lyricMs dentro de 5-10 %: $cue');
   });
 
-  test('con perfil sin tramo libre en la ventana: queda el centro 5-10 %', () {
+  test('con perfil denso: entra en el primer inicio dentro del 5-10 %', () {
+    // v3.2.44: primer lyricMs dentro de 5-10 % (12000), no el centro.
     final List<int> dense = <int>[for (int t = 0; t < 60000; t += 1500) t];
-    expect(stealthCueInMs(240000, dense), 18000);
+    expect(stealthCueInMs(240000, dense), 12000);
   });
 }

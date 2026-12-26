@@ -1,10 +1,9 @@
-// 2026-12-09 (Gabriel pt691u): "si se arma de 8 o de 20 en 20 quitemosle
-// porque arma las mismas y las mismas al salir y cambiarme de Radio a
-// Automix, debe armarse toda la cola completa y se acaba la cola se arma de
-// nuevo con shuffle 2 y asi... nunca traigas canciones de 20 en 20".
-// La cola de una carpeta (Automix / Live DJ) y la de Fiesta es la lista
-// COMPLETA de pendientes; cada lista retoma donde quedo sin rearmarse y solo
-// al agotarse se baraja de nuevo. Todo en %TEMP%; nunca la biblioteca real.
+// 3.2.29 / v3.2.83 (580ab3c restaura las colas de v3.2.44 por orden de
+// Gabriel 2026-12-23): la cola de una carpeta (Automix / Live DJ) y la de
+// Fiesta salen por SETS de [kFolderSetSize] = 8 desde las listas
+// persistentes; cada carpeta o genero retoma en el siguiente set sin repetir
+// y solo al agotarse entero empieza un ciclo nuevo. Fiesta rota de genero
+// cada set (fiestaSetFor). Todo en %TEMP%; nunca la biblioteca real.
 import 'dart:io';
 import 'dart:math';
 
@@ -35,7 +34,7 @@ void main() {
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_cola_completa_');
-    listsPath = '${tmp.path}${_sep}DjPlaylists$_sep$kPersistentListsName';
+    listsPath = '${tmp.path}${_sep}DjPlaylists${_sep}$kPersistentListsName';
     PersistentListsStore.debugForgetAll();
     int clock = 1000;
     debugPersistentNow = () => clock += 10;
@@ -58,8 +57,8 @@ void main() {
     }
   }
 
-  group('carpeta (Automix / Live DJ)', () {
-    test('la cola trae TODAS las canciones, no 8 ni 20', () async {
+  group('carpeta (Automix / Live DJ): sets de 8 de v3.2.44', () {
+    test('la cola trae un set de 8, no la carpeta entera', () async {
       final PersistentLists lists = open();
       await lists.store.load();
       final List<String> f = _folder(tmp.path, 'Actualidad', 120);
@@ -71,26 +70,32 @@ void main() {
         warm: false,
         buildOrder: _Shuffles().call,
       );
-      expect(s.paths, hasLength(120));
-      expect(s.paths.toSet(), f.toSet());
+      expect(s.owner, k);
+      expect(s.paths, hasLength(kFolderSetSize));
+      expect(s.paths.toSet(), hasLength(kFolderSetSize));
+      expect(s.paths.every(f.contains), isTrue);
     });
 
-    test('con musica sonando: todas menos la que suena', () async {
+    test('con musica sonando: set de 8 sin la que suena', () async {
       final PersistentLists lists = open();
       await lists.store.load();
       final List<String> f = _folder(tmp.path, 'Momento', 45);
+      final String suena = f.first;
       final TrackSet s = await folderSetFor(
         lists,
         'folder:momento',
         f,
-        exclude: <String>['C:/otra/suena.mp3'],
+        exclude: <String>[suena],
         warm: false,
         buildOrder: _Shuffles().call,
       );
-      expect(s.paths, hasLength(45));
+      expect(s.paths, hasLength(kFolderSetSize));
+      expect(s.paths.contains(suena), isFalse);
+      expect(s.paths.every(f.contains), isTrue);
     });
 
-    test('cambiar a otra carpeta y volver retoma donde iba, sin rearmar', () async {
+    test('cambiar a otra carpeta y volver retoma el siguiente set, '
+        'sin repetir', () async {
       final PersistentLists lists = open();
       await lists.store.load();
       final _Shuffles sh = _Shuffles();
@@ -105,7 +110,8 @@ void main() {
         warm: false,
         buildOrder: sh.call,
       );
-      playAll(lists, ka, a1.paths.take(10));
+      expect(a1.paths, hasLength(kFolderSetSize));
+      playAll(lists, ka, a1.paths);
       final TrackSet b1 = await folderSetFor(
         lists,
         kb,
@@ -113,9 +119,9 @@ void main() {
         warm: false,
         buildOrder: sh.call,
       );
-      expect(b1.paths, hasLength(40));
+      expect(b1.paths, hasLength(kFolderSetSize));
       expect(b1.paths.any(a.contains), isFalse);
-      playAll(lists, kb, b1.paths.take(5));
+      playAll(lists, kb, b1.paths);
       final TrackSet a2 = await folderSetFor(
         lists,
         ka,
@@ -123,8 +129,9 @@ void main() {
         warm: false,
         buildOrder: sh.call,
       );
-      // Mismo orden desde la 11: no se rearmo ni repite las 10 sonadas.
-      expect(a2.paths, a1.paths.sublist(10));
+      // Siguiente set de Actualidad: 8 nuevas, nada de las 8 sonadas.
+      expect(a2.paths, hasLength(kFolderSetSize));
+      expect(a2.paths.toSet().intersection(a1.paths.toSet()), isEmpty);
       final TrackSet b2 = await folderSetFor(
         lists,
         kb,
@@ -132,49 +139,59 @@ void main() {
         warm: false,
         buildOrder: sh.call,
       );
-      expect(b2.paths, b1.paths.sublist(5));
+      expect(b2.paths, hasLength(kFolderSetSize));
+      expect(b2.paths.toSet().intersection(b1.paths.toSet()), isEmpty);
       expect(sh.built, 2, reason: 'solo una lista por carpeta');
     });
 
-    test('solo al acabarse entera se arma de nuevo con otro shuffle', () async {
+    test('sin repetir hasta agotar la carpeta; agotada, ciclo nuevo', () async {
       final PersistentLists lists = open();
       await lists.store.load();
       final _Shuffles sh = _Shuffles();
-      final List<String> f = _folder(tmp.path, 'Bachata', 30);
+      final List<String> f = _folder(tmp.path, 'Bachata', 20);
       const String k = 'folder:bachata';
-      final TrackSet c1 = await folderSetFor(
+      final Set<String> heard = <String>{};
+      final List<int> sizes = <int>[];
+      for (int i = 0; i < 3; i++) {
+        final TrackSet s = await folderSetFor(
+          lists,
+          k,
+          f,
+          warm: false,
+          buildOrder: sh.call,
+        );
+        sizes.add(s.paths.length);
+        for (final String p in s.paths) {
+          expect(heard.add(p), isTrue, reason: 'repetida $p');
+        }
+        playAll(lists, k, s.paths);
+      }
+      expect(sizes, <int>[8, 8, 4]);
+      expect(heard, f.toSet());
+      expect(sh.built, 1);
+      // Agotada: ciclo nuevo con otro shuffle, otra vez de 8.
+      final TrackSet again = await folderSetFor(
         lists,
         k,
         f,
-        warm: false,
-        buildOrder: sh.call,
-      );
-      // Suenan 29; con la ultima sonando se pide la siguiente cola.
-      playAll(lists, k, c1.paths.take(29));
-      final String last = c1.paths.last;
-      final TrackSet c2 = await folderSetFor(
-        lists,
-        k,
-        f,
-        exclude: <String>[last],
         warm: false,
         buildOrder: sh.call,
       );
       expect(sh.built, 2, reason: 'shuffle 2');
-      expect(c2.paths, hasLength(29));
-      expect(c2.paths.contains(last), isFalse);
-      expect(c2.paths, isNot(c1.paths.take(29).toList()));
+      expect(again.paths, hasLength(kFolderSetSize));
+      expect(again.paths.every(f.contains), isTrue);
     });
 
-    test('sin tope de 8: no queda kFolderSetSize en el codigo', () {
-      expect(_src('lib/core/folder_sets.dart'), isNot(contains('kFolderSetSize')));
-      final String hub = _src('lib/providers/vibe_hub_provider.dart');
-      expect(hub, isNot(contains('kFolderSetSize')));
-      expect(hub, isNot(contains("'Modo Fiesta: sets de")));
+    test('sets de 8: kFolderSetSize = 8 en folder_sets', () {
+      expect(kFolderSetSize, 8);
+      expect(
+        _src('lib/core/folder_sets.dart'),
+        contains('const int kFolderSetSize = 8'),
+      );
     });
   });
 
-  group('Fiesta (2 o mas generos)', () {
+  group('Fiesta (2 o mas generos): sets de 8 por genero de v3.2.44', () {
     Map<String, List<String>> groups() => <String, List<String>>{
       'salsa': <String>[for (int i = 0; i < 100; i++) 'C:/b/salsa/s$i.mp3'],
       'merengue': <String>[
@@ -185,75 +202,87 @@ void main() {
 
     String sub(String p) => p.split('/')[2];
 
-    // DIF-87 (Gabriel 2026-12-10, revierte pt691u): sets por genero de 8.
-    test('una sola cola completa en bloques de genero de maximo 8', () async {
+    Future<TrackSet> nextSet(
+      PersistentLists lists,
+      String? current,
+      String? last, {
+      PersistentBuildOrder? order,
+    }) => fiestaSetFor(
+      lists,
+      'bailables',
+      groups(),
+      current: current,
+      exclude: <String>[?last],
+      warm: false,
+      buildOrder: order ?? _Shuffles().call,
+    );
+
+    test('cada set es de 8 de un solo genero y rota por todos', () async {
       final PersistentLists lists = open();
       await lists.store.load();
-      final TrackSet s = fiestaQueueFor(
-        lists,
-        'bailables',
-        groups(),
-        buildOrder: _Shuffles().call,
-      );
-      expect(s.paths, hasLength(190));
-      expect(s.paths.toSet(), hasLength(190));
-      // Bloques de 8 del mismo genero; nunca mas de 8 seguidas mientras
-      // quede otro genero (la cola final, de un solo genero, sigue sola).
-      final String tail = sub(s.paths.last);
-      int end = s.paths.length;
-      while (end > 0 && sub(s.paths[end - 1]) == tail) {
-        end--;
+      final List<TrackSet> sets = <TrackSet>[];
+      String? cur;
+      String? last;
+      for (int i = 0; i < 3; i++) {
+        final TrackSet s = await nextSet(lists, cur, last);
+        expect(s.paths, hasLength(kFolderSetSize));
+        expect(s.paths.map(sub).toSet(), hasLength(1));
+        expect(fiestaSubOfKey(s.owner), sub(s.paths.first));
+        sets.add(s);
+        cur = fiestaSubOfKey(s.owner);
+        playAll(lists, s.owner, s.paths);
+        last = s.paths.last;
       }
-      int run = 1;
-      int maxRun = 1;
-      for (int i = 1; i < end; i++) {
-        run = sub(s.paths[i]) == sub(s.paths[i - 1]) ? run + 1 : 1;
-        maxRun = max(maxRun, run);
-      }
-      expect(maxRun, 8);
-      expect(s.paths.take(8).map(sub).toSet(), hasLength(1));
       expect(
-        s.paths.take(24).map(sub).toSet(),
+        sets.map((TrackSet s) => fiestaSubOfKey(s.owner)).toSet(),
         <String>{'salsa', 'merengue', 'cumbia'},
       );
     });
 
-    test('retoma donde iba y solo al agotarse baraja de nuevo', () async {
+    test('cada genero retoma su siguiente set sin repetir; agotado, '
+        'ciclo nuevo solo de ese genero', () async {
       final PersistentLists lists = open();
       await lists.store.load();
-      final _Shuffles sh = _Shuffles();
-      final TrackSet s1 = fiestaQueueFor(
-        lists,
-        'bailables',
-        groups(),
-        buildOrder: sh.call,
-      );
-      playAll(lists, s1.owner, s1.paths.take(30));
-      final TrackSet s2 = fiestaQueueFor(
-        lists,
-        'bailables',
-        groups(),
-        buildOrder: sh.call,
-      );
-      expect(s2.owner, s1.owner);
-      expect(s2.paths, s1.paths.sublist(30));
-      final int builtOnce = sh.built;
-      playAll(lists, s2.owner, s2.paths.take(s2.paths.length - 1));
-      final TrackSet s3 = fiestaQueueFor(
-        lists,
-        'bailables',
-        groups(),
-        buildOrder: sh.call,
-        exclude: <String>[s2.paths.last],
-      );
-      expect(sh.built, greaterThan(builtOnce), reason: 'shuffle 2');
-      expect(s3.paths, hasLength(189));
+      final Map<String, List<String>> g = <String, List<String>>{
+        'a': <String>[for (int i = 0; i < 8; i++) 'C:/f/a/a$i.mp3'],
+        'b': <String>[for (int i = 0; i < 24; i++) 'C:/f/b/b$i.mp3'],
+      };
+      final List<TrackSet> got = <TrackSet>[];
+      String? cur;
+      String? last;
+      for (int i = 0; i < 4; i++) {
+        final TrackSet s = await fiestaSetFor(
+          lists,
+          'tropical',
+          g,
+          current: cur,
+          exclude: <String>[?last],
+          warm: false,
+        );
+        expect(s.paths, isNotEmpty);
+        expect(s.paths.length, lessThanOrEqualTo(kFolderSetSize));
+        got.add(s);
+        cur = fiestaSubOfKey(s.owner);
+        playAll(lists, s.owner, s.paths);
+        last = s.paths.last;
+      }
+      expect(got.map((TrackSet s) => fiestaSubOfKey(s.owner)).toList(), <String>[
+        'a',
+        'b',
+        'a',
+        'b',
+      ]);
+      // 'a' tiene solo 8: su segunda vuelta es un ciclo nuevo del mismo set.
+      expect(got[2].paths.toSet(), got[0].paths.toSet());
+      // 'b' sigue su cursor: la segunda vuelta no repite la primera.
+      expect(got[3].paths, hasLength(kFolderSetSize));
+      expect(got[3].paths.toSet().intersection(got[1].paths.toSet()), isEmpty);
     });
 
-    test('el Hub arma Fiesta con la cola completa (sin sets ni rotacion)', () {
+    test('el Hub arma Fiesta con sets de 8 por genero (fiestaSetFor)', () {
       final String hub = _src('lib/providers/vibe_hub_provider.dart');
-      expect(hub, contains('fiestaQueueFor('));
-      expect(hub, isNot(contains('fiestaSetFor(')));
+      expect(hub, contains('fiestaSetFor('));
+      expect(hub, isNot(contains('fiestaQueueFor(')));
     });
   });
 }

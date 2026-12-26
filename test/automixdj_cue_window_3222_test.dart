@@ -82,11 +82,13 @@ void main() {
     expect(_fallback3221(24000, 9000), 0);
   });
 
-  test('3221 b) sin perfil: cue de respaldo, salida del genero y 18 s', () {
+  test('3221 b) sin perfil: cue con piso de 15 s y salida 60 %..80 % - 18 s', () {
+    // v3.2.83 (580ab3c, mezcla de v3.2.44 = 3.2.22): piso de cue 15 s y
+    // dnaFitWindow: 75 % de 240 s = 180 s, tope 80 % - 18 s = 174 s.
     final DnaDecision d = _decide(outDur: 240000, inDur: 240000);
     expect(d.kind, DnaKind.legacy);
-    expect(d.cueInMs, 10000);
-    expect(d.mixOutMs, 180000);
+    expect(d.cueInMs, 15000);
+    expect(d.mixOutMs, 174000);
     expect(d.fadeMs, 18000);
   });
 
@@ -101,7 +103,8 @@ void main() {
     );
     expect(d.mixOutMs, inInclusiveRange(144000, 192000));
     expect(d.mixOutMs + d.fadeMs, lessThanOrEqualTo(240000));
-    expect(d.cueInMs, lessThan(15000), reason: 'cue ${d.cueInMs}');
+    // v3.2.44 = 3.2.22: entrada en la franja 15-25 s.
+    expect(d.cueInMs, inInclusiveRange(15000, 25000), reason: 'cue ${d.cueInMs}');
   });
 
   test('3221 d) outro tardio: la salida no pasa del 80 % y el fundido cabe', () {
@@ -140,28 +143,25 @@ void main() {
     );
   });
 
-  test('3221 f) cableado livedj: 65/80/75 %, Mix -30 s, sin clamp 3.2.22 ni arranque en frio',
+  test('3221 f) cableado livedj v3.2.44: base 60 %, clamp dnaCapMixOut y arranque en frio',
       () {
+    // v3.2.83 (580ab3c, mezcla de v3.2.44 = 3.2.22).
     final String ld = _src('lib/providers/livedj_provider.dart');
     final String raw = _body(
       ld,
       'int _calculateRadioMixOutRaw(int durationMs, String? path) {',
       'DnaDecision _dnaPair({',
     );
-    expect(raw.contains('0.65'), isTrue);
-    expect(raw.contains('0.80'), isTrue);
-    expect(raw.contains('0.75'), isTrue);
-    expect(raw.contains('return mixEff - 30000;'), isTrue);
-    expect(raw.contains('dnaCapMixOut('), isFalse);
-    expect(raw.contains('kDnaMixBase'), isFalse);
-    expect(raw.contains('return dna.mixOutMs;'), isTrue);
+    expect(raw.contains('kDnaMixBase'), isTrue);
+    expect(raw.contains('mixEff - 30000'), isTrue);
+    expect(raw.contains('dnaCapMixOut('), isTrue);
     expect(raw.contains('_fiestaWindow('), isTrue);
-    expect(ld.contains('_coldStartCue'), isFalse);
-    expect(ld.contains('dnaFallbackCueMs('), isFalse);
-    expect(ld.contains('dnaColdStartSeekMs('), isFalse);
+    expect(ld.contains('_coldStartCue'), isTrue);
+    expect(ld.contains('dnaFallbackCueMs('), isTrue);
+    expect(ld.contains('dnaColdStartSeekMs('), isTrue);
     expect(
       ld.contains('stealthVoiceStartsMs(PhraseGridMemory.peek(path))'),
-      isTrue,
+      isFalse,
     );
     expect(MixFormula.values.length, 3);
   });

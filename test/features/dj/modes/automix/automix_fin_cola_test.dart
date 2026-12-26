@@ -1,8 +1,10 @@
-// PENDIENTE-2A (Gabriel pt24u): en Automix (sin Fiesta y sin borrado manual),
-// al acabarse la cola de una estacion o carpeta madre NO se recicla ni entra
-// otra carpeta/biblioteca: arma automixEnd y deja que Live DJ pare solo.
-// rearmAutomixQueue() rearma con nuevo barajado, limpia automixEnd y
-// arranca reproduccion. Todo en %TEMP%, sin red, sin audio, sin tocar ReGenial.
+// Gabriel 2026-12-24 20:46: "se rearma en el mismo genero pero de otra manera
+// shuffle, Radio nunca para". En Automix (sin Fiesta y sin borrado manual),
+// al acabarse la cola de una estacion, de la estacion parecida o de una
+// carpeta madre, la cola se rearma sola con el MISMO genero (mismas carpetas
+// y filtros) o la misma madre, barajado de otra manera: nunca para, nunca
+// mete otros generos y no arma automixEnd (sin aviso de fin de cola).
+// Todo en %TEMP%, sin red, sin audio, sin tocar ReGenial.
 import 'dart:io';
 import 'dart:math';
 
@@ -72,6 +74,22 @@ void main() {
     }
   }
 
+  /// Avanza hasta [n] pistas; a diferencia de [advanceAll] no se cuelga si
+  /// la cola se rearma sola.
+  Future<void> advance(VibeHubNotifier hub, int n) async {
+    for (int i = 0; i < n && live.queue.isNotEmpty; i++) {
+      final String prev = live.current!;
+      final String next = live.queue.removeAt(0);
+      live.current = next;
+      live.heard.add(next);
+      await hub.noteTrackChange(prev, next, List<String>.from(live.queue));
+      await hub.refillStationIfLow();
+      await hub.stationsSettled;
+    }
+  }
+
+  String key(String x) => x.replaceAll('\\', '/').toLowerCase();
+
   setUp(() async {
     tmp = Directory.systemTemp.createTempSync('gmx_2a_');
     root = '${tmp.path}${_s}Music${_s}ReGenial';
@@ -129,8 +147,9 @@ void main() {
     } catch (_) {}
   });
 
-  test('a) estacion agotada en Automix: no recicla ni mete otros generos ni '
-      'biblioteca; arma automixEnd(genre) y no llama Play', () async {
+  test('a) estacion agotada en Automix: se rearma sola con el mismo genero '
+      'barajado de otra manera, sin otros generos, sin parar y sin '
+      'automixEnd', () async {
     final ProviderContainer c = ProviderContainer();
     addTearDown(c.dispose);
     final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
@@ -138,25 +157,47 @@ void main() {
     await hub.playStation('rock', const <String>['Heavy Metal']);
     await hub.stationsSettled;
     expect(live.stationPlays, hasLength(1));
+    final List<String> order1 = <String>[
+      live.stationPlays.first.currentTrackPath!,
+      ...live.stationPlays.first.queue,
+    ];
+    expect(order1, hasLength(6));
 
-    await advanceAll(hub);
-    expect(live.heard, hasLength(6));
-    expect(live.batches, isEmpty);
-    expect(live.stationPlays, hasLength(1), reason: 'no reinicia Play');
+    await advance(hub, 5);
+    expect(live.heard, hasLength(6), reason: 'sono la estacion entera');
+    expect(live.batches, hasLength(1), reason: 'se rearma sola, no para');
+    final List<String> again = live.batches.single;
+    expect(again, isNotEmpty);
     expect(
-      live.heard.every((String p) => p.contains('${_s}Rock Ingles$_s')),
+      again.every((String p) => p.contains('${_s}Rock Ingles$_s')),
       isTrue,
-      reason: 'ni stationAllSubs (Rock Espanol) ni biblioteca (80s)',
+      reason: 'mismo genero y filtro: ni Rock Espanol ni biblioteca (80s)',
     );
-    final AutomixQueueEnd? end = c.read(vibeHubProvider).automixEnd;
-    expect(end, isNotNull);
-    expect(end!.kind, AutomixQueueEndKind.genre);
-    expect(end.target, 'rock');
-    expect(end.subGenres, const <String>['Heavy Metal']);
-    expect(end.seq, greaterThan(0));
+    // La ultima que sono sigue sonando: no entra en el tramo nuevo.
+    expect(again, hasLength(5));
+    expect(order1.map(key).toSet(), containsAll(again.map(key)));
+    expect(again.map(key).toList(), isNot(order1.map(key).toList()),
+        reason: 'otro shuffle');
+    expect(key(again.first), isNot(key(live.heard.last)),
+        reason: 'no empieza con la ultima que sono');
+    expect(live.stationPlays, hasLength(1), reason: 'sigue sin reiniciar Play');
+    expect(c.read(vibeHubProvider).automixEnd, isNull,
+        reason: 'sin aviso de fin de cola');
+
+    // Sigue sin parar en vueltas siguientes y siempre en el mismo genero.
+    await advance(hub, 20);
+    expect(live.heard.length, greaterThan(12));
+    expect(live.batches.length, greaterThan(1));
+    expect(
+      <String>[...live.heard, ...live.queue]
+          .every((String p) => p.contains('${_s}Rock Ingles$_s')),
+      isTrue,
+    );
+    expect(c.read(vibeHubProvider).automixEnd, isNull);
   });
 
-  test('b) estacion similar en Automix: no recicla y arma automixEnd', () async {
+  test('b) estacion similar en Automix: se rearma con las mismas parecidas '
+      'y no arma automixEnd', () async {
     final String seed =
         '$root${_s}Rock Ingles${_s}Metal Alternativo${_s}RockIng 0.mp3';
     final List<String> sim = <String>[
@@ -174,14 +215,16 @@ void main() {
     await hub.playSimilarStation(seed);
     await hub.stationsSettled;
 
-    await advanceAll(hub);
-    final int added = await hub.refillStationIfLow();
-    expect(added, 0);
-    expect(live.batches, isEmpty);
-    final AutomixQueueEnd? end = c.read(vibeHubProvider).automixEnd;
-    expect(end, isNotNull);
-    expect(end!.kind, AutomixQueueEndKind.genre);
-    expect(end.target, kSimilarStationKey);
+    await advance(hub, 12);
+    expect(live.heard.length, greaterThan(4), reason: 'no para');
+    expect(live.batches, isNotEmpty);
+    final Set<String> propias = <String>{seed, ...sim}.map(key).toSet();
+    expect(
+      <String>[...live.heard, ...live.queue].map(key).every(propias.contains),
+      isTrue,
+      reason: 'solo la semilla y sus parecidas',
+    );
+    expect(c.read(vibeHubProvider).automixEnd, isNull);
   });
 
   test('c) estacion con < 10 pistas aun sin sonar (3): agrega solo esas 3 y '
@@ -203,8 +246,8 @@ void main() {
     expect(c.read(vibeHubProvider).automixEnd, isNull);
   });
 
-  test('d) carpeta madre agotada en Automix: no llama _nextMotherCycle y '
-      'arma automixEnd(folder)', () async {
+  test('d) carpeta madre agotada en Automix: se rearma sola con otro shuffle '
+      'de la misma madre y no arma automixEnd(folder)', () async {
     final ProviderContainer c = ProviderContainer();
     addTearDown(c.dispose);
     final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
@@ -220,12 +263,18 @@ void main() {
       queue: const <String>[],
       force: true,
     );
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(live.batches, isEmpty, reason: 'no auto-recicla en Automix');
-    final AutomixQueueEnd? end = c.read(vibeHubProvider).automixEnd;
-    expect(end, isNotNull);
-    expect(end!.kind, AutomixQueueEndKind.folder);
-    expect(end.target, momento);
+    for (int i = 0; i < 50 && live.batches.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(live.batches, hasLength(1), reason: 'se rearma sola, no para');
+    final List<String> again = live.batches.single;
+    expect(again, isNotEmpty);
+    expect(again.every((String p) => p.startsWith(momento)), isTrue,
+        reason: 'misma carpeta madre');
+    expect(again.map(key), isNot(contains(key(last))),
+        reason: 'no repite la ultima que sono');
+    expect(c.read(vibeHubProvider).automixEnd, isNull,
+        reason: 'sin aviso de fin de cola');
   });
 
   test('e) holdRefillForUserClear (_refillHeld == true): NO arma automixEnd',
@@ -255,8 +304,8 @@ void main() {
     expect(c.read(vibeHubProvider).automixEnd, isNull);
   });
 
-  test('f) rearmAutomixQueue() para genero y para carpeta madre: nueva cola '
-      'barajada, limpia automixEnd y arranca reproduccion', () async {
+  test('f) genero y carpeta madre agotados en Automix: la cola se rearma '
+      'sola con otro barajado, sin automixEnd y sin parar', () async {
     final ProviderContainer c = ProviderContainer();
     addTearDown(c.dispose);
     final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);
@@ -269,29 +318,20 @@ void main() {
       live.stationPlays.first.currentTrackPath!,
       ...live.stationPlays.first.queue,
     ];
-    await advanceAll(hub);
-    expect(c.read(vibeHubProvider).automixEnd?.kind, AutomixQueueEndKind.genre);
-    live.current = null;
-    live.queue.clear();
-    hub.consumeAutomixEnd();
+    await advance(hub, 5);
+    expect(live.queue, isNotEmpty, reason: 'no para');
+    expect(live.batches, hasLength(1));
+    final List<String> order2 = live.batches.single;
+    expect(order2, hasLength(5));
+    expect(order1.map(key).toSet(), containsAll(order2.map(key)));
+    expect(order2.map(key).toList(), isNot(order1.map(key).toList()),
+        reason: 'nuevo barajado');
+    expect(live.stationPlays, hasLength(1), reason: 'no reinicia Play');
+    expect(live.current, isNotNull, reason: 'sigue sonando');
     expect(c.read(vibeHubProvider).automixEnd, isNull);
-
-    debugStationRng = Random(999);
-    final int gotGenre = await hub.rearmAutomixQueue();
-    await hub.stationsSettled;
-    expect(gotGenre, 6);
-    expect(c.read(vibeHubProvider).automixEnd, isNull);
-    expect(live.stationPlays, hasLength(2));
-    final List<String> order2 = <String>[
-      live.stationPlays.last.currentTrackPath!,
-      ...live.stationPlays.last.queue,
-    ];
-    expect(order2.toSet(), order1.toSet());
-    expect(order2, isNot(order1), reason: 'nuevo barajado');
-    expect(live.current, isNotNull, reason: 'arranca reproduccion');
 
     // 2. Carpeta madre
-    debugStationRng = Random(11);
+    live.batches.clear();
     expect(await hub.playMotherFolder(momento), 8);
     final List<String> m1 = <String>[
       live.folderPlays.last.currentTrackPath!,
@@ -305,21 +345,13 @@ void main() {
       queue: const <String>[],
       force: true,
     );
-    expect(c.read(vibeHubProvider).automixEnd?.kind, AutomixQueueEndKind.folder);
-    live.current = null;
-    live.queue.clear();
-
-    debugStationRng = Random(77);
-    final int gotFolder = await hub.rearmAutomixQueue();
-    expect(gotFolder, 8);
+    for (int i = 0; i < 50 && live.batches.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(live.batches, hasLength(1), reason: 'se rearma sola, no para');
+    final List<String> m2 = live.batches.single;
+    expect(m2.every((String p) => p.startsWith(momento)), isTrue);
+    expect(m2.map(key), isNot(contains(key(m1.last))));
     expect(c.read(vibeHubProvider).automixEnd, isNull);
-    expect(live.folderPlays, hasLength(2));
-    final List<String> m2 = <String>[
-      live.folderPlays.last.currentTrackPath!,
-      ...live.folderPlays.last.queue,
-    ];
-    expect(m2.toSet(), m1.toSet());
-    expect(m2, isNot(m1), reason: 'nuevo barajado');
-    expect(live.current, isNotNull, reason: 'arranca reproduccion');
   });
 }

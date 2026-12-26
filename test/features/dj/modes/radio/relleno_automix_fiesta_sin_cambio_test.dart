@@ -124,9 +124,11 @@ void main() {
 
   bool isRock(String p) => p.contains('${_s}Rock ');
 
-  // PENDIENTE-2A (Gabriel pt24u): en Automix no se recicla ni entra otra
-  // carpeta/biblioteca; al agotarse arma automixEnd y para.
-  test('automix: al agotarse la estacion no recicla ni mete otros generos',
+  // Gabriel 2026-12-24 20:46: en Automix, al agotarse la estacion se rearma
+  // el MISMO genero con otro shuffle; nunca otros generos, nunca para y sin
+  // aviso de fin de cola.
+  test('automix: al agotarse la estacion se rearma el mismo genero con otro '
+      'shuffle, sin otros generos, sin parar y sin aviso',
       () async {
     writeDjUi(debugDjUiPath, const DjUiState(mode: DjMode.automix));
     final ProviderContainer c = ProviderContainer();
@@ -138,10 +140,12 @@ void main() {
     await advance(hub, 45);
     final Iterable<String> otros = <String>[...live.heard, ...live.queue]
         .where((String p) => !isRock(p));
-    expect(otros, isEmpty,
-        reason: 'Automix no mete otros generos ni recicla al agotarse');
-    expect(live.heard, hasLength(14));
-    expect(c.read(vibeHubProvider).automixEnd?.kind, AutomixQueueEndKind.genre);
+    expect(otros, isEmpty, reason: 'Automix nunca mete otros generos');
+    expect(live.heard.length, greaterThan(14),
+        reason: 'se rearma el mismo genero: nunca para');
+    expect(live.batches, isNotEmpty);
+    expect(c.read(vibeHubProvider).automixEnd, isNull,
+        reason: 'sin aviso de fin de cola');
   });
 
   // Fiesta queda intacta (sin cambio).

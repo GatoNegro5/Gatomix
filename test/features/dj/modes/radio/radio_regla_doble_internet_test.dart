@@ -13,7 +13,12 @@ import 'package:gatomix/core/queue_bpm.dart' show memoryBpm, preloadQueueBpmFrom
 import 'package:gatomix/core/track_energy.dart' show EnergyScale;
 import 'package:gatomix/services/smart_discovery_service.dart' show CuratorEntry, CuratorStatus;
 
-String get music => Platform.environment['USERPROFILE']! + r'\Music';
+// En el runner Linux del CI no existe USERPROFILE: se usa HOME.
+String get music =>
+    (Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        '') +
+    r'\Music';
 
 CuratorEntry? inboxEntry(String fileName) {
   final File f = File(music + r'\DESCUBRE\curator_inbox.json');
@@ -49,7 +54,12 @@ MapEntry<String, String>? subOf(CuratorEntry? e) => e == null
 void main() {
   final String risk = music + r'\DESCUBRE\Bruno Mars - Risk It All.mp3';
   final String una = music + r'\DESCUBRE\Ozuna - Una Aventura.mp3';
-  final bool real = File(risk).existsSync() && File(una).existsSync();
+  final bool real =
+      File(risk).existsSync() &&
+      File(una).existsSync() &&
+      File(music + r'\DESCUBRE\curator_inbox.json').existsSync() &&
+      File(music + r'\DjPlaylists\gatomix_genre_sessions.json').existsSync();
+  final Object skipReal = real ? false : 'sin datos reales de DESCUBRE en esta maquina';
 
   test('regla doble: solo Musica del Momento', () {
     expect(internetDoubleRuleFor('momento'), isTrue);
@@ -78,11 +88,6 @@ void main() {
   });
 
   test('datos reales: Risk It All no entra, Ozuna - Una Aventura si', () async {
-    if (!real) {
-      // ignore: avoid_print
-      print('RESULT sin datos reales de DESCUBRE');
-      return;
-    }
     // Sin calentar: como antes, el nivel de las nuevas no esta en memoria.
     // Luego se cargan del disco como hace _pumpDiscoveryOnce.
     await warmTrackDnaFor(<String>[risk, una]);
@@ -108,10 +113,12 @@ void main() {
     expect(vr, InternetDoubleRule.ballad);
     expect(lu, 5);
     expect(vu, InternetDoubleRule.allow);
-  });
+  }, skip: skipReal);
 
   test('datos reales: estacion de 148, que marca la regla doble', () async {
-    final String tmp = Platform.environment['TEMP']! + r'\gmx_salto\seq_info.json';
+    final String tmp =
+        (Platform.environment['TEMP'] ?? Directory.systemTemp.path) +
+        r'\gmx_salto\seq_info.json';
     if (!File(tmp).existsSync()) {
       // ignore: avoid_print
       print('RESULT sin seq_info');
@@ -146,7 +153,6 @@ void main() {
   });
 
   test('datos reales: reparto de las nuevas con datos cargados', () async {
-    if (!real) return;
     await warmTrackDnaFor(<String>[risk, una]);
     EnergyScale.load();
     preloadQueueBpmFromStore(<String>[risk, una]);
@@ -171,5 +177,5 @@ void main() {
     print('RESULT REPARTO con datos: ' + ord.map((String p) => p.split(Platform.pathSeparator).last + ' E' + (radioEnergyDnaOf(p)?.energyLevel).toString() + ' b' + memoryBpm(p).toString()).join(' | '));
     // ignore: avoid_print
     print('RESULT REPARTO vecinos: ' + queue.take(4).map((String p) => p.split(Platform.pathSeparator).last + ' E' + (radioEnergyDnaOf(p)?.energyLevel).toString()).join(' | '));
-  });
+  }, skip: skipReal);
 }

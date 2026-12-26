@@ -284,8 +284,11 @@ void main() {
         await t.tap(k('android-adjust-${a.key}'));
         await settle(t);
         expect(k('android-adjust-sheet'), findsOneWidget);
-        expect(a.subGenres, isNotEmpty);
-        for (final String g in a.subGenres) {
+        // d3c6fe4: "Todas" es el respaldo interno y esta oculta en el panel.
+        final List<String> vis = stationVisibleSubs(a.subGenres);
+        expect(vis, isNotEmpty);
+        expect(vis.any(isHiddenFallbackSub), isFalse);
+        for (final String g in vis) {
           final Finder chip = k('android-chip-$g');
           expect(chip, findsOneWidget);
           final Size cs = t.getSize(chip);
@@ -293,7 +296,7 @@ void main() {
           expect(cs.width, greaterThanOrEqualTo(48));
           expectInside(t, chip, size);
         }
-        final String g0 = a.subGenres.first;
+        final String g0 = vis.first;
         final Finder chip = k('android-chip-$g0');
         final bool before = find
             .descendant(of: chip, matching: find.byIcon(Icons.check))
@@ -331,7 +334,8 @@ void main() {
     await t.tap(k('android-adjust-${a.key}'));
     await settle(t);
     // Primero todos en visto; se deja solo el primero.
-    for (final String g in a.subGenres.skip(1)) {
+    final List<String> vis = stationVisibleSubs(a.subGenres);
+    for (final String g in vis.skip(1)) {
       await t.tap(k('android-chip-$g'));
       await settle(t, n: 3);
     }
@@ -339,7 +343,7 @@ void main() {
     await settle(t, n: 20);
     expect(plans, hasLength(1));
     final StationPlan p = plans.first;
-    expect(_all(p).length, a.subCounts[a.subGenres.first] ?? 0);
+    expect(_all(p).length, a.subCounts[vis.first] ?? 0);
     expect(k('android-station-picker'), findsNothing);
   });
 
@@ -350,7 +354,7 @@ void main() {
     final GenreStation a = withSongs(c);
     await t.tap(k('android-adjust-${a.key}'));
     await settle(t);
-    for (final String g in a.subGenres) {
+    for (final String g in stationVisibleSubs(a.subGenres)) {
       if (find
           .descendant(of: k('android-chip-$g'), matching: find.byIcon(Icons.check))
           .evaluate()

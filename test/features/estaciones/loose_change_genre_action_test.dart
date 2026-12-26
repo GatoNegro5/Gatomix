@@ -31,7 +31,8 @@ void main() {
   late Directory tmp;
   late String idxPath;
   late String root;
-  late String mix;
+  // d3c6fe4: la carpeta Mix es exclusiva de Fiesta MIX y ya no es suelta;
+  // las sueltas de prueba van en la raiz de ReGenial del temporal.
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_loose_action_');
@@ -42,9 +43,8 @@ void main() {
     });
     idxPath = '${tmp.path}${_s}idx.json';
     root = '${tmp.path}${_s}Music${_s}ReGenial';
-    mix = '$root${_s}Mix';
     Directory('$root${_s}Salsa').createSync(recursive: true);
-    Directory(mix).createSync(recursive: true);
+    Directory(root).createSync(recursive: true);
     debugVibeRootOverride = root;
     debugTrackGenreIndexPath = idxPath;
     debugVibeHubStatePath = '${tmp.path}${_s}automix_state.json';
@@ -103,7 +103,7 @@ void main() {
 
   testWidgets('suelta sin child: boton, dialogo y manual:true',
       (WidgetTester tester) async {
-    final String p = mk(mix, 'zzqq suelta uno.mp3');
+    final String p = mk(root, 'zzqq suelta uno.mp3');
     final List<int> before = File(p).readAsBytesSync();
     final ProviderContainer c =
         await pumpLoaded(tester, LooseChangeGenreAction(path: p));
@@ -130,7 +130,7 @@ void main() {
   });
 
   testWidgets('suelta con child: se ven los dos', (WidgetTester tester) async {
-    final String p = mk(mix, 'zzqq suelta dos.mp3');
+    final String p = mk(root, 'zzqq suelta dos.mp3');
     final ProviderContainer c = await pumpLoaded(
       tester,
       LooseChangeGenreAction(path: p, child: descubre),
@@ -164,7 +164,7 @@ void main() {
 
   testWidgets('suelta ya indexada: el dialogo resalta su genero actual',
       (WidgetTester tester) async {
-    final String p = mk(mix, 'zzqq suelta tres.mp3');
+    final String p = mk(root, 'zzqq suelta tres.mp3');
     final ProviderContainer c =
         await pumpLoaded(tester, LooseChangeGenreAction(path: p));
     final VibeHubNotifier hub = c.read(vibeHubProvider.notifier);

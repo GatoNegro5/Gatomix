@@ -151,7 +151,10 @@ void main() {
     await hub.playStation(regg.st, <String>[regg.sub]);
     final List<String> orderR = live!.calls.last.paths;
     expect(orderR.length, 7);
-    expect(live!.calls.last.key, fiestaListKey(regg.st, regg.sub));
+    // v3.2.83 (580ab3c, colas de v3.2.44): _playFiesta marca la lista
+    // activa como genre:<estacion>, no fiesta:<estacion>/<tema>.
+    expect(live!.calls.last.key, persistentGenreKey(regg.st));
+    expect(live!.calls.last.key, 'genre:${regg.st}');
     live!.advance();
     live!.advance();
     expect(live!.state.currentTrackPath, orderR[2]);
@@ -161,18 +164,23 @@ void main() {
     final List<String> orderM = live!.calls.last.paths;
     expect(orderM.length, 5);
     expect(orderM.every((String p) => p.contains('Mere')), isTrue);
-    expect(live!.calls.last.key, fiestaListKey(mere.st, mere.sub));
+    expect(live!.calls.last.key, persistentGenreKey(mere.st));
     live!.advance(); // termina Regg (la 3) y entra Mere
     live!.advance();
 
-    // 3) De vuelta a Reggaeton: sigue en la 4 con el MISMO orden.
+    // 3) De vuelta a Reggaeton. v3.2.44: la lista activa es genre:<estacion>,
+    // asi que el tema vuelve a salir como un set de hasta 8 de Reggaeton
+    // (las 7), ya no retomando exacto en la 4 de la cola por tema (DIF-80).
     await hub.playStation(regg.st, <String>[regg.sub]);
+    final List<String> back1 = live!.calls.last.paths;
+    expect(back1, hasLength(7));
+    expect(back1.map(_name).toSet(), orderR.map(_name).toSet());
+    expect(live!.calls.last.key, persistentGenreKey(regg.st));
+    live!.advance(); // termina Mere y entra la primera de Reggaeton
     expect(
-      live!.calls.last.paths.map(_name).toList(),
-      orderR.sublist(3).map(_name).toList(),
+      back1.map(_name),
+      contains(_name(live!.state.currentTrackPath!)),
     );
-    live!.advance(); // termina Mere y entra Regg 4a del orden
-    expect(live!.state.currentTrackPath, orderR[3]);
     live!.state = live!.state.copyWith(
       position: const Duration(seconds: 50),
     );
@@ -192,11 +200,14 @@ void main() {
     await hub.playStation(regg.st, <String>[regg.sub]);
     final _Call back = live!.calls.last;
     expect(back.playing, isFalse);
+    // Tras reiniciar, Reggaeton vuelve a salir como set de sus 7.
+    expect(back.paths, hasLength(7));
     expect(
-      back.paths.map(_name).toList(),
-      orderR.sublist(3).map(_name).toList(),
+      back.paths.map(_name).toSet(),
+      orderR.map(_name).toSet(),
     );
-    expect(back.pos, 50000);
+    // v3.2.44: sin lista propia por tema no se retoma el segundo guardado.
+    expect(back.pos, 0);
     c.dispose();
   });
 

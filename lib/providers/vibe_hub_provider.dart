@@ -1852,10 +1852,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// suena, si la app se reinicio), sin lo sonado ni la cola, en el orden de
   /// relleno de siempre ([stationRefillOrder]).
   Future<int> _refillSimilar(String key, GenreSession s, StationLive l) async {
-    if (_savedModeIsAutomix()) {
-      _setAutomixEnd(AutomixQueueEndKind.genre, key);
-      return 0;
-    }
+    final bool automix = _savedModeIsAutomix();
     final String? seed = _similarSeed ?? l.current;
     if (seed == null) return 0;
     final GenreSessionDoc d = _stationsDoc;
@@ -1873,11 +1870,37 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           if (File(p).existsSync()) p,
       ];
     }
+    bool rearmed = false;
+    if (pick.isEmpty && automix && l.queue.isEmpty) {
+      // Gabriel 2026-12-24 20:46: Automix rearma la misma estacion
+      // parecida, barajada de otra manera; nunca para ni avisa fin de cola.
+      pick = await _similarPaths(seed, want * kStationRefillPool, <String>[
+        seed,
+        ?l.current,
+        ...l.queue,
+      ]);
+      if (!fake) {
+        pick = <String>[
+          for (final String p in pick)
+            if (File(p).existsSync()) p,
+        ];
+      }
+      rearmed = pick.isNotEmpty;
+    }
     if (pick.isEmpty) return 0;
     final String? after = l.queue.isNotEmpty ? l.queue.last : l.current;
     if (!fake && debugStationCollect == null) {
       await _warmStation(<String>[?after, ...pick]);
     }
+    if (rearmed) {
+      pick = _automixRearmShuffle(
+        pick,
+        played: s.playedPaths,
+        last: l.current,
+        rng: debugStationRng ?? Random(),
+      );
+      if (pick.length > want) pick = pick.sublist(0, want);
+    } else {
     pick = stationRefillOrder(
       pick,
       debugStationRng ?? Random(),
@@ -1888,6 +1911,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       dnaOf: radioEnergyDnaOf,
       energyContinuity: true,
     );
+    }
     // Gabriel 2026-12-10: el relleno de Fiesta MIX tampoco trae Rock,
     // Baladas, Vallenatos ni lentas (el respaldo de biblioteca si podia).
     if (key == 'fiesta') {
@@ -3048,6 +3072,66 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     return playStation(end.target, subs);
   }
 
+  /// Gabriel 2026-12-24 20:46: rearmado de Automix en el MISMO genero con
+  /// otro shuffle. [pick] no repite el orden en que esas pistas sonaron la
+  /// ultima vez ni empieza por [last] (la ultima que sono o la ultima de la
+  /// cola). Con una sola pista no hay otro orden posible.
+  List<String> _automixRearmShuffle(
+    List<String> pick, {
+    required List<String> played,
+    required String? last,
+    required Random rng,
+  }) {
+    if (pick.length < 2) return pick;
+    String k(String x) =>
+        x.replaceAll('\\', '/').replaceAll(RegExp('/+'), '/').toLowerCase();
+    final Map<String, int> lastAt = <String, int>{};
+    for (int i = 0; i < played.length; i++) {
+      lastAt[k(played[i])] = i;
+    }
+    final List<String> prev = List<String>.from(pick)
+      ..sort(
+        (String a, String b) =>
+            (lastAt[k(a)] ?? -1).compareTo(lastAt[k(b)] ?? -1),
+      );
+    bool sameAsPrev(List<String> xs) {
+      for (int i = 0; i < xs.length; i++) {
+        if (k(xs[i]) != k(prev[i])) return false;
+      }
+      return true;
+    }
+
+    bool startsWithLast(List<String> xs) =>
+        last != null && k(xs.first) == k(last);
+    final List<String> out = List<String>.from(pick);
+    for (int a = 0; a < 12 && (sameAsPrev(out) || startsWithLast(out)); a++) {
+      out.shuffle(rng);
+    }
+    if (startsWithLast(out)) {
+      final int j = out.indexWhere((String x) => k(x) != k(last!));
+      if (j > 0) {
+        final String t = out[0];
+        out[0] = out[j];
+        out[j] = t;
+      }
+    }
+    if (sameAsPrev(out)) {
+      // Rotar un puesto: cambia el orden y, si el ultimo es [last], no
+      // queda primero salvo que todas sean [last].
+      final String h = out.removeAt(0);
+      out.add(h);
+      if (startsWithLast(out)) {
+        final int j = out.indexWhere((String x) => k(x) != k(last!));
+        if (j > 0) {
+          final String t = out[0];
+          out[0] = out[j];
+          out[j] = t;
+        }
+      }
+    }
+    return out;
+  }
+
   /// Radio por generos: con [kStationRefillAt] o menos en cola agrega
   /// [kStationRefillBatch] temas de los generos activos (sin repetir hasta
   /// agotar y luego los recicla; nunca otro genero ni carpeta) con la API publica de Live DJ (addAllTracks).
@@ -3091,7 +3175,24 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         rng: debugStationRng,
       );
       final bool automix = _savedModeIsAutomix();
-      if (pick.length < want) {
+      bool rearmed = false;
+      if (automix) {
+        // Gabriel 2026-12-24 20:46: "se rearma en el mismo genero pero de
+        // otra manera shuffle, Radio nunca para". Agotados los generos
+        // activos (y sin pendientes ya en cola), Automix rearma ESOS MISMOS
+        // generos y filtros, barajados de otra manera; nunca otro genero,
+        // otra carpeta ni la biblioteca, y sin aviso de fin de cola.
+        if (pick.isEmpty && l.queue.isEmpty) {
+          pick = stationRefillPick(
+            tiers,
+            played: s.playedPaths,
+            exclude: exclude,
+            count: want,
+            rng: debugStationRng,
+          );
+          rearmed = pick.isNotEmpty;
+        }
+      } else if (pick.length < want) {
         // DIF-91 (filtro, no orden): en Radio nunca entra otro genero ni el resto de la biblioteca.
         if (readDjUi(djUiPath()).mode != DjMode.radio) {
           final List<String> whole = stationAllSubs(key);
@@ -3107,6 +3208,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         );
       }
       if (pick.isEmpty || d.active != key) return 0;
+      if (rearmed) {
+        pick = _automixRearmShuffle(
+          pick,
+          played: s.playedPaths,
+          last: l.current,
+          rng: debugStationRng ?? Random(),
+        );
+      }
       // 2026-12-24 (Gabriel 10:35): en Radio el relleno se ordena desde la
       // ultima de la cola con la misma prioridad (energia primero, luego
       // BPM). Mismas pistas elegidas, solo cambia su orden. Automix igual.
@@ -3123,6 +3232,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           energyContinuity: true,
         );
       }
+      if (_disposed) return 0;
       final Future<void> Function(List<String>)? hook = debugStationAppend;
       if (hook != null) {
         await hook(pick);
@@ -3134,6 +3244,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           await dj.togglePlayPause();
         }
       }
+      if (_disposed) return 0;
       final GenreSession cur = d.stations[key] ?? s;
       d.stations[key] = cur.copyWith(
         remainingQueuePaths: <String>[...l.queue, ...pick],
@@ -3555,19 +3666,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _leaveFolder();
       return;
     }
-    // 2026-12-09 / PENDIENTE-2A: madre con la ultima sonando. En Automix (sin
-    // Fiesta ni borrado manual) NO recicla: arma automixEnd para parar y
-    // preguntar. En Fiesta sigue armando ciclo nuevo (_nextMotherCycle).
+    // 2026-12-09: madre de Automix/Fiesta con la ultima sonando: la cola se
+    // arma de nuevo (otro shuffle) en vez de detenerse. Gabriel 2026-12-24
+    // 20:46: Automix tambien se rearma (salvo Borrar Cola) y no avisa fin.
     if (_folder.mother &&
         queue.isEmpty &&
         current != null &&
         _motherCycleFor != current) {
       _motherCycleFor = current;
-      if (_savedModeIsAutomix()) {
-        if (!_refillHeld) {
-          _setAutomixEnd(AutomixQueueEndKind.folder, dir);
-        }
-      } else {
+      if (!(_savedModeIsAutomix() && _refillHeld)) {
         unawaited(_nextMotherCycle(dir, current).catchError((Object _) => 0));
       }
     }

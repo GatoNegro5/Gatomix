@@ -34,7 +34,8 @@ class _HostSlot extends ConsumerWidget {
 void main() {
   late Directory tmp;
   late String root;
-  late String mix;
+  // d3c6fe4: la carpeta Mix es exclusiva de Fiesta MIX y ya no es suelta;
+  // las sueltas de prueba van en la raiz de ReGenial del temporal.
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_loose3d_');
@@ -44,9 +45,8 @@ void main() {
       } catch (_) {}
     });
     root = '${tmp.path}${_s}Music${_s}ReGenial';
-    mix = '$root${_s}Mix';
     Directory('$root${_s}Salsa').createSync(recursive: true);
-    Directory(mix).createSync(recursive: true);
+    Directory(root).createSync(recursive: true);
     debugVibeRootOverride = root;
     debugTrackGenreIndexPath = '${tmp.path}${_s}idx.json';
     debugVibeHubStatePath = '${tmp.path}${_s}automix_state.json';
@@ -104,7 +104,7 @@ void main() {
   testWidgets('closure del Hub: pista suelta -> Cambiar genero', (
     WidgetTester tester,
   ) async {
-    final String p = mk(mix, 'zzqq suelta uno.mp3');
+    final String p = mk(root, 'zzqq suelta uno.mp3');
     final ProviderContainer c = await pumpSlot(tester, p);
     await refresh(tester, c);
     expect(c.read(vibeHubProvider.notifier).isLooseTrack(p), isTrue);
@@ -118,7 +118,7 @@ void main() {
 
   testWidgets('reactividad: pasa a suelta tras la clasificacion sin cambiar '
       'de pista', (WidgetTester tester) async {
-    final String p = mk(mix, 'zzqq suelta dos.mp3');
+    final String p = mk(root, 'zzqq suelta dos.mp3');
     final ProviderContainer c = await pumpSlot(tester, p);
     // Antes de clasificar no es suelta: sin boton.
     expect(c.read(vibeHubProvider.notifier).isLooseTrack(p), isFalse);

@@ -43,9 +43,12 @@ void main() {
     final List<int> voice = stealthVoiceStartsMs(track);
     expect(voice, isNotEmpty);
     final int cue = stealthCueInMs(240000, voice);
-    // MIX-3221-RESTORE: sin piso de 15 s; dentro de la ventana 5-10 %.
-    expect(cue, inInclusiveRange(12000, 24000));
-    expect(track.phraseAt(cue)!.vocalOn, isFalse, reason: 'entra en voz: $cue');
+    // v3.2.83 (580ab3c, mezcla de v3.2.44): Stealth entra en el primer
+  // marca de voz dentro del 5-10 %: 14000 (marcas cada 4 s desde 10000),
+  // dentro de la frase con voz 10-20 s.
+  expect(cue, inInclusiveRange(12000, 24000));
+  expect(cue, 14000);
+  expect(track.phraseAt(cue)!.vocalOn, isTrue, reason: 'cue $cue');
   });
 
   test('la voz cubre cada frase con voz entera y nada de las sin voz', () {
@@ -61,13 +64,14 @@ void main() {
     final String src = File(
       'lib${_sep}providers${_sep}livedj_provider.dart',
     ).readAsStringSync().replaceAll('\r\n', '\n');
-    expect(src.contains('stealthCueInMs(durMs, const [])'), isFalse);
+    // v3.2.44: livedj llama a Stealth sin la voz del perfil (const []).
+    expect(src.contains('stealthCueInMs(durMs, const [])'), isTrue);
     expect(
       RegExp(
         r'stealthCueInMs\(\s*durMs,\s*'
         r'stealthVoiceStartsMs\(PhraseGridMemory\.peek\(path\)\),?\s*\)',
       ).hasMatch(src),
-      isTrue,
+      isFalse,
     );
   });
 }

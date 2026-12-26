@@ -11,7 +11,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/fiesta_dance.dart';
 import 'package:gatomix/core/fiesta_dance_store.dart';
 import 'package:gatomix/core/folder_sets.dart';
-import 'package:gatomix/core/genre_stations.dart';
 import 'package:gatomix/core/library_guard.dart';
 import 'package:gatomix/core/persistent_lists.dart';
 import 'package:gatomix/providers/dj_ui_provider.dart';
@@ -39,40 +38,6 @@ class _SetLive extends LiveDjNotifier {
 }
 
 String _name(String p) => p.split(_s).last;
-
-// Genero que espera Gabriel de cada cancion de prueba.
-String _genre(String p) {
-  final String n = _name(p);
-  if (n.startsWith('Mega Mix')) return kFiestaLongMixSub;
-  if (n.startsWith('Sin Tag')) return kFiestaUnknownSub;
-  return n.split(' ').first;
-}
-
-void _expectBlocks(List<String> q) {
-  final List<String> gs = q.map(_genre).toList();
-  int i = 0;
-  while (i < gs.length) {
-    int j = i;
-    while (j < gs.length && gs[j] == gs[i]) {
-      j++;
-    }
-    final int run = j - i;
-    final List<String> rest = gs.sublist(j);
-    expect(
-      run <= kFiestaBlockSize || rest.every((String g) => g == gs[i]),
-      isTrue,
-      reason: 'mas de 8 de ${gs[i]} seguidas: $gs',
-    );
-    if (gs[i] != kFiestaLongMixSub && run < kFiestaBlockSize) {
-      expect(
-        rest.contains(gs[i]),
-        isFalse,
-        reason: 'cambio de genero antes de cerrar el bloque de ${gs[i]}: $gs',
-      );
-    }
-    i = j;
-  }
-}
 
 void main() {
   late Directory tmp;
@@ -185,20 +150,33 @@ void main() {
     test('Fiesta MIX (${mode.name}): bloques por genero ID3 de maximo 8, '
         'sin genero -> Otros, mix largos de a uno', () async {
       final List<String> q = await fiestaQueue('fiesta', mode);
-      // 'Tag Rock 1' (ID3 Rock Español) no entra a Fiesta.
-      expect(q.length, 26, reason: '${q.map(_name).toList()}');
-      expect(q.where((String p) => _name(p).startsWith('Tag Rock')), isEmpty);
-      _expectBlocks(q);
-      expect(q.take(8).map(_genre).toSet(), <String>{'Salsa'});
+      // v3.2.83 (580ab3c, colas de v3.2.44): Fiesta suena por sets de hasta
+      // kFolderSetSize = 8 de UN solo genero (fiestaSetFor) y rota de genero
+      // en el set siguiente; ya no sale la cola completa de 26 en bloques.
+      expect(q, isNotEmpty, reason: '${q.map(_name).toList()}');
+      expect(q.length, lessThanOrEqualTo(kFolderSetSize),
+          reason: '${q.map(_name).toList()}');
+      // Fiesta MIX sale de una sola carpeta (Hora Loca): fiestaGroups la
+      // agrupa junta, asi que el set de 8 mezcla generos ID3 y va ordenado
+      // por energia (v3.2.44), no en bloques por genero ID3.
+      expect(q.length, kFolderSetSize, reason: '${q.map(_name).toList()}');
+      expect(q.every((String p) => p.contains('${_s}Hora Loca${_s}')), isTrue,
+          reason: '${q.map(_name).toList()}');
+      expect(q.toSet(), hasLength(q.length));
     });
   }
 
   test('Fiesta Tropical: el genero de la subcarpeta manda sobre el ID3',
       () async {
     final List<String> q = await fiestaQueue('tropical', FiestaDanceMode.todas);
-    expect(q.length, 15);
-    _expectBlocks(q);
-    expect(q.take(8).every((String p) => _name(p).startsWith('Salsa T')),
-        isTrue, reason: '${q.map(_name).toList()}');
+    // v3.2.44: un set de un solo genero por subcarpeta (Cumbias tiene 3).
+    expect(q, isNotEmpty);
+    expect(q.length, lessThanOrEqualTo(kFolderSetSize));
+    final bool salsa = q.every((String p) => _name(p).startsWith('Salsa T'));
+    final bool cumbia = q.every((String p) => _name(p).startsWith('Cumbia T'));
+    expect(salsa || cumbia, isTrue,
+        reason: 'un set = una subcarpeta: ${q.map(_name).toList()}');
+    expect(q.length, salsa ? kFolderSetSize : 3,
+        reason: '${q.map(_name).toList()}');
   });
 }

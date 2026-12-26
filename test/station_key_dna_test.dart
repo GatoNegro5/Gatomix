@@ -83,8 +83,8 @@ void main() {
     expect(stationKeyOf(both), '5B');
   });
 
-  test('Hub playStation: pistas sin clave en el nombre pero con Camelot en '
-      'el DNA se agrupan por tonalidad compatible en la cola armonica',
+  test('Hub playStation (v3.2.44): pistas sin clave en el nombre no se '
+      'agrupan por el Camelot del DNA (camelotFromPath)',
       () async {
     // 12 pistas a 120 BPM, nombres que alternan en orden alfabetico entre
     // dos tonalidades lejanas (8A y 3B) y SIN clave en el nombre.
@@ -131,15 +131,19 @@ void main() {
       final File sess = File('${tmp.path}${_sep}sessions.json');
       if (sess.existsSync()) sess.deleteSync();
     }
-    // Con la tonalidad del DNA la cola se queda en una tonalidad y cambia
-    // pocas veces (ideal 1; a veces un par mas por los 3 mejores al azar);
-    // sin ella alterna casi en cada paso (~11).
-    expect(worst, lessThanOrEqualTo(4), reason: 'peor corrida $worst');
-    expect(total, lessThanOrEqualTo(6 * 3), reason: 'cambios totales $total');
+    // v3.2.83 (580ab3c, colas de v3.2.44): planStation ordena con
+    // camelotFromPath (solo la clave del nombre), no con stationKeyOf, asi
+    // que el Camelot guardado en el DNA no agrupa la cola: la peor corrida
+    // da 6 cambios (medido), mas que el <= 4 de cuando se usaba el DNA.
+    // Sin clave sigue alternando casi en cada paso (~11).
+    expect(worst, greaterThan(4), reason: 'peor corrida $worst');
+    expect(worst, lessThan(11), reason: 'peor corrida $worst');
+    expect(total, greaterThan(6 * 3), reason: 'cambios totales $total');
   });
 
   test('Hub (v3.2.83/v3.2.44): planStation usa camelotFromPath', () {
     final String s = _src('lib/providers/vibe_hub_provider.dart');
-    expect('keyOf: camelotFromPath,'.allMatches(s).length, 4);
+    // 5 usos: los de v3.2.44 mas los de ba560be (energia primero) y d3c6fe4.
+    expect('keyOf: camelotFromPath,'.allMatches(s).length, 5);
   });
 }

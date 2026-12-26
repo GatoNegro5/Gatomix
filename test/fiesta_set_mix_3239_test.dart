@@ -153,9 +153,9 @@ void main() {
     );
     expect(radio.fx, GenreMixFx.none);
 
-    // MIX-3221-RESTORE: Automix/Radio vuelven a v3.2.21: la salida DNA queda
-    // en 60-80 % y el fundido puede pasar del 80 % hasta el final (sin
-    // dnaCapMixOut). Sin perfil, 180 s pedidos en 200 s -> 160000 (80 %).
+    // v3.2.83 (580ab3c, mezcla de v3.2.44 = 3.2.22): dnaCapMixOut deja la
+    // salida en 60 %..80 % - fundido. Sin perfil, 180 s pedidos en 200 s ->
+    // 160000 - 18000 = 142000.
     final DnaDecision late = decideDna(
       outDurationMs: 200000,
       inDurationMs: 200000,
@@ -167,7 +167,8 @@ void main() {
       eqSupported: true,
     );
     expect(late.kind, DnaKind.legacy);
-    expect(late.mixOutMs, 160000);
+    expect(late.mixOutMs, 142000);
+    expect(late.mixOutMs + late.fadeMs, lessThanOrEqualTo(160000));
     expect(late.fadeMs, 18000);
     final DnaDecision early = decideDna(
       outDurationMs: 200000,

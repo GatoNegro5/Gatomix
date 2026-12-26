@@ -257,7 +257,9 @@ void main() {
     expect(find.byType(StationPickerDialog), findsNothing);
     final StationPick p = got.single! as StationPick;
     expect(p.key, 'tropical');
-    expect(p.subGenres, universalStation('tropical')!.subs.map((s) => s.label));
+    // d3c6fe4: "Todas" oculta; Tropical suena con sus sub-generos visibles.
+    expect(p.subGenres, stationVisibleSubsOf('tropical'));
+    expect(p.subGenres, <String>['Salsa', 'Cumbia', 'Merengue', 'Bachatas']);
     expect(t.takeException(), isNull);
   });
 

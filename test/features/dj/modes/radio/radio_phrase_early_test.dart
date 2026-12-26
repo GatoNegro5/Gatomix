@@ -25,12 +25,15 @@ void main() {
       r'_radioPending = next;\s*_driftNextPath = next;\s*'
       r'(//[^\n]*\n\s*)?_schedulePhraseGrid\(next\);',
     );
+    // v3.2.83 (580ab3c, mezcla de v3.2.44): se quitaron las 2 llamadas
+    // tempranas de DIF-51 A; el perfil de frases ya no se programa apenas
+    // se elige la siguiente de la Radio.
     expect(
       scheduled.allMatches(_provider()).length,
-      2,
+      0,
       reason:
-          '_radioNextPath y el armado del plan deben llamar '
-          '_schedulePhraseGrid(next) apenas fijan _driftNextPath',
+          'v3.2.44 no llama _schedulePhraseGrid(next) apenas fija '
+          '_driftNextPath',
     );
   });
 

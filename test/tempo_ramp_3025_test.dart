@@ -14,9 +14,9 @@ void _expectMidpoint(String mode) {
   final TempoDrift before = TempoDrift();
   // 3.1.99: rampa simetrica lineal (delta 6 -> 6 s reales antes de la
   // entrada, 6070 ms de pista) hasta m/a = 131/128.
-  // Opcion B (Gabriel 2026-12-23): por defecto A queda en 1.0x (master lock).
-  expect(before.outgoingRamp, isFalse);
-  before.outgoingRamp = true;
+  // v3.2.83 (580ab3c, mezcla de v3.2.44): por defecto A hace la rampa
+  // simetrica al punto medio (outgoingRamp = true).
+  expect(before.outgoingRamp, isTrue);
   before.begin(outBpm, 1.0);
   final double? early = before.tick(
     posMs: 170000,
