@@ -14,6 +14,9 @@ const String _words =
     '[[1.5, 1.9, " Hola"], [2.0, 2.4, " mundo"]]}';
 const String _lrc = '[00:01.50] Hola mundo\n';
 
+/// Comprobacion de voz falsa: acepta (la real usa Spleeter sobre audio real).
+Future<bool> _vozOk(String audioPath, String lrcText) async => true;
+
 void main() {
   late Directory tmp;
   late String src;
@@ -59,6 +62,7 @@ void main() {
       int calls = 0;
       final OfflineLyricsOutcome r =
           await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
             src: src,
             desktop: true,
             tempDir: tmp.path,
@@ -91,6 +95,7 @@ void main() {
     () async {
       final OfflineLyricsOutcome r =
           await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
             src: src,
             desktop: true,
             tempDir: tmp.path,
@@ -121,6 +126,7 @@ void main() {
       final List<String?> seen = <String?>[];
       final OfflineLyricsOutcome again =
           await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
             src: src,
             desktop: true,
             tempDir: tmp.path,
@@ -136,6 +142,7 @@ void main() {
   test('3193 c) error de la transcripcion: _K OK y la voz se borra', () async {
     final OfflineLyricsOutcome r =
         await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
           src: src,
           desktop: true,
           tempDir: tmp.path,
@@ -154,6 +161,7 @@ void main() {
     // Sin internet (falla la descarga): igual, _K OK y sin temporales.
     final OfflineLyricsOutcome r2 =
         await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
           src: src,
           desktop: true,
           tempDir: tmp.path,
@@ -167,6 +175,7 @@ void main() {
     // Si la separacion falla, el error sube y la voz tambien se borra.
     await expectLater(
       KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
         src: src,
         desktop: true,
         tempDir: tmp.path,
@@ -192,6 +201,7 @@ void main() {
         final List<String?> seen = <String?>[];
         final OfflineLyricsOutcome r =
             await KaraokeEngine.separateWithOfflineLyrics(
+            voiceAccepts: _vozOk,
               src: path,
               desktop: desktop,
               tempDir: tmp.path,

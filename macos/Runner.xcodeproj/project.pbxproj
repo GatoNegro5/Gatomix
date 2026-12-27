@@ -213,6 +213,7 @@
 				33CC10EB2044A3C60003C045 /* Resources */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
+				6A7E3C1D2F0B4E5A9C8D7B61 /* Copiar modelo de letras */,
 			);
 			buildRules = (
 			);
@@ -301,6 +302,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		6A7E3C1D2F0B4E5A9C8D7B61 /* Copiar modelo de letras */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copiar modelo de letras";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Letras offline: ggml-large-v3-turbo-q8_0 (MIT) dentro del .app, desde desktop_models/ (local, fuera de git). Sin el archivo no hace nada.\nSRC=\"$PROJECT_DIR/../desktop_models/ggml-large-v3-turbo-q8_0.bin\"\nDST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/models\"\nif [ -f \"$SRC\" ]; then mkdir -p \"$DST\" && cp -f \"$SRC\" \"$DST/\"; fi\n";
+		};
 		3399D490228B24CF009A79C7 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

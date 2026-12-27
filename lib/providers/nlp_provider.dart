@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
 import 'package:gatomix/src/rust/api/whisper_lrc.dart' as rust_whisper;
 
+import '../core/audio_path.dart' show isKaraokeAudioPath;
 import '../core/brand_paths.dart';
 import '../core/library_guard.dart';
 import '../core/gatomix_store.dart';
@@ -16,6 +17,9 @@ import '../core/lrc_timeline.dart';
 import '../core/lyric_files.dart';
 import '../core/lyric_ai_align.dart' show parseTimedWordsJson;
 import '../core/lyric_match.dart';
+import '../core/lyrics/lrclib_fallback.dart';
+import '../core/lyrics/lyrics_voice_gate.dart';
+import '../core/lyrics/whisper_desktop_model.dart';
 import '../core/vocal_bounds.dart';
 import '../services/id3_title_artist.dart';
 import '../services/karaoke_engine.dart' show KaraokeEngine;
@@ -57,6 +61,10 @@ class LocalLyricsDeps {
   gate;
   final String? tempDir;
 
+  /// Comprobacion de voz antes de aceptar una letra generada (Whisper) o de
+  /// LRCLIB en escritorio. Null = sin comprobacion (solo pruebas).
+  final Future<bool> Function(String audioPath, String lrcText)? voiceAccepts;
+
   const LocalLyricsDeps({
     required this.desktop,
     required this.fetchModel,
@@ -66,13 +74,18 @@ class LocalLyricsDeps {
     required this.durationMs,
     required this.gate,
     this.tempDir,
+    this.voiceAccepts,
   });
 
   static LocalLyricsDeps real() => LocalLyricsDeps(
     desktop: Platform.isWindows || Platform.isMacOS,
-    fetchModel: () => KaraokeEngine.ensureWhisperModel(),
-    fetchModelFor: (String audio) => KaraokeEngine.ensureWhisperModel(
-      lang: KaraokeEngine.whisperLangHint(audio),
+    // large-v3-turbo empaquetado; si no esta, small/base actual.
+    fetchModel: () =>
+        desktopLyricsModel(() => KaraokeEngine.ensureWhisperModel()),
+    fetchModelFor: (String audio) => desktopLyricsModel(
+      () => KaraokeEngine.ensureWhisperModel(
+        lang: KaraokeEngine.whisperLangHint(audio),
+      ),
     ),
     transcribe: (String wav, String model) async {
       final rust_whisper.WhisperTranscript t = await rust_whisper
@@ -89,6 +102,7 @@ class LocalLyricsDeps {
         (await rust_dsp.exactDurationMs(inputPath: audio)).toInt(),
     gate: (String label, Future<String?> Function() job) =>
         HeavyWorkGate.run<String?>(label, job),
+    voiceAccepts: generatedLyricsPassVoice,
   );
 }
 
@@ -157,77 +171,119 @@ Future<String?> generateLocalLyricsOfflineWith(
   String? lrcPath,
   bool Function()? shouldRun,
 }) async {
-  if (!deps.desktop) return null;
   final String lrc = lrcPath ?? localLyricsLrcPath(audioPath);
   if (lrc == audioPath) return null;
   if (lrcReadFile(audioPath, lrc).existsSync()) return null;
-  return deps.gate('whisper-lyrics', () async {
-    if (!(shouldRun?.call() ?? true)) return null;
-    if (lrcReadFile(audioPath, lrc).existsSync()) return null;
-    if (!File(audioPath).existsSync()) return null;
-    String? temp;
-    try {
-      String wav;
-      if (vocalsWavPath != null) {
-        wav = vocalsWavPath;
-      } else {
-        final int ms = await deps.durationMs(audioPath);
-        if (ms <= 0 || ms > kLocalLyricsMaxMs) return null;
-        final String dir = deps.tempDir ?? Directory.systemTemp.path;
-        temp =
-            '$dir${Platform.pathSeparator}gatomix_lyr_${pid}_'
-            '${DateTime.now().microsecondsSinceEpoch}.wav';
-        final Uint8List pcm = await deps.decode(audioPath, ms ~/ 1000 + 1);
-        final int even = pcm.length & ~1;
-        if (even < 32000) return null;
-        final BytesBuilder b = BytesBuilder(copy: false)
-          ..add(_wavHeader16kMono(even))
-          ..add(Uint8List.sublistView(pcm, 0, even));
-        File(temp).writeAsBytesSync(b.takeBytes(), flush: true);
-        wav = temp;
-      }
-      final String model =
-          await (deps.fetchModelFor?.call(audioPath) ?? deps.fetchModel());
-      final ({String wordsJson, String lrcText}) t = await deps.transcribe(
-        wav,
-        model,
-      );
-      // 3.2.3: idioma detectado por Whisper -> dna[path].lang (espejo en la
-      // biblioteca protegida; no borra las metricas del ADN).
-      await saveWhisperLang(audioPath, t.wordsJson);
-      if (t.lrcText.trim().isEmpty) return null;
-      // Biblioteca protegida: lrcWriteFile da el espejo, nunca junto al audio.
-      final File out = lrcWriteFile(audioPath, lrc);
-      if (out.existsSync()) return null;
-      _writeTextAtomic(out, t.lrcText);
-      if (!isLibraryPath(audioPath) &&
-          audioPath.toLowerCase().endsWith('.mp3')) {
-        final File words = File(
-          audioPath.replaceAll(
-            RegExp(r'\.mp3$', caseSensitive: false),
-            '.gmx_words.json',
-          ),
-        );
-        if (!words.existsSync() &&
-            parseTimedWordsJson(t.wordsJson).isNotEmpty) {
-          _writeTextAtomic(words, t.wordsJson);
-        }
-      }
-      return out.path;
-    } catch (e) {
-      debugPrint('[NLP] letra local omitida: $e');
+  // Gabriel: letras automaticas para todo menos los Mix y los _K.
+  if (lyricPathInMixFolder(audioPath) || isKaraokeAudioPath(audioPath)) {
+    return null;
+  }
+  if (deps.desktop) {
+    final String? local = await deps.gate(
+      'whisper-lyrics',
+      () => _generateLocalLyricsBody(
+        audioPath,
+        lrc,
+        deps: deps,
+        vocalsWavPath: vocalsWavPath,
+        shouldRun: shouldRun,
+      ),
+    );
+    if (local != null) return local;
+  }
+  // Ultimo recurso (Gabriel 2026-12-26): si sigue sin letra local, LRCLIB
+  // en las 4 plataformas. Nunca lanza ni bloquea; _K y carpetas Mix fuera.
+  if (lrcReadFile(audioPath, lrc).existsSync()) return null;
+  // Movil: sin motor de voz, no hay consulta en vivo (salvo constante).
+  // Escritorio: la letra de LRCLIB tambien pasa la comprobacion de voz.
+  final LrclibOutcome o = await lrclibFallbackIfMissing(
+    audioPath,
+    lrcPath: lrc,
+    durationMs: deps.durationMs,
+    shouldRun: shouldRun,
+    allowLiveQuery: deps.desktop || kLrclibLiveQueryOnMobile,
+    acceptBeforeWrite: deps.desktop ? deps.voiceAccepts : null,
+  );
+  return o.wrote ? o.lrcPath : null;
+}
+
+Future<String?> _generateLocalLyricsBody(
+  String audioPath,
+  String lrc, {
+  required LocalLyricsDeps deps,
+  String? vocalsWavPath,
+  bool Function()? shouldRun,
+}) async {
+  if (!(shouldRun?.call() ?? true)) return null;
+  if (lrcReadFile(audioPath, lrc).existsSync()) return null;
+  if (!File(audioPath).existsSync()) return null;
+  String? temp;
+  try {
+    String wav;
+    if (vocalsWavPath != null) {
+      wav = vocalsWavPath;
+    } else {
+      final int ms = await deps.durationMs(audioPath);
+      if (ms <= 0 || ms > kLocalLyricsMaxMs) return null;
+      final String dir = deps.tempDir ?? Directory.systemTemp.path;
+      temp =
+          '$dir${Platform.pathSeparator}gatomix_lyr_${pid}_'
+          '${DateTime.now().microsecondsSinceEpoch}.wav';
+      final Uint8List pcm = await deps.decode(audioPath, ms ~/ 1000 + 1);
+      final int even = pcm.length & ~1;
+      if (even < 32000) return null;
+      final BytesBuilder b = BytesBuilder(copy: false)
+        ..add(_wavHeader16kMono(even))
+        ..add(Uint8List.sublistView(pcm, 0, even));
+      File(temp).writeAsBytesSync(b.takeBytes(), flush: true);
+      wav = temp;
+    }
+    final String model =
+        await (deps.fetchModelFor?.call(audioPath) ?? deps.fetchModel());
+    final ({String wordsJson, String lrcText}) t = await deps.transcribe(
+      wav,
+      model,
+    );
+    // 3.2.3: idioma detectado por Whisper -> dna[path].lang (espejo en la
+    // biblioteca protegida; no borra las metricas del ADN).
+    await saveWhisperLang(audioPath, t.wordsJson);
+    if (t.lrcText.trim().isEmpty) return null;
+    // Comprobacion de voz (Spleeter): si no calza, no se escribe y la
+    // cascada sigue con LRCLIB.
+    final Future<bool> Function(String, String)? voice = deps.voiceAccepts;
+    if (voice != null && !await voice(audioPath, t.lrcText)) {
+      debugPrint('[NLP] letra generada no calza con la voz: $audioPath');
       return null;
-    } finally {
-      if (temp != null) {
-        for (final String p in <String>[temp, '$temp.part']) {
-          try {
-            final File f = File(p);
-            if (f.existsSync()) f.deleteSync();
-          } catch (_) {}
-        }
+    }
+    // Biblioteca protegida: lrcWriteFile da el espejo, nunca junto al audio.
+    final File out = lrcWriteFile(audioPath, lrc);
+    if (out.existsSync()) return null;
+    _writeTextAtomic(out, t.lrcText);
+    if (!isLibraryPath(audioPath) && audioPath.toLowerCase().endsWith('.mp3')) {
+      final File words = File(
+        audioPath.replaceAll(
+          RegExp(r'\.mp3$', caseSensitive: false),
+          '.gmx_words.json',
+        ),
+      );
+      if (!words.existsSync() && parseTimedWordsJson(t.wordsJson).isNotEmpty) {
+        _writeTextAtomic(words, t.wordsJson);
       }
     }
-  });
+    return out.path;
+  } catch (e) {
+    debugPrint('[NLP] letra local omitida: $e');
+    return null;
+  } finally {
+    if (temp != null) {
+      for (final String p in <String>[temp, '$temp.part']) {
+        try {
+          final File f = File(p);
+          if (f.existsSync()) f.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
 }
 
 class NlpWorker {

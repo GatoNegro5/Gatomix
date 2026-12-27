@@ -81,3 +81,6 @@ winget_out.txt
 
 # Python local
 __pycache__/
+
+# Modelo de letras large-v3-turbo empaquetado solo en escritorio (local, no versionar)
+desktop_models/

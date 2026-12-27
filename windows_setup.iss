@@ -26,6 +26,11 @@ SetupIconFile=windows\runner\resources\app_icon.ico
 
 [Files]
 Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Letras offline (large-v3-turbo q8_0, MIT, 874.188.075 B) dentro del
+; instalador de escritorio, sin descarga en ejecucion. Se toma de la carpeta
+; local desktop_models\ (fuera de git). Si no esta, el instalador sale sin
+; el y la app usa el modelo small/base actual.
+Source: "desktop_models\ggml-large-v3-turbo-q8_0.bin"; DestDir: "{app}\models"; Flags: ignoreversion skipifsourcedoesntexist
 
 [InstallDelete]
 ; Accesos directos viejos de GatoMix: evita iconos duplicados al actualizar

@@ -15,6 +15,9 @@ import '../core/scnet_model_assets.dart';
 import '../core/splice_retry.dart';
 import '../core/lyric_ai_align.dart' show parseTimedWordsJson;
 import '../core/lyric_match.dart' show lyricMayDownload;
+import '../core/lyrics/lyrics_voice_gate.dart'
+    show generatedLyricsPassVoice;
+import '../core/lyrics/whisper_desktop_model.dart' show desktopLyricsModel;
 import '../providers/pipeline_provider.dart' show HeavyWorkGate;
 
 /// Karaoke IA 100 % en proceso (Rust + ONNX, SCNet estandar int8 sobre rten).
@@ -331,6 +334,7 @@ class KaraokeEngine {
     bool Function()? cancelled,
     Future<void> Function(Future<void> Function() job)? gate,
     String? tempDir,
+    Future<bool> Function(String audioPath, String lrcText)? voiceAccepts,
   }) async {
     final String? vocals = wantsOfflineLyrics(src, desktop: desktop)
         ? vocalsTempPath(tempDir: tempDir)
@@ -350,6 +354,7 @@ class KaraokeEngine {
               vocalsPath: vocals,
               fetchModel: fetchModel,
               transcribe: transcribe,
+              voiceAccepts: voiceAccepts ?? generatedLyricsPassVoice,
             );
             words = w;
             lrc = l;
@@ -381,6 +386,8 @@ class KaraokeEngine {
     required String vocalsPath,
     required OfflineModelFetcher fetchModel,
     required OfflineTranscriber transcribe,
+    required Future<bool> Function(String audioPath, String lrcText)
+    voiceAccepts,
   }) async {
     final File wav = File(vocalsPath);
     if (!wav.existsSync() || wav.lengthSync() <= 44) {
@@ -392,7 +399,8 @@ class KaraokeEngine {
     if (libraryWriteBlocked(wordsPath, what: 'Letra offline')) {
       return (false, false);
     }
-    final String model = await fetchModel();
+    // large-v3-turbo empaquetado si esta; si no, el modelo de [fetchModel].
+    final String model = await desktopLyricsModel(fetchModel);
     final ({String wordsJson, String lrcText}) t = await transcribe(
       vocalsPath,
       model,
@@ -401,6 +409,13 @@ class KaraokeEngine {
     await saveWhisperLang(src, t.wordsJson);
     bool wroteWords = false;
     bool wroteLrc = false;
+    // Comprobacion de voz (Spleeter) antes de aceptar la letra generada.
+    // Si no calza no se escribe: la cascada normal sigue con LRCLIB.
+    if (t.lrcText.trim().isNotEmpty &&
+        !await voiceAccepts(src, t.lrcText)) {
+      debugPrint('[KARAOKE] letra generada no calza con la voz: $src');
+      return (false, false);
+    }
     final File wordsFile = File(wordsPath);
     // Mismo lector que Masterizar; sin palabras no se escribe nada.
     if (!wordsFile.existsSync() &&
