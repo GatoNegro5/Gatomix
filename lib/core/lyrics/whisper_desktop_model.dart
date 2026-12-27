@@ -14,16 +14,26 @@ import 'dart:io';
 const String kWhisperTurboFile = 'ggml-large-v3-turbo-q8_0.bin';
 const int kWhisperTurboBytes = 874188075;
 
+String _parentDir(String path, String sep) {
+  String p = path;
+  while (p.length > 1 && p.endsWith(sep)) {
+    p = p.substring(0, p.length - sep.length);
+  }
+  final int i = p.lastIndexOf(sep);
+  if (i <= 0) return i == 0 ? sep : '.';
+  return p.substring(0, i);
+}
+
 /// Rutas donde puede estar el modelo empaquetado, junto al ejecutable.
-/// Windows: <carpeta del exe>\models. macOS: <App>.app/Contents/Resources/models
+/// Windows: `<carpeta del exe>\models`. macOS: `<App>.app/Contents/Resources/models`
 /// (el exe vive en Contents/MacOS).
 List<String> whisperTurboCandidates(String executablePath, {String? sep}) {
   final String s = sep ?? Platform.pathSeparator;
-  final String exeDir = File(executablePath).parent.path;
-  final String parent = Directory(exeDir).parent.path;
+  final String exeDir = _parentDir(executablePath, s);
+  final String parent = _parentDir(exeDir, s);
   return <String>[
-    '$exeDir${s}models$s$kWhisperTurboFile',
-    '$parent${s}Resources${s}models$s$kWhisperTurboFile',
+    '${exeDir}${s}models${s}${kWhisperTurboFile}',
+    '${parent}${s}Resources${s}models${s}${kWhisperTurboFile}',
   ];
 }
 
