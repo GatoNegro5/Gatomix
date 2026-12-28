@@ -1,11 +1,15 @@
 // DIF-86 punto 1 (aprobado por Gabriel t774u, 2026-12-15): el bloque
 // "MOTOR AUDIO" del menu lateral ya no aparece, ni en escritorio
 // (lib/main.dart) ni en el menu del iPhone (lib/djiphone/main.dart).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/audio/dj_audio_handler.dart';
 import 'package:gatomix/core/automix_genre_session.dart';
+import 'package:gatomix/core/hal/platform_strategy.dart'
+    show debugSessionDirOverride;
 import 'package:gatomix/djiphone/main.dart' as iphone;
 import 'package:gatomix/main.dart' as desktop;
 import 'package:gatomix/providers/automix_provider.dart';
@@ -45,8 +49,23 @@ void drainMediaKit(WidgetTester t) {
 }
 
 void main() {
+  late Directory tmp;
+
   setUpAll(() {
     globalAudioHandler = DjAudioHandler();
+  });
+
+  // TEST-ISOLATION-3128-DIF86: automix.json y _ui_route.json van al temporal.
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('gmx_dif86_sidebar_');
+    debugSessionDirOverride = tmp.path;
+  });
+
+  tearDown(() {
+    debugSessionDirOverride = null;
+    try {
+      tmp.deleteSync(recursive: true);
+    } catch (_) {}
   });
   testWidgets('DIF-86 escritorio: el sidebar no muestra MOTOR AUDIO', (
     WidgetTester t,

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/audio/playback_owner.dart';
 import 'package:gatomix/core/dj_trace.dart';
+import 'package:gatomix/core/hal/platform_strategy.dart'
+    show debugSessionDirOverride;
 import 'package:gatomix/providers/automix_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 
@@ -31,6 +33,8 @@ void main() {
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_excl3128_');
+    // TEST-ISOLATION-3128-DIF86: automix.json y _ui_route.json van al temporal.
+    debugSessionDirOverride = tmp.path;
     djTraceFileOverride = '${tmp.path}${Platform.pathSeparator}trace.txt';
     box = ProviderContainer(
       overrides: <Override>[
@@ -46,6 +50,7 @@ void main() {
   tearDown(() {
     box.dispose();
     djTraceFileOverride = null;
+    debugSessionDirOverride = null;
     try {
       tmp.deleteSync(recursive: true);
     } catch (_) {}

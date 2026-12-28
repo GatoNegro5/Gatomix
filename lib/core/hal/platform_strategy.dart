@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../djiphone/iphone_library.dart';
 import '../audio/af_caps.dart';
 
@@ -29,6 +31,18 @@ abstract class PlatformMixStrategy {
   bool get supportsHighFidelityMastering;
 }
 
+/// TEST-ISOLATION-3128-DIF86: solo pruebas. Si no es null, la carpeta de sesion
+/// (DjPlaylists: automix.json, _ui_route.json, ...) pasa a ser esta carpeta
+/// temporal. En produccion queda null y la ruta real no cambia.
+@visibleForTesting
+String? debugSessionDirOverride;
+
+String _overrideSessionPath() {
+  final String dir = debugSessionDirOverride!;
+  Directory(dir).createSync(recursive: true);
+  return '$dir${Platform.pathSeparator}player_session.json';
+}
+
 class WindowsMixStrategy extends PlatformMixStrategy {
   /// La cadena exacta que la sonda aceptó. Las otras plataformas siguen
   /// con [kHifiLimiter] solo si `AfCaps.has('alimiter')`.
@@ -42,6 +56,7 @@ class WindowsMixStrategy extends PlatformMixStrategy {
 
   @override
   String getSessionPath() {
+    if (debugSessionDirOverride != null) return _overrideSessionPath();
     final dir = Directory(
       '${Platform.environment['USERPROFILE']}\\Music\\DjPlaylists',
     );
@@ -56,6 +71,7 @@ class WindowsMixStrategy extends PlatformMixStrategy {
 class MacOsMixStrategy extends PlatformMixStrategy {
   @override
   String getSessionPath() {
+    if (debugSessionDirOverride != null) return _overrideSessionPath();
     final dir = Directory('${Platform.environment['HOME']}/Music/DjPlaylists');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return '${dir.path}/_player_session.json';
@@ -68,6 +84,7 @@ class MacOsMixStrategy extends PlatformMixStrategy {
 class AndroidMixStrategy extends PlatformMixStrategy {
   @override
   String getSessionPath() {
+    if (debugSessionDirOverride != null) return _overrideSessionPath();
     final dir = Directory('/storage/emulated/0/Music/DjPlaylists');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return '${dir.path}/_player_session.json';
@@ -90,6 +107,7 @@ class MixStrategyFactory {
 class IphoneMixStrategy extends PlatformMixStrategy {
   @override
   String getSessionPath() {
+    if (debugSessionDirOverride != null) return _overrideSessionPath();
     final dir = Directory(IphoneLibrary.playlistsDir);
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return '${dir.path}/_player_session.json';
