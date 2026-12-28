@@ -44,6 +44,10 @@ void main() {
     final String ui = '${tmp.path}${_sep}_dj_ui.json';
     File(ui).writeAsStringSync('{"schema":1,"mode":"radio"}');
     debugCuratorDjUiPath = ui;
+    // CURATOR-AUTOMIX-ISOLATION: aislar "Nuevas de internet" del automix.json real.
+    final String hubState = '${tmp.path}${_sep}automix.json';
+    File(hubState).writeAsStringSync('{"vibeHub":{"internet":true}}');
+    debugCuratorHubStatePath = hubState;
     queries.clear();
     debugCuratorService = SmartDiscoveryService(
       search: (String q) async {
@@ -57,6 +61,7 @@ void main() {
   });
 
   tearDown(() {
+    debugCuratorHubStatePath = null;
     debugVibeRootOverride = null;
     debugVibeStatePath = null;
     debugVibeHubStatePath = null;

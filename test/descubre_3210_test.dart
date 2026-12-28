@@ -112,6 +112,10 @@ void main() {
     final String djUiSaved = '${tmp.path}${_sep}_dj_ui.json';
     File(djUiSaved).writeAsStringSync('{"schema":1,"mode":"radio"}');
     debugCuratorDjUiPath = djUiSaved;
+    // CURATOR-AUTOMIX-ISOLATION: aislar "Nuevas de internet" del automix.json real.
+    final String hubState = '${tmp.path}${_sep}automix.json';
+    File(hubState).writeAsStringSync('{"vibeHub":{"internet":true}}');
+    debugCuratorHubStatePath = hubState;
     debugCuratorRegister = (String p, String g) async {};
     lyricJobs.clear();
     _playedFolders.clear();
@@ -128,6 +132,7 @@ void main() {
   });
 
   tearDown(() {
+    debugCuratorHubStatePath = null;
     debugCuratorDjUiPath = null;
     debugVibeRootOverride = null;
     debugVibeStatePath = null;

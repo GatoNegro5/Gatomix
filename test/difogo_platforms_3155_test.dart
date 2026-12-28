@@ -101,6 +101,10 @@ void main() {
     final String djUiSaved = '${tmp.path}${sep}_dj_ui.json';
     File(djUiSaved).writeAsStringSync('{"schema":1,"mode":"radio"}');
     debugCuratorDjUiPath = djUiSaved;
+    // CURATOR-AUTOMIX-ISOLATION: aislar "Nuevas de internet" del automix.json real.
+    final String hubState = '${tmp.path}${sep}automix.json';
+    File(hubState).writeAsStringSync('{"vibeHub":{"internet":true}}');
+    debugCuratorHubStatePath = hubState;
     debugCuratorRegister = (String p, String g) async {};
     debugCuratorService = SmartDiscoveryService(
       search: (String q) async => const <DiscoveryCandidate>[
@@ -124,6 +128,7 @@ void main() {
   });
 
   tearDown(() {
+    debugCuratorHubStatePath = null;
     debugCuratorDjUiPath = null;
     debugVibeRootOverride = null;
     debugVibeStatePath = null;
