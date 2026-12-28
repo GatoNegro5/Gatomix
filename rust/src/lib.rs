@@ -15,3 +15,4 @@ pub(crate) mod phrase_grid;
 #[allow(dead_code)]
 pub(crate) mod dna_dsp;
 pub mod spleeter_vad;
+pub(crate) mod silencios;
