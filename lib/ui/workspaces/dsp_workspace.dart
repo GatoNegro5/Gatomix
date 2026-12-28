@@ -33,6 +33,7 @@ import '../../providers/dsp_provider.dart';
 import '../../providers/db_provider.dart';
 import '../../services/karaoke_engine.dart';
 import '../../core/library_guard.dart';
+import '../../core/platform/platform_registry.dart';
 
 // ==========================================
 // 🧠 ESTADO GLOBAL DEL MOTOR DE IA
@@ -50,10 +51,24 @@ class AiEngineState {
   bool get stopping => cancelRequested == true;
 }
 
+/// DSP-REMOVE-ASUS-PATH: ruta de la bandera de parada del karaoke IA,
+/// `[raiz Musica][sep]ReGenial_TempAI[sep].karaoke_ai_stop`.
+///
+/// La raiz es la de Musica de la plataforma (PlatformRegistry.paths.musicRoot():
+/// Windows %USERPROFILE%\Music, Mac ~/Music, Android /storage/emulated/0/Music,
+/// iPhone Documents/Music) con Platform.pathSeparator.
+/// Con [musicRootOverride] (pruebas) el separador sigue el estilo de esa raiz:
+/// '\' si contiene '\' (estilo Windows); '/' en caso contrario (POSIX).
+String karaokeAiStopFlagPath({String? musicRootOverride}) {
+  final String root = musicRootOverride ?? PlatformRegistry.paths.musicRoot();
+  final String sep = musicRootOverride == null
+      ? Platform.pathSeparator
+      : (musicRootOverride.contains('\\') ? '\\' : '/');
+  return <String>[root, 'ReGenial_TempAI', '.karaoke_ai_stop'].join(sep);
+}
+
 class AiEngineNotifier extends StateNotifier<AiEngineState> {
-  static final File stopFlag = File(
-    r'C:\Users\ASUS\Music\ReGenial_TempAI\.karaoke_ai_stop',
-  );
+  static File get stopFlag => File(karaokeAiStopFlagPath());
 
   AiEngineNotifier() : super(AiEngineState());
 
