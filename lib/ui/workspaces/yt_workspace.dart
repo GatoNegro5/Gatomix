@@ -17,6 +17,7 @@ import '../../core/lyric_match.dart';
 import '../../core/lrc_timeline.dart';
 import '../../core/net/safe_download.dart';
 import '../../core/splice_retry.dart';
+import '../../core/edition/app_edition.dart';
 import '../../core/folder_router.dart';
 import '../../services/smart_discovery_service.dart' show discoveryFreePath;
 import '../../core/track_name_clean.dart';
@@ -76,7 +77,22 @@ String ytPreviewFailureText(Object error) {
   return 'No se pudo cargar la vista previa: $raw';
 }
 
+/// Solo pruebas: fuerza la edicion para validar la compuerta de YouTube.
+/// Null = usar [AppEdition.current] (produccion).
+@visibleForTesting
+AppEdition? debugYtEdition;
+
+/// true si las descargas/busquedas de YouTube estan permitidas en la edicion activa.
+bool ytDownloadsAllowed() =>
+    (debugYtEdition ?? AppEdition.current).allowYtDownloads;
+
+const String _ytStoreDisabledMsg =
+    'Descargas de YouTube desactivadas en edicion store.';
+
 Future<String> ytNewPipeAudioUrl(String videoId) async {
+  if (!ytDownloadsAllowed()) {
+    throw UnsupportedError(_ytStoreDisabledMsg);
+  }
   final Object? raw = await ytNewPipeChannel.invokeMethod('getAudioUrl', {
     'videoId': videoId,
   });
@@ -95,6 +111,9 @@ Future<void> ytNewPipeDownload({
   required String destPath,
   void Function(int done, int total)? onProgress,
 }) async {
+  if (!ytDownloadsAllowed()) {
+    throw UnsupportedError(_ytStoreDisabledMsg);
+  }
   StreamSubscription<dynamic>? sub;
   if (onProgress != null) {
     sub = ytNewPipeProgress.receiveBroadcastStream().listen((Object? event) {
@@ -321,6 +340,9 @@ class _YoutubeSearchAndDownloadWorkspaceState
     }
 
     if (name == 'yt-dlp') {
+      if (!ytDownloadsAllowed()) {
+        throw UnsupportedError(_ytStoreDisabledMsg);
+      }
       final targetPath = '$tempDir\\$exeName';
       setState(() => _statusText = "Descargando yt-dlp.exe (Setup inicial)...");
       await downloadFileRobust(
@@ -402,6 +424,10 @@ class _YoutubeSearchAndDownloadWorkspaceState
 
   // 🛠️ FIX ARQUITECTÓNICO: Control de estado seguro para media_kit (Anti-Deadlock)
   Future<void> _handleInput(String input) async {
+    if (!ytDownloadsAllowed()) {
+      setState(() => _statusText = _ytStoreDisabledMsg);
+      return;
+    }
     if (_isProcessing) return;
 
     if (_previewingVideoId != null) {
@@ -423,6 +449,10 @@ class _YoutubeSearchAndDownloadWorkspaceState
   }
 
   Future<void> _executeSearch(String query) async {
+    if (!ytDownloadsAllowed()) {
+      setState(() => _statusText = _ytStoreDisabledMsg);
+      return;
+    }
     setState(() {
       _isProcessing = true;
       _statusText = "Buscando '$query' en los servidores de YouTube...";
@@ -443,6 +473,10 @@ class _YoutubeSearchAndDownloadWorkspaceState
   }
 
   Future<void> _togglePreview(String videoId) async {
+    if (!ytDownloadsAllowed()) {
+      setState(() => _statusText = _ytStoreDisabledMsg);
+      return;
+    }
     if (_previewingVideoId == videoId) {
       if (_isPreviewPlaying) {
         await _previewPlayer.pause();
@@ -566,6 +600,10 @@ class _YoutubeSearchAndDownloadWorkspaceState
   int _ytRefresh = 0;
 
   Future<void> _executeDirectDownload(String targetUrl) async {
+    if (!ytDownloadsAllowed()) {
+      setState(() => _statusText = _ytStoreDisabledMsg);
+      return;
+    }
     // 🛠️ FIX ARQUITECTÓNICO: Detener preview de forma segura antes del I/O
     if (_previewingVideoId != null) {
       try {
