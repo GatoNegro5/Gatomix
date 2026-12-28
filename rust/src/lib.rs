@@ -16,3 +16,4 @@ pub(crate) mod phrase_grid;
 pub(crate) mod dna_dsp;
 pub mod spleeter_vad;
 pub(crate) mod silencios;
+pub(crate) mod silencios_pipeline;
