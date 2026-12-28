@@ -119,3 +119,82 @@ fn to_title_case(text: &str) -> String {
         .collect::<Vec<String>>()
         .join(" ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use id3::frame::{Comment, ExtendedText};
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+    /// Ejecutor minimo sin dependencias externas para el `async fn` process_metadata.
+    fn block_on_ready<F: Future>(fut: F) -> F::Output {
+        unsafe fn clone_waker(_: *const ()) -> RawWaker {
+            RawWaker::new(std::ptr::null(), &VTABLE)
+        }
+        unsafe fn noop(_: *const ()) {}
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone_waker, noop, noop, noop);
+        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
+        let mut cx = Context::from_waker(&waker);
+        let mut pinned = Pin::from(Box::new(fut));
+        loop {
+            if let Poll::Ready(out) = pinned.as_mut().poll(&mut cx) {
+                return out;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn process_metadata_writes_title_artist_and_keeps_comm_txxx() {
+        let dir = std::env::temp_dir().join(format!(
+            "gmx_core_metadata_id3_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Artista Demo - Titulo Demo.mp3");
+        // Carga minima: el crate id3 escribe/lee la etiqueta sin decodificar audio.
+        std::fs::write(&path, [0xFFu8, 0xFB, 0x90, 0x00, 0, 0, 0, 0]).unwrap();
+
+        let mut tag = Tag::new();
+        tag.add_frame(Comment {
+            lang: "spa".to_string(),
+            description: "".to_string(),
+            text: "SELLO GATOMIX".to_string(),
+        });
+        tag.add_frame(ExtendedText {
+            description: "GMX_LEAD_MS".to_string(),
+            value: "120".to_string(),
+        });
+        tag.add_frame(ExtendedText {
+            description: "GMX_TAIL_MS".to_string(),
+            value: "80".to_string(),
+        });
+        tag.write_to_path(&path, Version::Id3v24).unwrap();
+
+        let res = block_on_ready(process_metadata(path.to_string_lossy().into_owned()))
+            .expect("process_metadata");
+        let final_path = dir.join(&res[0]);
+        assert!(final_path.exists(), "archivo etiquetado: {:?}", final_path);
+
+        let read = Tag::read_from_path(&final_path).expect("leer ID3");
+        assert_eq!(read.title(), Some("Titulo Demo"));
+        assert_eq!(read.artist(), Some("Artista Demo"));
+        assert!(
+            read.comments().any(|c| c.text == "SELLO GATOMIX"),
+            "COMM previo debe conservarse"
+        );
+        assert!(
+            read.extended_texts()
+                .any(|e| e.description == "GMX_LEAD_MS" && e.value == "120"),
+            "TXXX GMX_LEAD_MS previo debe conservarse"
+        );
+        assert!(
+            read.extended_texts()
+                .any(|e| e.description == "GMX_TAIL_MS" && e.value == "80"),
+            "TXXX GMX_TAIL_MS previo debe conservarse"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

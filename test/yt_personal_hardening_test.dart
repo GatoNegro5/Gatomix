@@ -380,4 +380,120 @@ WARNING: format fallback
       );
     });
   });
+
+  group('(f) ID3 personal: artista/titulo y etiquetado antes de instalar', () {
+    test('separador "Artista - Titulo"', () {
+      final YtId3Names n = ytExtractId3ArtistTitle('artista demo - titulo demo');
+      expect(n.artist, 'Artista Demo');
+      expect(n.title, 'Titulo Demo');
+      expect(n.fileStem, 'Artista Demo - Titulo Demo');
+    });
+
+    test('colaboraciones quedan dentro del artista', () {
+      final YtId3Names a = ytExtractId3ArtistTitle(
+        'Shakira ft. Maluma - Chantaje (Official Video)',
+      );
+      expect(a.artist, 'Shakira Ft. Maluma');
+      expect(a.title, 'Chantaje (official Video)');
+
+      final YtId3Names b = ytExtractId3ArtistTitle('Wisin & Yandel x Romeo - Algo');
+      expect(b.artist, 'Wisin & Yandel X Romeo');
+      expect(b.title, 'Algo');
+
+      final YtId3Names c = ytExtractId3ArtistTitle('A - B - C');
+      expect(c.artist, 'A');
+      expect(c.title, 'B - C');
+    });
+
+    test('titulo sin guion: artista Unknown y sin extension', () {
+      final YtId3Names n = ytExtractId3ArtistTitle('  solo   un titulo.mp3 ');
+      expect(n.artist, 'Unknown');
+      expect(n.title, 'Solo Un Titulo');
+      expect(n.fileStem, 'Solo Un Titulo');
+    });
+
+    test('personal: renombra el temporal al nombre limpio, etiqueta y sigue renombre de Rust', () async {
+      final Directory d = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}id3_ok',
+      )..createSync(recursive: true);
+      final String sep = Platform.pathSeparator;
+      final String temp = '${d.path}${sep}Video Stem.abc123.mp3';
+      File(temp).writeAsBytesSync(<int>[0xFF, 0xFB, 0x90, 0x00]);
+      String? seen;
+      final String out = await ytTagPersonalMp3BeforeInstall(
+        tempMp3Path: temp,
+        cleanName: 'Artista - Titulo',
+        edition: AppEdition.personal,
+        processMetadata: (String p) async {
+          seen = p;
+          // Simula el renombre interno de process_metadata (title case igual aqui).
+          final String renamed = '${d.path}${sep}Artista - Titulo.mp3';
+          return <String>[renamed.split(sep).last, 'Artista', 'Titulo'];
+        },
+      );
+      expect(seen, '${d.path}${sep}Artista - Titulo.mp3');
+      expect(out, '${d.path}${sep}Artista - Titulo.mp3');
+      expect(File(out).existsSync(), isTrue);
+      expect(File(temp).existsSync(), isFalse);
+    });
+
+    test('error de etiquetado no lanza y conserva el MP3', () async {
+      final Directory d = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}id3_err',
+      )..createSync(recursive: true);
+      final String sep = Platform.pathSeparator;
+      final String temp = '${d.path}${sep}Stem.xyz.mp3';
+      File(temp).writeAsBytesSync(<int>[0xFF, 0xFB]);
+      final String out = await ytTagPersonalMp3BeforeInstall(
+        tempMp3Path: temp,
+        cleanName: 'Artista - Titulo',
+        edition: AppEdition.personal,
+        processMetadata: (String p) async => throw Exception('id3 roto'),
+      );
+      expect(File(out).existsSync(), isTrue);
+    });
+
+    test('store: no llama a processMetadata ni toca el archivo', () async {
+      final Directory d = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}id3_store',
+      )..createSync(recursive: true);
+      final String sep = Platform.pathSeparator;
+      final String temp = '${d.path}${sep}Stem.store.mp3';
+      File(temp).writeAsBytesSync(<int>[1, 2, 3]);
+      bool called = false;
+      final String out = await ytTagPersonalMp3BeforeInstall(
+        tempMp3Path: temp,
+        cleanName: 'Artista - Titulo',
+        edition: AppEdition.store,
+        processMetadata: (String p) async {
+          called = true;
+          return <String>[];
+        },
+      );
+      expect(called, isFalse);
+      expect(out, temp);
+      expect(File(temp).existsSync(), isTrue);
+      expect(
+        File('${d.path}${sep}Artista - Titulo.mp3').existsSync(),
+        isFalse,
+      );
+    });
+
+    test('ruta dentro de ReGenial: no etiqueta', () async {
+      bool called = false;
+      const String regenial = 'C:\\Users\\ASUS\\Music\\ReGenial\\x.mp3';
+      final String out = await ytTagPersonalMp3BeforeInstall(
+        tempMp3Path: regenial,
+        cleanName: 'Artista - Titulo',
+        edition: AppEdition.personal,
+        processMetadata: (String p) async {
+          called = true;
+          return <String>[];
+        },
+      );
+      expect(called, isFalse);
+      expect(out, regenial);
+    });
+  });
+
 }

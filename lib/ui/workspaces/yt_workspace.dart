@@ -24,6 +24,7 @@ import '../../services/smart_discovery_service.dart' show discoveryFreePath;
 import '../../core/track_name_clean.dart';
 
 import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
+import 'package:gatomix/src/rust/api/core_metadata.dart' as rust_meta;
 
 import '../../providers/nlp_provider.dart';
 import '../../services/lyric_retry_queue.dart';
@@ -960,7 +961,30 @@ class _YoutubeSearchAndDownloadWorkspaceState
         '.lrc',
       );
 
-      moveFile(tempMp3Path, finalMp3Path);
+      // YT-PERSONAL-ID3-NO-FFMPEG: TIT2/TPE1 con processMetadata (Rust/id3)
+      // sobre el MP3 temporal, despues de encodeToMp3 (que ya aplico el
+      // master si _autoMasterize) y ANTES de moverlo al destino. Solo
+      // AppEdition.personal. No fatal: un fallo de etiquetado nunca aborta
+      // una descarga valida. Nunca escribe dentro de ReGenial.
+      String mp3ToInstall = tempMp3Path;
+      if (ytPersonalHardeningAllowed(debugYtEdition ?? AppEdition.current)) {
+        try {
+          mp3ToInstall = await ytTagPersonalMp3BeforeInstall(
+            tempMp3Path: tempMp3Path,
+            cleanName: cleanName,
+            edition: debugYtEdition ?? AppEdition.current,
+            processMetadata: (String inputPath) =>
+                rust_meta.processMetadata(inputPath: inputPath),
+          );
+        } catch (e) {
+          debugPrint('[YT-ID3] etiquetado omitido (no fatal): $e');
+        }
+      }
+      if (!File(mp3ToInstall).existsSync() && File(tempMp3Path).existsSync()) {
+        mp3ToInstall = tempMp3Path;
+      }
+
+      moveFile(mp3ToInstall, finalMp3Path);
       String lrcNote = '';
       try {
         if (finalLrcContent.trim().isNotEmpty) {

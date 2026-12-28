@@ -605,3 +605,148 @@ Future<YtManagedProcessResult> ytRunManagedProcess({
     await errSub.cancel();
   }
 }
+
+
+// =====================================================================
+// YT-PERSONAL-ID3-NO-FFMPEG: artista/titulo para etiquetar el MP3 final
+// con processMetadata (Rust/id3), sin FFmpeg.
+// =====================================================================
+
+/// Artista y titulo normalizados antes de escribir TIT2/TPE1.
+class YtId3Names {
+  const YtId3Names({
+    required this.artist,
+    required this.title,
+    required this.fileStem,
+  });
+
+  final String artist;
+  final String title;
+
+  /// Nombre (sin extension) que vera processMetadata: "Artista - Titulo",
+  /// o solo el titulo si no hay separador.
+  final String fileStem;
+}
+
+String _ytId3Collapse(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+String _ytId3TitleCase(String text) {
+  final String t = _ytId3Collapse(text);
+  if (t.isEmpty) return '';
+  return t
+      .split(' ')
+      .map((String w) {
+        if (w.isEmpty) return w;
+        return w[0].toUpperCase() + w.substring(1).toLowerCase();
+      })
+      .join(' ');
+}
+
+/// Extrae artista y titulo del nombre limpio aprobado en la descarga.
+/// Separador "Artista - Titulo" (con espacios). Sin guion: artista "Unknown".
+/// Las colaboraciones (ft., feat., x, vs.) quedan dentro del artista porque
+/// solo se corta en " - ".
+YtId3Names ytExtractId3ArtistTitle(String cleanName) {
+  String name = cleanName.trim();
+  name = name.replaceAll(RegExp(r'\.mp3$', caseSensitive: false), '');
+  name = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '');
+  name = name.replaceAll('_', ' ');
+  name = _ytId3Collapse(name);
+
+  final List<String> parts = name.split(RegExp(r'\s+-\s+'));
+  String artist = 'Unknown';
+  String title = name;
+  if (parts.length >= 2 &&
+      parts.first.trim().isNotEmpty &&
+      parts.sublist(1).join(' - ').trim().isNotEmpty) {
+    artist = parts.first.trim();
+    title = parts.sublist(1).join(' - ').trim();
+  }
+  artist = _ytId3TitleCase(artist);
+  title = _ytId3TitleCase(title).replaceAll(RegExp(r'[.\-_]+$'), '');
+  if (artist.isEmpty) artist = 'Unknown';
+
+  final String stem = artist != 'Unknown' ? '$artist - $title' : title;
+  return YtId3Names(artist: artist, title: title, fileStem: stem);
+}
+
+typedef YtProcessMetadataFn = Future<List<String>> Function(String inputPath);
+
+String _ytJoinPath(String dir, String name) {
+  final String sep = dir.contains('\\') ? '\\' : Platform.pathSeparator;
+  return '$dir$sep$name';
+}
+
+/// Etiqueta [tempMp3Path] (temporal, antes de moverlo al destino) con
+/// TIT2/TPE1 usando [processMetadata]. Solo en AppEdition.personal.
+/// Nunca lanza: si algo falla devuelve la ruta del MP3 que siga existiendo,
+/// para que un error de etiquetado no aborte una descarga valida.
+/// processMetadata puede renombrar el archivo; se sigue el nombre devuelto.
+Future<String> ytTagPersonalMp3BeforeInstall({
+  required String tempMp3Path,
+  required String cleanName,
+  required YtProcessMetadataFn processMetadata,
+  AppEdition? edition,
+}) async {
+  if (!ytPersonalHardeningAllowed(edition)) {
+    return tempMp3Path;
+  }
+  String current = tempMp3Path;
+  try {
+    if (ytPathTouchesRegenial(tempMp3Path)) {
+      return tempMp3Path;
+    }
+    final File src = File(tempMp3Path);
+    if (!src.existsSync()) {
+      return tempMp3Path;
+    }
+    final YtId3Names names = ytExtractId3ArtistTitle(cleanName);
+    String tagName = '${names.fileStem}.mp3'
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '')
+        .trim();
+    if (names.fileStem.isEmpty || tagName == '.mp3') {
+      tagName = src.uri.pathSegments.last;
+    }
+
+    final String parent = src.parent.path;
+    String workParent = parent;
+    String tagPath = _ytJoinPath(parent, tagName);
+    final bool samePath = tagPath.toLowerCase() == tempMp3Path.toLowerCase();
+    if (!samePath && File(tagPath).existsSync()) {
+      final Directory sub = Directory(
+        _ytJoinPath(
+          parent,
+          'gatomix_yt_id3_${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      sub.createSync(recursive: true);
+      workParent = sub.path;
+      tagPath = _ytJoinPath(workParent, tagName);
+    }
+    if (ytPathTouchesRegenial(tagPath)) {
+      return tempMp3Path;
+    }
+    if (tagPath.toLowerCase() != tempMp3Path.toLowerCase()) {
+      src.renameSync(tagPath);
+      current = tagPath;
+    } else {
+      tagPath = tempMp3Path;
+      current = tempMp3Path;
+    }
+
+    final List<String> out = await processMetadata(tagPath);
+    if (out.isNotEmpty && out.first.trim().isNotEmpty) {
+      final String renamed = _ytJoinPath(workParent, out.first.trim());
+      if (File(renamed).existsSync()) {
+        return renamed;
+      }
+    }
+    if (File(tagPath).existsSync()) return tagPath;
+    if (File(tempMp3Path).existsSync()) return tempMp3Path;
+    return current;
+  } catch (e) {
+    if (File(current).existsSync()) return current;
+    if (File(tempMp3Path).existsSync()) return tempMp3Path;
+    return current;
+  }
+}
