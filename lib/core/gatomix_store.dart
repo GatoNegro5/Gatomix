@@ -923,6 +923,89 @@ Future<bool> saveTrackDna(String path, TrackDnaEntry dna) async {
   return ok;
 }
 
+/// Par `(path, dna)` para [saveTrackDnaBatch].
+typedef TrackDnaItem = ({String path, TrackDnaEntry dna});
+
+/// Fusión atómica por carpeta para la sección `dna` (análoga a
+/// [saveTrackMusicBatch]): conserva intactas todas las demás pistas y claves
+/// del documento (`masterIndex`, `lyricFail`, `phraseGrid`, `shuffle`,
+/// `djMetadata`, `djTimestamps`, `imported`), sube [GatomixStore.generation]
+/// al persistir y refresca la caché en memoria.
+/// Con [overwrite] en false (defecto), si una pista ya tiene `dna` guardado
+/// no se pisa. Con [stampMtime] guarda el mtime local de cada pista si existe.
+Future<int> saveTrackDnaBatch(
+  Iterable<TrackDnaItem> items, {
+  bool overwrite = false,
+  bool stampMtime = false,
+}) async {
+  final Map<String, List<TrackDnaItem>> byDir = <String, List<TrackDnaItem>>{};
+  for (final TrackDnaItem item in items) {
+    if (item.path.isEmpty || item.dna.toJson().isEmpty) continue;
+    byDir
+        .putIfAbsent(File(item.path).parent.path, () => <TrackDnaItem>[])
+        .add(item);
+  }
+  int savedCount = 0;
+  for (final MapEntry<String, List<TrackDnaItem>> e in byDir.entries) {
+    final List<({String path, TrackDnaEntry entry})> written =
+        <({String path, TrackDnaEntry entry})>[];
+    final bool ok = await GatomixStore.editAsync(e.key, (
+      Map<String, dynamic> doc,
+    ) {
+      final dynamic raw = doc[kTrackDnaSection];
+      final Map<String, dynamic> map = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final Map<String, String> slots = <String, String>{
+        for (final String k in map.keys) audioPathKey(k): k,
+      };
+      var changed = false;
+      for (final TrackDnaItem item in e.value) {
+        final String want = audioPathKey(item.path);
+        final String? slot = slots[want];
+        final dynamic prevRaw = slot == null ? null : map[slot];
+        final TrackDnaEntry? prev = TrackDnaEntry.fromJson(prevRaw);
+        if (!overwrite && prev != null && !prev.isEmpty) {
+          continue;
+        }
+        TrackDnaEntry incoming = item.dna;
+        if (stampMtime) {
+          try {
+            final int localMtime = File(
+              item.path,
+            ).lastModifiedSync().millisecondsSinceEpoch;
+            if (localMtime > 0) {
+              incoming = incoming.mergedWith(
+                TrackDnaEntry(mtimeMs: localMtime),
+              );
+            }
+          } catch (_) {}
+        }
+        final TrackDnaEntry nextEntry = prev == null
+            ? incoming
+            : prev.mergedWith(incoming);
+        final Map<String, dynamic> nextJson = nextEntry.toJson();
+        if (nextJson.isEmpty) continue;
+        if (slot == item.path && jsonEqual(prevRaw, nextJson)) continue;
+        if (slot != null && slot != item.path) map.remove(slot);
+        map[item.path] = nextJson;
+        slots[want] = item.path;
+        written.add((path: item.path, entry: nextEntry));
+        changed = true;
+      }
+      if (changed) doc[kTrackDnaSection] = map;
+      return changed;
+    });
+    if (ok && written.isNotEmpty) {
+      for (final ({String path, TrackDnaEntry entry}) w in written) {
+        _rememberDna(w.path, w.entry);
+      }
+      savedCount += written.length;
+    }
+  }
+  return savedCount;
+}
+
 // 3.2.4: cache en memoria de `dna` por pista (clave `audioPathKey`). La
 // llenan saveTrackDna, readTrackDna y warmTrackDnaDir (una lectura async
 // por carpeta); peekTrackDna nunca toca el disco (seguro en el hilo de UI).
@@ -965,6 +1048,24 @@ Future<void> warmTrackDnaDir(String dir) async {
         _rememberDna(k, TrackDnaEntry.fromJson(e.value), keep: true);
       }
     }
+  } catch (_) {}
+}
+
+/// Recarga desde disco la seccion `dna` de [dir] en la cache en memoria
+/// (usado tras LAN Sync para reflejar energia/DNA recien fusionados).
+Future<void> refreshTrackDnaDir(String dir) async {
+  if (dir.isEmpty) return;
+  _dnaDirsWarm.remove(dir);
+  try {
+    final Map<String, dynamic> raw = GatomixStore.readMap(
+      dir,
+      kTrackDnaSection,
+    );
+    for (final MapEntry<String, dynamic> e in raw.entries) {
+      if (e.key.isEmpty) continue;
+      _rememberDna(e.key, TrackDnaEntry.fromJson(e.value));
+    }
+    _dnaDirsWarm.add(dir);
   } catch (_) {}
 }
 

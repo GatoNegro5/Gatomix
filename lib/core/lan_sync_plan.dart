@@ -6,6 +6,15 @@ library;
 /// Sufijo del archivo temporal mientras llega una pista.
 const String lanPartSuffix = '.part';
 
+/// Sufijo del sidecar de palabras sincronizadas por pista.
+const String lanWordsSuffix = '.gmx_words.json';
+
+/// Archivos `.txt` tecnicos en raiz de biblioteca que nunca viajan por LAN Sync.
+const Set<String> lanRootTechnicalTxtNames = <String>{
+  'wishlist_pedidos.txt',
+  'vista_previa_clasificacion.txt',
+};
+
 /// Nombre del archivo (acepta `/` y `\`).
 String lanBaseName(String path) {
   final int cut = path.lastIndexOf(RegExp(r'[\\/]'));
@@ -19,11 +28,36 @@ bool lanIsPart(String name) => name.toLowerCase().endsWith(lanPartSuffix);
 bool lanIsKaraokeMp3(String name) =>
     lanBaseName(name).toLowerCase().endsWith('_k.mp3');
 
-/// Lo que LAN Sync lista y envia: `.mp3`, `.lrc`, `.txt`; nunca `.part`.
+/// Sidecar de palabras `<base>.gmx_words.json`.
+bool lanIsWordsJson(String name) =>
+    lanBaseName(name).toLowerCase().endsWith(lanWordsSuffix);
+
+/// Audio no permitido en LAN Sync (`.m4a`, `.mp4`): audio es solo `.mp3`.
+bool lanIsBlockedAudio(String name) {
+  final String n = lanBaseName(name).toLowerCase();
+  return n.endsWith('.m4a') || n.endsWith('.mp4');
+}
+
+/// `.txt` tecnico de raiz (ej. `wishlist_pedidos.txt`, `vista_previa_clasificacion.txt`).
+/// Con [atRoot] en true marca cualquier `.txt` suelto en la raiz del clon.
+bool lanIsRootTechnicalTxt(String name, {bool atRoot = false}) {
+  final String n = lanBaseName(name).toLowerCase();
+  if (!n.endsWith('.txt')) return false;
+  if (lanRootTechnicalTxtNames.contains(n)) return true;
+  return atRoot;
+}
+
+/// Lo que LAN Sync lista y envia: `.mp3`, `.lrc`, `.gmx_words.json` y `.txt`
+/// de pista; nunca `.part`, `.m4a`, `.mp4` ni `.txt` tecnicos de raiz.
 bool lanSyncable(String name) {
-  final String n = name.toLowerCase();
-  if (lanIsPart(n)) return false;
-  return n.endsWith('.mp3') || n.endsWith('.lrc') || n.endsWith('.txt');
+  final String n = lanBaseName(name).toLowerCase();
+  if (lanIsPart(n) || lanIsBlockedAudio(n) || lanIsRootTechnicalTxt(n)) {
+    return false;
+  }
+  return n.endsWith('.mp3') ||
+      n.endsWith('.lrc') ||
+      n.endsWith(lanWordsSuffix) ||
+      n.endsWith('.txt');
 }
 
 /// Interfaz Wi-Fi: `wlan0` (Android), `Wi-Fi` (Windows), `en0` (macOS/iPhone).
@@ -54,9 +88,11 @@ List<String> lanCompanions(
     '$base.lrc',
     // PENDIENTE-3C: la letra corregida viaja con su mp3, nunca con un _K.
     if (!karaoke) '$base.desfase.lrc',
+    if (!karaoke) '$base$lanWordsSuffix',
     '$base.txt',
     '${base}_k.mp3',
     '${base}_k.lrc',
+    '${base}_k$lanWordsSuffix',
     '${base}_k.txt',
   };
   final List<String> out = <String>[];
@@ -99,6 +135,34 @@ bool lanAlreadyThere(Iterable<dynamic> remote, String name, int sizeBytes) {
   if (size is! int) return true;
   return size == sizeBytes;
 }
+
+/// El remoto ya tiene [name] con tamano > 0 (o sin `size_bytes`, receptor viejo).
+/// Usado por el modo no destructivo por defecto (`overwrite == false`).
+bool lanRemoteHasNonEmpty(Iterable<dynamic> remote, String name) {
+  final Map<dynamic, dynamic>? r = _remoteEntry(remote, name);
+  if (r == null) return false;
+  final dynamic size = r['size_bytes'];
+  if (size is! int) return true;
+  return size > 0;
+}
+
+/// Regla no destructiva de escritura sobre archivo destino:
+/// cuando [overwrite] es false y el archivo ya existe con tamano > 0 (aunque
+/// tenga distinto tamano), NO se sobrescribe.
+bool lanShouldWriteExisting({
+  required bool exists,
+  required int existingSize,
+  required bool overwrite,
+}) {
+  if (overwrite) return true;
+  if (!exists) return true;
+  return existingSize <= 0;
+}
+
+/// Lo que el receptor movil rechaza con 403: cualquier `_K` (audio o sidecars)
+/// y audio bloqueado (`.m4a`/`.mp4`).
+bool lanMobileRejects(String name) =>
+    lanIsKaraokeFile(name) || lanIsBlockedAudio(name);
 
 /// 3.1.17: BPM que viaja por LAN Sync (numero o texto), en rango musical
 /// 40-250; fuera de rango, NaN o vacio da 0.
@@ -247,12 +311,17 @@ String? lanWipeTarget(String? rel) {
   return s.join('/');
 }
 
-/// DIF-94: archivo de karaoke: `<base>_K.mp3`, `<base>_K.lrc` o
-/// `<base>_K.txt` (sin distinguir mayusculas; nunca `.part`).
+/// DIF-94: archivo de karaoke: `<base>_K.mp3`, `<base>_K.lrc`,
+/// `<base>_K.desfase.lrc`, `<base>_K.gmx_words.json` o `<base>_K.txt`
+/// (sin distinguir mayusculas; nunca `.part`).
 bool lanIsKaraokeFile(String name) {
   final String n = lanBaseName(name).toLowerCase();
   if (lanIsPart(n)) return false;
-  return n.endsWith('_k.mp3') || n.endsWith('_k.lrc') || n.endsWith('_k.txt');
+  return n.endsWith('_k.mp3') ||
+      n.endsWith('_k.lrc') ||
+      n.endsWith('_k.desfase.lrc') ||
+      n.endsWith('_k$lanWordsSuffix') ||
+      n.endsWith('_k.txt');
 }
 
 /// DIF-94: plataforma del equipo remoto segun `/api/whoami`. Campo `os`

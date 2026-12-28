@@ -15,8 +15,19 @@ import '../../core/lan_sync_plan.dart';
 import '../../core/platform/platform_registry.dart' show PlatformRegistry;
 import '../../core/library_guard.dart' show libraryWriteBlocked;
 import '../../core/safe_media_path.dart';
-import '../../core/gatomix_store.dart' show TrackMusic, saveTrackMusicBatch;
+import '../../core/gatomix_store.dart'
+    show
+        GatomixStore,
+        TrackDnaEntry,
+        TrackDnaItem,
+        TrackMusic,
+        readTrackDna,
+        refreshTrackDnaDir,
+        saveTrackDnaBatch,
+        saveTrackMusicBatch;
 import '../../core/queue_bpm.dart' show knownBpm;
+import '../../providers/directory_provider.dart'
+    show directoryProvider, liveDjDirectoryProvider;
 
 /// Destino remoto de la raíz Música. El servidor ya resuelve `ROOT`.
 const String lanMusicRootToken = 'ROOT';
@@ -232,6 +243,369 @@ Future<void> lanSaveIncomingBpm(Map<String, Object?> incoming) async {
   }
 }
 
+/// Tope del payload `dna` en la URL/JSON (sin ruta).
+const int kLanDnaMaxChars = 1200;
+
+/// Revision incremental que sube al terminar una transferencia LAN Sync para
+/// disparar refresco general de biblioteca/energia/letras.
+final ValueNotifier<int> lanSyncLibraryRevision = ValueNotifier<int>(0);
+
+/// Empaqueta el ADN acustico (`energy`, `energyRaw`, `energyLevel`,
+/// `camelot`, etc.) de [path] en base64url sin ruta, o '' si no hay datos.
+String lanDnaPack(String path) {
+  try {
+    final TrackDnaEntry? e = readTrackDna(path);
+    if (e == null || e.isEmpty) return '';
+    final Map<String, dynamic> j = e.toJson();
+    if (j.isEmpty) return '';
+    final String s = base64Url.encode(utf8.encode(jsonEncode(j)));
+    return s.length <= kLanDnaMaxChars ? s : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+/// Parametro `&dna=` para `/api/upload` ('' sin datos). Un receptor viejo lo ignora.
+String lanDnaQuery(String path) {
+  final String s = lanDnaPack(path);
+  return s.isEmpty ? '' : '&dna=$s';
+}
+
+/// Desempaqueta [raw] (texto de [lanDnaPack]) a [TrackDnaEntry]; null si invalido.
+TrackDnaEntry? lanDnaUnpack(Object? raw) {
+  if (raw is! String || raw.isEmpty || raw.length > kLanDnaMaxChars) {
+    return null;
+  }
+  try {
+    final Object? j = jsonDecode(utf8.decode(base64Url.decode(raw)));
+    if (j is! Map) return null;
+    final TrackDnaEntry? e = TrackDnaEntry.fromJson(j);
+    return (e == null || e.isEmpty) ? null : e;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Fusiona en el store local del receptor el ADN recibido por pista
+/// ([incoming] = ruta LOCAL ya escrita -> texto de [lanDnaPack]).
+/// Por defecto [overwrite] es false (no pisa ADN existente).
+Future<int> lanSaveIncomingDna(
+  Map<String, Object?> incoming, {
+  bool overwrite = false,
+}) async {
+  final List<TrackDnaItem> items = <TrackDnaItem>[];
+  incoming.forEach((String path, Object? raw) {
+    if (!path.toLowerCase().endsWith('.mp3')) return;
+    final TrackDnaEntry? e = lanDnaUnpack(raw);
+    if (e != null) items.add((path: path, dna: e));
+  });
+  if (items.isEmpty) return 0;
+  try {
+    return await saveTrackDnaBatch(
+      items,
+      overwrite: overwrite,
+      stampMtime: true,
+    );
+  } catch (e) {
+    debugPrint('[LAN] DNA no guardado: $e');
+    return 0;
+  }
+}
+
+/// Dispara recarga real tras finalizar una transferencia LAN Sync:
+/// letras ([approxLyricRevision]), store/BPM/tonalidad ([GatomixStore.generation]),
+/// cache de energia/DNA ([refreshTrackDnaDir]) y biblioteca ([lanSyncLibraryRevision]).
+Future<void> lanNotifySyncReload({
+  Iterable<String> touchedDirs = const <String>[],
+  bool bumpLyrics = true,
+  bool bumpStore = true,
+}) async {
+  if (bumpLyrics) approxLyricRevision.value++;
+  if (bumpStore) GatomixStore.generation++;
+  final Set<String> seen = <String>{};
+  for (final String dir in touchedDirs) {
+    if (dir.isEmpty || !seen.add(dir)) continue;
+    await refreshTrackDnaDir(dir);
+  }
+  lanSyncLibraryRevision.value++;
+}
+
+/// Aplica la regla segura de PULL para `.lrc`: una letra confirmada reemplaza
+/// una aproximada (`[gmx_approx]`) aunque [overwrite] sea false, pero una
+/// confirmada existente nunca se pisa con [overwrite] == false ni por otra
+/// aproximada. Devuelve true si se escribio el archivo.
+Future<bool> lanApplyPulledLrc({
+  required File saveFile,
+  required List<int> bytes,
+  required bool overwrite,
+}) async {
+  final String? existing = saveFile.existsSync()
+      ? await saveFile.readAsString().catchError((_) => '')
+      : null;
+  if (!lrcSyncShouldReplace(
+    existing: existing,
+    incoming: utf8.decode(bytes, allowMalformed: true),
+    overwrite: overwrite,
+  )) {
+    return false;
+  }
+  await saveFile.writeAsBytes(bytes);
+  approxLyricRevision.value++;
+  return true;
+}
+
+/// Construye el registro ligero de metadatos para un `.mp3` saltado en PUSH,
+/// o null si no es `.mp3` o no tiene BPM/bailable/DNA que aportar.
+Map<String, Object?>? lanBuildSkippedMp3Meta({
+  required File file,
+  required String relFolder,
+  required String fileName,
+}) {
+  if (!file.path.toLowerCase().endsWith('.mp3')) return null;
+  final double bpm = lanBpm(knownBpm(file.path));
+  final String bl = lanBailablePack(file.path);
+  final String dna = lanDnaPack(file.path);
+  if (bpm <= 0 && bl.isEmpty && dna.isEmpty) return null;
+  return <String, Object?>{
+    'rel': relFolder,
+    'name': fileName,
+    if (bpm > 0) 'bpm': bpm,
+    if (bl.isNotEmpty) 'bl': bl,
+    if (dna.isNotEmpty) 'dna': dna,
+  };
+}
+
+/// Aplica backfill no destructivo de metadatos (BPM, bailable y DNA) sobre
+/// archivos `.mp3` ya existentes en disco sin modificar sus bytes ni su mtime.
+/// Bloquea con 403 escrituras sobre `ReGenial` en escritorio y `_K` en movil.
+Future<({int status, String message, int updated, Set<String> touchedDirs})>
+lanApplyMetaBatch({
+  required String baseDir,
+  required String dirRel,
+  required List<Map<String, Object?>> items,
+  required bool mobile,
+  required bool overwrite,
+  bool Function(String path)? writeBlocked,
+}) async {
+  final bool Function(String path) isBlocked =
+      writeBlocked ?? (String p) => libraryWriteBlocked(p, what: 'lan_meta');
+  if (lanUnsafeRel(dirRel)) {
+    return (
+      status: 400,
+      message: 'ruta invalida',
+      updated: 0,
+      touchedDirs: <String>{},
+    );
+  }
+  if (!mobile && (lanUnderReGenial(dirRel) || isBlocked(baseDir))) {
+    return (
+      status: 403,
+      message: 'ReGenial es de solo lectura',
+      updated: 0,
+      touchedDirs: <String>{},
+    );
+  }
+
+  final Map<String, Object?> metaBpm = <String, Object?>{};
+  final Map<String, Object?> metaBl = <String, Object?>{};
+  final Map<String, Object?> metaDna = <String, Object?>{};
+  final Set<String> touchedDirs = <String>{};
+  final Map<String, List<String>> dirNames = <String, List<String>>{};
+  int matched = 0;
+
+  for (final Map<String, Object?> item in items) {
+    final String rel = '${item['rel'] ?? ''}';
+    final String name = '${item['name'] ?? ''}';
+    if (name.isEmpty || lanUnsafeRel(rel) || lanUnsafeRel(name)) continue;
+    final String combinedRel = rel.isEmpty
+        ? dirRel
+        : (dirRel.isEmpty || dirRel == 'ROOT' ? rel : '$dirRel/$rel');
+    final String finalDirPath = rel.isEmpty
+        ? baseDir
+        : '$baseDir${Platform.pathSeparator}${rel.replaceAll('\\', '/').replaceAll('/', Platform.pathSeparator)}';
+    if (!mobile && (lanUnderReGenial(combinedRel) || isBlocked(finalDirPath))) {
+      return (
+        status: 403,
+        message: 'ReGenial es de solo lectura',
+        updated: 0,
+        touchedDirs: <String>{},
+      );
+    }
+    if (mobile && lanIsKaraokeFile(lanBaseName(name))) {
+      return (
+        status: 403,
+        message: 'karaoke _K solo entre computadoras',
+        updated: 0,
+        touchedDirs: <String>{},
+      );
+    }
+    if (lanIsBlockedAudio(name) || !name.toLowerCase().endsWith('.mp3')) {
+      continue;
+    }
+    final Directory dir = Directory(finalDirPath);
+    if (!dir.existsSync()) continue;
+    final List<String> present = dirNames.putIfAbsent(
+      dir.path,
+      () => dir
+          .listSync(followLinks: false)
+          .whereType<File>()
+          .map((File e) => lanBaseName(e.path))
+          .toList(),
+    );
+    final String resolved = lanResolveName(present, name);
+    final String savePath = '${dir.path}${Platform.pathSeparator}$resolved';
+    if (mobile && lanIsKaraokeFile(lanBaseName(savePath))) {
+      return (
+        status: 403,
+        message: 'karaoke _K solo entre computadoras',
+        updated: 0,
+        touchedDirs: <String>{},
+      );
+    }
+    final File f = File(savePath);
+    if (!f.existsSync() || f.lengthSync() <= 0) continue;
+    bool hasAny = false;
+    if (item['bpm'] != null) {
+      metaBpm[savePath] = item['bpm'];
+      hasAny = true;
+    }
+    if (item['bl'] != null) {
+      metaBl[savePath] = item['bl'];
+      hasAny = true;
+    }
+    if (item['dna'] != null) {
+      metaDna[savePath] = item['dna'];
+      hasAny = true;
+    }
+    if (hasAny) {
+      touchedDirs.add(f.parent.path);
+      matched++;
+    }
+  }
+
+  if (metaBpm.isNotEmpty) await lanSaveIncomingBpm(metaBpm);
+  if (metaBl.isNotEmpty) await lanSaveIncomingBailable(metaBl);
+  if (metaDna.isNotEmpty) {
+    await lanSaveIncomingDna(metaDna, overwrite: overwrite);
+  }
+  return (
+    status: 200,
+    message: 'OK',
+    updated: matched,
+    touchedDirs: touchedDirs,
+  );
+}
+
+/// Envia backfill de metadatos a `/api/meta` en lotes secuenciales de maximo
+/// [chunkSize] items (100 por defecto). Un receptor viejo que responda 404/405
+/// corta de inmediato sin marcar fallo ni enviar lotes restantes.
+Future<bool> lanSendMetaBackfill(
+  http.Client client,
+  Uri uri,
+  Map<String, Object?> payload, {
+  Duration timeout = const Duration(seconds: 10),
+  int chunkSize = 100,
+}) async {
+  final Object? rawItems = payload['items'];
+  final List<Map<String, Object?>> batches = <Map<String, Object?>>[];
+  if (rawItems is List && chunkSize > 0 && rawItems.length > chunkSize) {
+    for (int i = 0; i < rawItems.length; i += chunkSize) {
+      final int end =
+          i + chunkSize < rawItems.length ? i + chunkSize : rawItems.length;
+      batches.add(<String, Object?>{
+        ...payload,
+        'items': rawItems.sublist(i, end),
+      });
+    }
+  } else {
+    batches.add(payload);
+  }
+  for (final Map<String, Object?> batch in batches) {
+    try {
+      final http.Response response = await client
+          .post(
+            uri,
+            headers: const <String, String>{'content-type': 'application/json'},
+            body: jsonEncode(batch),
+          )
+          .timeout(timeout);
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        return false;
+      }
+      if (response.statusCode != 200) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Resuelve escritura no destructiva en `POST /api/upload`. Si el archivo ya
+/// existe con tamanio > 0 y `overwrite == false`, drena el stream sin tocar
+/// disco, pero conserva la ruta de los `.mp3` en [receivedMp3] y su carpeta
+/// en [receivedDirs] para fusionar `bpm`/`bl`/`dna` sin sobrescribir audio.
+Future<bool> lanReceiveUploadFile({
+  required String savePath,
+  required Stream<List<int>> part,
+  required bool overwrite,
+  required List<String> receivedMp3,
+  required Set<String> receivedDirs,
+}) async {
+  final File dest = File(savePath);
+  final bool destExists = dest.existsSync();
+  final int destSize = destExists ? dest.lengthSync() : 0;
+  if (!lanShouldWriteExisting(
+    exists: destExists,
+    existingSize: destSize,
+    overwrite: overwrite,
+  )) {
+    await part.drain<void>();
+    if (savePath.toLowerCase().endsWith('.mp3') && destSize > 0) {
+      receivedMp3.add(savePath);
+      receivedDirs.add(dest.parent.path);
+    }
+    return false;
+  }
+  // 3.1.05: escritura atomica; un .part viejo se sobrescribe.
+  final File tmp = File('$savePath$lanPartSuffix');
+  final IOSink sink = tmp.openWrite();
+  await part.pipe(sink);
+  await sink.close();
+  await tmp.rename(savePath);
+  receivedDirs.add(dest.parent.path);
+  if (savePath.toLowerCase().endsWith('.mp3')) {
+    receivedMp3.add(savePath);
+  }
+  return true;
+}
+
+/// Aplica `bpm`, `bl` y `dna` del query de `POST /api/upload` sobre los `.mp3`
+/// recibidos o existentes, respetando `ow == '1'` para no sobrescribir datos.
+Future<void> lanApplyUploadMeta({
+  required List<String> receivedMp3,
+  required Map<String, String> query,
+}) async {
+  if (receivedMp3.isEmpty) return;
+  if (query['bpm'] != null) {
+    await lanSaveIncomingBpm(<String, Object?>{
+      for (final String p in receivedMp3) p: query['bpm'],
+    });
+  }
+  if (query['bl'] != null) {
+    await lanSaveIncomingBailable(<String, Object?>{
+      for (final String p in receivedMp3) p: query['bl'],
+    });
+  }
+  if (query['dna'] != null) {
+    await lanSaveIncomingDna(
+      <String, Object?>{
+        for (final String p in receivedMp3) p: query['dna'],
+      },
+      overwrite: query['ow'] == '1',
+    );
+  }
+}
+
 class LanSyncWorkspace extends ConsumerStatefulWidget {
   const LanSyncWorkspace({super.key});
 
@@ -302,6 +676,27 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
   bool _lanFinalRed = false;
 
   bool get _lanMobile => Platform.isAndroid || Platform.isIOS;
+
+  final Set<String> _recentReceivedDirs = <String>{};
+
+  Future<void> _triggerLibraryReload({
+    Iterable<String> touchedDirs = const <String>[],
+    bool bumpLyrics = true,
+    bool bumpStore = true,
+  }) async {
+    await lanNotifySyncReload(
+      touchedDirs: touchedDirs,
+      bumpLyrics: bumpLyrics,
+      bumpStore: bumpStore,
+    );
+    if (!mounted) return;
+    try {
+      await ref.read(directoryProvider.notifier).refreshCurrentPath();
+    } catch (_) {}
+    try {
+      await ref.read(liveDjDirectoryProvider.notifier).refreshCurrentPath();
+    } catch (_) {}
+  }
 
   // 🎤 KARAOKE STATE MANAGER
   final List<Map<String, dynamic>> _karaokeQueue = [];
@@ -685,12 +1080,17 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               final String bl = f.path.toLowerCase().endsWith('.mp3')
                   ? lanBailablePack(f.path)
                   : '';
+              // ADN acustico (energia, energyRaw, energyLevel, camelot), sin ruta.
+              final String dna = f.path.toLowerCase().endsWith('.mp3')
+                  ? lanDnaPack(f.path)
+                  : '';
               filesMetadata.add({
                 "name": f.uri.pathSegments.last,
                 "size_bytes": f.lengthSync(),
                 "modified_ms": f.lastModifiedSync().millisecondsSinceEpoch,
                 if (bpm > 0) "bpm": bpm,
                 if (bl.isNotEmpty) 'bl': bl,
+                if (dna.isNotEmpty) 'dna': dna,
               });
             }
           }
@@ -820,6 +1220,8 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         final boundary = request.headers.contentType?.parameters['boundary'];
         // 3.1.17: mp3 recibidos; su BPM llega en `?bpm=` de la URL.
         final List<String> receivedMp3 = <String>[];
+        final Set<String> receivedDirs = <String>{};
+        bool receivedLrc = false;
         if (boundary != null) {
           final transformer = MimeMultipartTransformer(boundary);
           final bodyStream = request.cast<List<int>>().transform(transformer);
@@ -850,6 +1252,17 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                       ..close();
                     return;
                   }
+                  // Audio estrictamente .mp3 y solo archivos sincronizables.
+                  if (lanIsBlockedAudio(lanBaseName(savePath)) ||
+                      !lanSyncable(lanBaseName(savePath))) {
+                    await part.drain<void>();
+                    request.response
+                      ..statusCode = 403
+                      ..write('tipo de archivo no permitido')
+                      ..close();
+                    return;
+                  }
+                  final bool allowOverwrite = query['ow'] == '1';
                   if (savePath.toLowerCase().endsWith('.lrc')) {
                     // 1.0.20+38: la letra confirmada gana; nunca vuelve a
                     // aproximada ([gmx_approx]).
@@ -865,22 +1278,23 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                     if (lrcSyncShouldReplace(
                       existing: existing,
                       incoming: incoming,
-                      overwrite: query['ow'] != '0',
+                      overwrite: allowOverwrite,
                     )) {
                       await dest.writeAsBytes(bytes);
                       approxLyricRevision.value++;
+                      receivedLrc = true;
+                      receivedDirs.add(dest.parent.path);
                     }
                     continue;
                   }
-                  // 3.1.05: escritura atomica; un .part viejo se sobrescribe.
-                  final File tmp = File('$savePath$lanPartSuffix');
-                  final sink = tmp.openWrite();
-                  await part.pipe(sink);
-                  await sink.close();
-                  await tmp.rename(savePath);
-                  if (savePath.toLowerCase().endsWith('.mp3')) {
-                    receivedMp3.add(savePath);
-                  }
+                  // Defensa en profundidad: no destructivo por defecto (ow != 1).
+                  await lanReceiveUploadFile(
+                    savePath: savePath,
+                    part: part,
+                    overwrite: allowOverwrite,
+                    receivedMp3: receivedMp3,
+                    receivedDirs: receivedDirs,
+                  );
                 } catch (e) {
                   if (lanMobile) {
                     writeFailed = true;
@@ -907,15 +1321,14 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
             ..statusCode = 200
             ..write("OK")
             ..close();
-          if (receivedMp3.isNotEmpty && query['bpm'] != null) {
-            await lanSaveIncomingBpm(<String, Object?>{
-              for (final String p in receivedMp3) p: query['bpm'],
-            });
-          }
-          if (receivedMp3.isNotEmpty && query['bl'] != null) {
-            await lanSaveIncomingBailable(<String, Object?>{
-              for (final String p in receivedMp3) p: query['bl'],
-            });
+          await lanApplyUploadMeta(receivedMp3: receivedMp3, query: query);
+          if (receivedDirs.isNotEmpty) {
+            _recentReceivedDirs.addAll(receivedDirs);
+            await lanNotifySyncReload(
+              touchedDirs: receivedDirs,
+              bumpLyrics: receivedLrc,
+              bumpStore: receivedMp3.isNotEmpty,
+            );
           }
           _scanLocalMusicFolders();
           if (_selectedLocalPath != null) {
@@ -923,6 +1336,73 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           }
           return;
         }
+      }
+
+      if (request.method == 'POST' && path == '/api/meta') {
+        final String rawBody = await utf8.decoder.bind(request).join();
+        Map<String, Object?> bodyMap = const <String, Object?>{};
+        if (rawBody.trim().isNotEmpty) {
+          try {
+            final Object? decoded = jsonDecode(rawBody);
+            if (decoded is Map) {
+              bodyMap = decoded.map(
+                (dynamic k, dynamic v) => MapEntry('$k', v as Object?),
+              );
+            }
+          } catch (_) {
+            request.response
+              ..statusCode = 400
+              ..write('json invalido')
+              ..close();
+            return;
+          }
+        }
+        final String dirParam = '${bodyMap['dir'] ?? query['dir'] ?? 'ROOT'}';
+        final String owParam = '${bodyMap['ow'] ?? query['ow'] ?? '0'}';
+        final List<Map<String, Object?>> items = <Map<String, Object?>>[];
+        final Object? rawItems = bodyMap['items'];
+        if (rawItems is List) {
+          for (final Object? entry in rawItems) {
+            if (entry is Map) {
+              items.add(
+                entry.map(
+                  (dynamic k, dynamic v) => MapEntry('$k', v as Object?),
+                ),
+              );
+            }
+          }
+        } else if ((bodyMap['name'] ?? query['name']) != null) {
+          items.add(<String, Object?>{
+            'rel': bodyMap['rel'] ?? query['rel'] ?? '',
+            'name': bodyMap['name'] ?? query['name'],
+            if ((bodyMap['bpm'] ?? query['bpm']) != null)
+              'bpm': bodyMap['bpm'] ?? query['bpm'],
+            if ((bodyMap['bl'] ?? query['bl']) != null)
+              'bl': bodyMap['bl'] ?? query['bl'],
+            if ((bodyMap['dna'] ?? query['dna']) != null)
+              'dna': bodyMap['dna'] ?? query['dna'],
+          });
+        }
+        final ({int status, String message, int updated, Set<String> touchedDirs})
+        res = await lanApplyMetaBatch(
+          baseDir: _resolvePath(dirParam),
+          dirRel: dirParam,
+          items: items,
+          mobile: _lanMobile,
+          overwrite: owParam == '1',
+        );
+        request.response
+          ..statusCode = res.status
+          ..write(res.message)
+          ..close();
+        if (res.status == 200 && res.touchedDirs.isNotEmpty) {
+          await _triggerLibraryReload(
+            touchedDirs: res.touchedDirs,
+            bumpLyrics: false,
+            bumpStore: true,
+          );
+        }
+        return;
       }
 
       if (request.method == 'DELETE' && path == '/api/delete') {
@@ -999,7 +1479,13 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           ..statusCode = 200
           ..write("OK")
           ..close();
-        Future.microtask(() {
+        Future.microtask(() async {
+          final Set<String> dirs = <String>{
+            ..._recentReceivedDirs,
+            ?_selectedLocalPath,
+          };
+          _recentReceivedDirs.clear();
+          await _triggerLibraryReload(touchedDirs: dirs);
           _scanLocalMusicFolders();
           if (_selectedLocalPath != null) {
             _loadFilesInFolder(_selectedLocalPath!);
@@ -1562,6 +2048,13 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
   void _promptWipeConfirmation() {
     if (_selectedDeviceIp == null) return;
+    final String sel = _selectedLocalPath ?? '';
+    final String wipeFolder =
+        lanRelUnder(_getBaseMusicPath(), sel) ?? lanBaseName(sel);
+    final String? exactTarget = lanWipeTarget(wipeFolder);
+    final String targetLabel = exactTarget == null
+        ? 'ninguna carpeta válida (operación bloqueada)'
+        : 'Music/$exactTarget';
 
     showDialog(
       context: context,
@@ -1590,9 +2083,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         ),
         content: Text(
           "⚠️ ESTA ACCIÓN ES DESTRUCTIVA.\n\n"
-          "Se aniquilará por completo el directorio Music del nodo [$_selectedDeviceName] "
-          "y será reemplazado por un clon exacto de tu Carpeta Local Origen.\n\n"
-          "¿Proceder con la sobreescritura total?",
+          "Se vaciará únicamente la carpeta destino [$targetLabel] en el nodo [$_selectedDeviceName] "
+          "y será reemplazada por el contenido de tu carpeta origen.\n"
+          "El resto de la biblioteca y configuraciones del receptor no se borran.\n\n"
+          "¿Proceder con el reemplazo de [$targetLabel]?",
           style: const TextStyle(color: Colors.white70),
         ),
         actions: [
@@ -1708,6 +2202,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       final http.Client lanClient = http.Client(); // 3.1.05: Keep-Alive
       final Stopwatch lanWatch = Stopwatch()..start();
       int sentBytes = 0;
+      final List<Map<String, Object?>> skippedMeta = <Map<String, Object?>>[];
       for (int i = 0; i < files.length; i++) {
         if (_cancelRequested) break;
         final file = files[i];
@@ -1734,11 +2229,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         if (lanRemoteHas(_currentRemoteFiles, fileName)) {
           if (!_overwriteExisting &&
               !isLrc &&
-              lanAlreadyThere(
-                _currentRemoteFiles,
-                fileName,
-                file.lengthSync(),
-              )) {
+              lanRemoteHasNonEmpty(_currentRemoteFiles, fileName)) {
             setState(() {
               _currentLog = "⏩ SALTADO (Ya existe): $fileName";
               if (_lanMobile) {
@@ -1754,6 +2245,12 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                 _skippedTransfers++;
               }
             });
+            final Map<String, Object?>? meta = lanBuildSkippedMp3Meta(
+              file: file,
+              relFolder: relativeFolder,
+              fileName: fileName,
+            );
+            if (meta != null) skippedMeta.add(meta);
             continue;
           } else {
             setState(() => _currentLog = "🔄 REEMPLAZANDO: $fileName");
@@ -1770,13 +2267,17 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         final String blQuery = file.path.toLowerCase().endsWith('.mp3')
             ? lanBailableQuery(file.path)
             : '';
+        // ADN acustico (energia, energyRaw, energyLevel, camelot), sin ruta.
+        final String dnaQuery = file.path.toLowerCase().endsWith('.mp3')
+            ? lanDnaQuery(file.path)
+            : '';
         if (_lanMobile) {
           try {
             final int code = await lanSendWithRetry(() async {
               final request = http.MultipartRequest(
                 'POST',
                 Uri.parse(
-                  'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery',
+                  'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery$dnaQuery',
                 ),
               );
               request.files.add(
@@ -1828,7 +2329,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           // mismo cliente; solo cuenta en Saltados/Fallos si fallan todos.
           try {
             final Uri uploadUri = Uri.parse(
-              'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery',
+              'http://$_selectedDeviceIp:$_restPort/api/upload?dir=${Uri.encodeComponent(_selectedRemotePath ?? "ROOT")}&rel=${Uri.encodeComponent(relativeFolder)}&ow=${_overwriteExisting ? 1 : 0}$bpmQuery$blQuery$dnaQuery',
             );
             final int code = await lanSendWithRetry(
               () => lanUploadOnce(lanClient, uploadUri, file.path),
@@ -1845,6 +2346,17 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         }
 
         await Future.delayed(const Duration(milliseconds: 15));
+      }
+      if (skippedMeta.isNotEmpty && !_cancelRequested) {
+        await lanSendMetaBackfill(
+          lanClient,
+          Uri.parse('http://$_selectedDeviceIp:$_restPort/api/meta'),
+          <String, Object?>{
+            'dir': _selectedRemotePath ?? 'ROOT',
+            'ow': '0',
+            'items': skippedMeta,
+          },
+        );
       }
       lanClient.close();
       final double lanSecs = lanWatch.elapsedMilliseconds / 1000.0;
@@ -1882,11 +2394,26 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       }
       setState(() => _totalFiles = files.length);
 
+      // En escritorio, ReGenial es 100 % solo lectura tambien en PULL.
+      final String localBase = _getBaseMusicPath();
+      final String? localRel = lanRelUnder(localBase, _selectedLocalPath!);
+      if (!_lanMobile &&
+          ((localRel != null && lanUnderReGenial(localRel)) ||
+              libraryWriteBlocked(_selectedLocalPath!, what: 'lan_pull'))) {
+        setState(() {
+          _isTransferring = false;
+          _lanFinalRed = true;
+          _currentLog = '🔒 ReGenial es de solo lectura (PULL bloqueado).';
+        });
+        return;
+      }
+
       final localDir = Directory(_selectedLocalPath!);
       final HttpClient client = HttpClient(); // 3.1.05: Keep-Alive
       // 3.1.17: BPM de `/api/files` por pista recibida (ruta local).
       final Map<String, Object?> pulledBpm = <String, Object?>{};
       final Map<String, Object?> pulledBl = <String, Object?>{};
+      final Map<String, Object?> pulledDna = <String, Object?>{};
       List<String> localNames = <String>[];
       try {
         localNames = await localDir
@@ -1906,16 +2433,31 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           }
         });
 
-        final dynamic remoteSize = (files[i] as Map)['size_bytes'];
+        if (lanIsBlockedAudio('$fileName') || !lanSyncable('$fileName')) {
+          setState(() {
+            _currentLog = "⏩ OMITIDO (No permitido): $fileName";
+            if (_lanMobile) {
+              _existedTransfers++;
+            } else {
+              _skippedTransfers++;
+            }
+          });
+          continue;
+        }
         final saveFile = File(
           '${localDir.path}${Platform.pathSeparator}${lanResolveName(localNames, '$fileName')}',
         );
 
         final bool isLrc = '$fileName'.toLowerCase().endsWith('.lrc');
-        if (saveFile.existsSync()) {
-          if (!_overwriteExisting &&
-              !isLrc &&
-              (remoteSize == null || saveFile.lengthSync() == remoteSize)) {
+        final bool destExists = saveFile.existsSync();
+        final int destSize = destExists ? saveFile.lengthSync() : 0;
+        if (destExists) {
+          if (!isLrc &&
+              !lanShouldWriteExisting(
+                exists: destExists,
+                existingSize: destSize,
+                overwrite: _overwriteExisting,
+              )) {
             setState(() {
               _currentLog = "⏩ SALTADO (Ya existe): $fileName";
               if (_lanMobile) {
@@ -1931,6 +2473,13 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                 _skippedTransfers++;
               }
             });
+            if (saveFile.path.toLowerCase().endsWith('.mp3') && destSize > 0) {
+              final Map<dynamic, dynamic> row =
+                  files[i] as Map<dynamic, dynamic>;
+              if (row['bpm'] != null) pulledBpm[saveFile.path] = row['bpm'];
+              if (row['bl'] != null) pulledBl[saveFile.path] = row['bl'];
+              if (row['dna'] != null) pulledDna[saveFile.path] = row['dna'];
+            }
             continue;
           } else {
             setState(() => _currentLog = "🔄 REEMPLAZANDO: $fileName");
@@ -1951,16 +2500,11 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
             await for (final c in response) {
               bytes.addAll(c);
             }
-            final existing = saveFile.existsSync()
-                ? await saveFile.readAsString().catchError((_) => '')
-                : null;
-            if (lrcSyncShouldReplace(
-              existing: existing,
-              incoming: utf8.decode(bytes, allowMalformed: true),
+            if (await lanApplyPulledLrc(
+              saveFile: saveFile,
+              bytes: bytes,
               overwrite: _overwriteExisting,
             )) {
-              await saveFile.writeAsBytes(bytes);
-              approxLyricRevision.value++;
               _successfulTransfers++;
             } else if (_lanMobile) {
               _existedTransfers++;
@@ -1968,15 +2512,41 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               _skippedTransfers++;
             }
           } else if (response.statusCode == 200) {
-            // 3.1.05: escritura atomica (.part y rename).
+            // 3.1.05: escritura atomica (.part y rename) con defensa en profundidad.
             final File tmp = File('${saveFile.path}$lanPartSuffix');
             await response.pipe(tmp.openWrite());
+            final bool existsNow = saveFile.existsSync();
+            final int sizeNow = existsNow ? saveFile.lengthSync() : 0;
+            if (!lanShouldWriteExisting(
+              exists: existsNow,
+              existingSize: sizeNow,
+              overwrite: _overwriteExisting,
+            )) {
+              try {
+                await tmp.delete();
+              } catch (_) {}
+              if (saveFile.path.toLowerCase().endsWith('.mp3') && sizeNow > 0) {
+                final Map<dynamic, dynamic> row =
+                    files[i] as Map<dynamic, dynamic>;
+                if (row['bpm'] != null) pulledBpm[saveFile.path] = row['bpm'];
+                if (row['bl'] != null) pulledBl[saveFile.path] = row['bl'];
+                if (row['dna'] != null) pulledDna[saveFile.path] = row['dna'];
+              }
+              if (_lanMobile) {
+                _existedTransfers++;
+              } else {
+                _skippedTransfers++;
+              }
+              continue;
+            }
             await tmp.rename(saveFile.path);
             _successfulTransfers++;
             final Object? remoteBpm = (files[i] as Map)['bpm'];
             if (remoteBpm != null) pulledBpm[saveFile.path] = remoteBpm;
             final Object? remoteBl = (files[i] as Map)['bl'];
             if (remoteBl != null) pulledBl[saveFile.path] = remoteBl;
+            final Object? remoteDna = (files[i] as Map)['dna'];
+            if (remoteDna != null) pulledDna[saveFile.path] = remoteDna;
           } else if (_lanMobile) {
             _failedTransfers++;
             _retryPull.add('$fileName');
@@ -2023,6 +2593,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       client.close();
       if (pulledBpm.isNotEmpty) await lanSaveIncomingBpm(pulledBpm);
       if (pulledBl.isNotEmpty) await lanSaveIncomingBailable(pulledBl);
+      if (pulledDna.isNotEmpty) {
+        await lanSaveIncomingDna(pulledDna, overwrite: _overwriteExisting);
+      }
+      await _triggerLibraryReload(touchedDirs: <String>[localDir.path]);
       _scanLocalMusicFolders();
       _loadFilesInFolder(_selectedLocalPath!);
     }
@@ -3470,11 +4044,27 @@ List<File> lanSyncFilesRecursively(
       recursive: false,
       followLinks: false,
     );
+    final Set<String> mp3Bases = <String>{
+      for (final FileSystemEntity e in entities)
+        if (e is File && e.path.toLowerCase().endsWith('.mp3'))
+          lanBaseName(e.path).toLowerCase().substring(
+            0,
+            lanBaseName(e.path).length - 4,
+          ),
+    };
     for (final FileSystemEntity e in entities) {
       if (e is File) {
-        if (lanSyncable(e.path) && (sendKaraoke || !lanIsKaraokeFile(e.path))) {
-          result.add(e);
+        final String name = lanBaseName(e.path);
+        if (!lanSyncable(name)) continue;
+        if (!sendKaraoke && lanIsKaraokeFile(name)) continue;
+        if (depth == 0 &&
+            lanIsRootTechnicalTxt(name, atRoot: true) &&
+            !mp3Bases.contains(
+              name.toLowerCase().substring(0, name.length - 4),
+            )) {
+          continue;
         }
+        result.add(e);
       } else if (e is Directory) {
         final String name = e.path.split(Platform.pathSeparator).last;
         if (!name.startsWith('.') && !name.startsWith(r'$')) {
