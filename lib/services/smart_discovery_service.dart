@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../core/brand_paths.dart';
+import '../core/edition/app_edition.dart';
 import '../core/net/safe_download.dart';
 import '../core/pipeline_controller.dart' show ytDlpAbrDownloadArgs;
 import '../core/track_name_clean.dart' show ytTitleToStem;
@@ -23,6 +24,18 @@ import '../ui/workspaces/yt_workspace.dart'
 /// Solo pruebas: carpeta de la bandeja en %TEMP%.
 @visibleForTesting
 String? debugCuratorInboxDir;
+
+/// Solo pruebas: fuerza la edicion para validar la compuerta de YouTube en Descubre.
+/// Null = usar [AppEdition.current] (produccion).
+@visibleForTesting
+AppEdition? debugDiscoveryEdition;
+
+/// true si las busquedas y descargas de YouTube de Descubre estan permitidas.
+bool discoveryYtAllowed() =>
+    (debugDiscoveryEdition ?? AppEdition.current).allowYtDownloads;
+
+const String _discoveryStoreDisabledMsg =
+    'Descargas de YouTube desactivadas en edicion store.';
 
 /// Temas por corrida diaria y tope de pendientes por genero.
 const int kDiscoveryDailyCount = 2;
@@ -348,6 +361,7 @@ class SmartDiscoveryService {
     bool Function(String title)? skipTitle,
   }) async {
     if (count <= 0) return const <CuratorEntry>[];
+    if (!discoveryYtAllowed()) return const <CuratorEntry>[];
     final List<DiscoveryCandidate> found = await search(
       discoveryQuery(query ?? genre, now().year),
     );
@@ -404,6 +418,7 @@ class SmartDiscoveryService {
 
 /// Busqueda real en YouTube (misma libreria que el modulo YT).
 Future<List<DiscoveryCandidate>> ytDiscoverySearch(String query) async {
+  if (!discoveryYtAllowed()) return const <DiscoveryCandidate>[];
   final YoutubeExplode yt = YoutubeExplode();
   try {
     final VideoSearchList list = await yt.search.search(query);
@@ -439,6 +454,9 @@ Future<String> _ytDlpBinary() async {
   ]) {
     if (File(p).existsSync()) return p;
   }
+  if (!discoveryYtAllowed()) {
+    throw UnsupportedError(_discoveryStoreDisabledMsg);
+  }
   final String target = '$tempDir\\yt-dlp.exe';
   await downloadFileRobust(
     'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',
@@ -451,6 +469,9 @@ Future<String> _ytDlpBinary() async {
 /// (NewPipe en Android, trozos en iOS, yt-dlp en escritorio) y MP3 con el
 /// codificador Rust/LAME, sin masterizar.
 Future<void> ytDiscoveryDownload(DiscoveryCandidate c, String mp3Path) async {
+  if (!discoveryYtAllowed()) {
+    throw UnsupportedError(_discoveryStoreDisabledMsg);
+  }
   final String sep = Platform.pathSeparator;
   final String raw =
       '${Directory.systemTemp.path}${sep}gmx_discovery_${c.id}.m4a';
