@@ -291,7 +291,11 @@ Future<void> _acceptToChosenFolder(
   try {
     final List<RegenialAcceptFolder> folders = await regenialAcceptFolders();
     if (folders.isEmpty) {
-      throw StateError('No hay carpetas en ReGenial para guardar');
+      throw StateError(
+        !acceptRegenialExists()
+            ? 'No hay carpetas en Música para guardar'
+            : 'No hay carpetas en ReGenial para guardar',
+      );
     }
     if (!context.mounted) return;
     final String? dest = await showDialog<String>(

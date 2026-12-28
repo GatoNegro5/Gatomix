@@ -344,9 +344,15 @@ bool _acceptExcluded(String name) {
 /// [root] por frontera de carpeta (equivale a `p.isWithin`; nunca
 /// startsWith: `ReGenial_TempAI/` no es ReGenial), fuera de Por clasificar,
 /// ocultas y tecnicas, y existente. Si no, el motivo (visible).
-String? regenialAcceptDirError(String? root, String destDir) {
+String? regenialAcceptDirError(
+  String? root,
+  String destDir, {
+  Directory? musicRootOverride,
+}) {
   if (root == null || root.isEmpty) {
-    return 'No se encontro la carpeta ReGenial';
+    // RADIO-ACCEPT-SAVE-MUSIC-ROOT: sin ReGenial, destino valido = la raiz
+    // Musica de la plataforma o una carpeta dentro de ella.
+    return _musicAcceptDirError(destDir, musicRootOverride);
   }
   final List<String> r = _acceptSegs(root);
   final List<String> d = _acceptSegs(destDir);
@@ -367,9 +373,15 @@ String? regenialAcceptDirError(String? root, String destDir) {
 /// PENDIENTE-1A: carpetas reales de ReGenial (primer nivel y sus
 /// subcarpetas directas) para el selector de Aceptar. Sin ReGenial: error
 /// visible, sin respaldo a Descargas.
-Future<List<RegenialAcceptFolder>> regenialAcceptFolders() async {
+Future<List<RegenialAcceptFolder>> regenialAcceptFolders({
+  Directory? musicRootOverride,
+}) async {
   final String? root = regenialRoot();
-  if (root == null) throw StateError('No se encontro la carpeta ReGenial');
+  if (root == null) {
+    // RADIO-ACCEPT-MUSIC-ROOT: sin ReGenial, destinos = subcarpetas de la
+    // raiz Musica de la plataforma (hasta 4 niveles).
+    return _musicAcceptFolders(musicRootOverride);
+  }
   Future<List<Directory>> subs(String dir) async {
     final List<Directory> out = <Directory>[];
     await for (final FileSystemEntity e in Directory(
@@ -401,6 +413,108 @@ Future<List<RegenialAcceptFolder>> regenialAcceptFolders() async {
   }
   return out;
 }
+
+/// RADIO-ACCEPT-MUSIC-ROOT: carpetas tecnicas/internas que nunca son destino
+/// cuando no existe ReGenial (comparacion sin mayusculas).
+const Set<String> _musicAcceptExcluded = <String>{
+  'descubre',
+  'djplaylists',
+  'folder_cache',
+  'laboratorio',
+  'descargas',
+  'gatomix_respaldo',
+};
+
+/// RADIO-ACCEPT-MUSIC-ROOT: sin ReGenial, subcarpetas de usuario de la raiz
+/// Musica hasta 4 niveles (p. ej. Musica\mis temas\80s\Pop), sin ocultas
+/// (empiezan por '.') ni tecnicas. Sin subcarpetas de usuario devuelve la
+/// propia Musica. Si Musica no existe o no se puede leer, error claro.
+Future<List<RegenialAcceptFolder>> _musicAcceptFolders(
+  Directory? musicRootOverride,
+) async {
+  final String base = musicRootOverride?.path ?? vibeMusicRoot();
+  if (base.isEmpty || !Directory(base).existsSync()) {
+    throw StateError('No se encontro la carpeta Musica: $base');
+  }
+  String nameOf(String p) => p.replaceAll('\\', '/').split('/').last;
+  Future<List<Directory>> subs(String dir) async {
+    final List<Directory> out = <Directory>[];
+    await for (final FileSystemEntity e in Directory(
+      dir,
+    ).list(followLinks: false)) {
+      if (e is! Directory) continue;
+      final String name = nameOf(e.path);
+      if (name.startsWith('.') ||
+          _musicAcceptExcluded.contains(name.trim().toLowerCase())) {
+        continue;
+      }
+      out.add(e);
+    }
+    out.sort(
+      (Directory a, Directory b) =>
+          a.path.toLowerCase().compareTo(b.path.toLowerCase()),
+    );
+    return out;
+  }
+
+  final List<RegenialAcceptFolder> out = <RegenialAcceptFolder>[];
+  Future<void> walk(String dir, List<String> prefix, int level) async {
+    for (final Directory d in await subs(dir)) {
+      final List<String> segs = <String>[...prefix, nameOf(d.path)];
+      out.add(RegenialAcceptFolder(d.path, segs.join(' / ')));
+      if (level < 4) await walk(d.path, segs, level + 1);
+    }
+  }
+
+  try {
+    await walk(base, const <String>[], 1);
+  } on FileSystemException catch (e) {
+    throw StateError('No se pudo leer la carpeta Musica: $base (${e.message})');
+  }
+  if (out.isEmpty) out.add(RegenialAcceptFolder(base, nameOf(base)));
+  return out;
+}
+
+/// RADIO-ACCEPT-SAVE-MUSIC-ROOT: sin ReGenial, null si [destDir] es la raiz
+/// Musica ([musicRootOverride] o [vibeMusicRoot]) o esta dentro de ella por
+/// frontera de carpeta, la raiz existe, ningun segmento bajo ella es oculto
+/// (empieza por '.') ni tecnico ([_musicAcceptExcluded], sin mayusculas), y
+/// el destino existe. Si no, el motivo (visible).
+String? _musicAcceptDirError(String destDir, Directory? musicRootOverride) {
+  final String base = musicRootOverride?.path ?? vibeMusicRoot();
+  if (base.isEmpty || !Directory(base).existsSync()) {
+    return 'No se encontro la carpeta Musica: $base';
+  }
+  final List<String> r = _acceptSegs(base);
+  final List<String> d = _acceptSegs(destDir);
+  bool within = d.length >= r.length;
+  for (int i = 0; within && i < r.length; i++) {
+    if (r[i] != d[i]) within = false;
+  }
+  if (!within) return 'La carpeta no esta dentro de Musica: $destDir';
+  for (final String s in d.sublist(r.length)) {
+    final String n = s.trim().toLowerCase();
+    if (n.startsWith('.') || _musicAcceptExcluded.contains(n)) {
+      return 'Carpeta tecnica reservada para Aceptar: $s';
+    }
+  }
+  if (!Directory(destDir).existsSync()) {
+    return 'La carpeta no existe: $destDir';
+  }
+  return null;
+}
+
+/// RADIO-ACCEPT-SAVE-MUSIC-ROOT: etiqueta del destino sin ReGenial, relativa
+/// a la raiz Musica (si el destino es la propia Musica, su nombre).
+String _musicAcceptFolderLabel(String destDir) {
+  final List<String> d = _acceptSegs(destDir, fold: false);
+  final int n = _acceptSegs(vibeMusicRoot()).length;
+  if (d.length <= n) return d.isEmpty ? destDir : d.last;
+  return d.sublist(n).join(' / ');
+}
+
+/// RADIO-ACCEPT-MUSIC-ROOT: cierto si existe la carpeta ReGenial.
+bool acceptRegenialExists() => regenialRoot() != null;
 
 /// DESCUBRE-2: mejor carpeta EXISTENTE de [folders] (las de
 /// [regenialAcceptFolders]) para la pista pendiente, segun su estacion y
@@ -998,10 +1112,13 @@ class CuratorNotifier extends Notifier<CuratorState> {
         });
         unawaited(lastAcceptLyrics);
       }
-      final String folder = _acceptSegs(
+      final String folder = root == null
+          // RADIO-ACCEPT-SAVE-MUSIC-ROOT: sin ReGenial, relativa a Musica.
+          ? _musicAcceptFolderLabel(destDir)
+          : _acceptSegs(
         destDir,
         fold: false,
-      ).sublist(_acceptSegs(root!).length).join(' / ');
+      ).sublist(_acceptSegs(root).length).join(' / ');
       return RegenialAcceptResult(
         path: path,
         folder: folder,

@@ -146,7 +146,44 @@ void main() {
       expect(regenialAcceptDirError(root, f.path), isNull);
     }
     debugRegenialRoot = _j(<String>[tmp.path, 'no-existe']);
-    expect(regenialAcceptFolders(), throwsA(isA<StateError>()));
+    // RADIO-ACCEPT-SAVE-MUSIC-ROOT: sin ReGenial ya no lanza; el selector
+    // usa la raiz Musica y el destino se valida contra ella.
+    debugVibeRootOverride = music;
+    final List<RegenialAcceptFolder> sinRegenial = await regenialAcceptFolders();
+    expect(sinRegenial, isNotEmpty);
+    for (final RegenialAcceptFolder f in sinRegenial) {
+      expect(
+        regenialAcceptDirError(
+          null,
+          f.path,
+          musicRootOverride: Directory(music),
+        ),
+        isNull,
+        reason: f.path,
+      );
+    }
+    expect(
+      regenialAcceptDirError(null, music, musicRootOverride: Directory(music)),
+      isNull,
+    );
+    expect(
+      regenialAcceptDirError(
+        null,
+        tmp.path,
+        musicRootOverride: Directory(music),
+      ),
+      'La carpeta no esta dentro de Musica: ${tmp.path}',
+    );
+    final String tecnica = _j(<String>[music, 'Descargas']);
+    Directory(tecnica).createSync(recursive: true);
+    expect(
+      regenialAcceptDirError(
+        null,
+        tecnica,
+        musicRootOverride: Directory(music),
+      ),
+      startsWith('Carpeta tecnica reservada para Aceptar: '),
+    );
   });
 
   test('acepta en la subcarpeta elegida: copia verificada, stem (2), '
