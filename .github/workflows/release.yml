@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@master
@@ -67,7 +67,7 @@ jobs:
       include: ${{ steps.p.outputs.include }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Elegir plataformas
         id: p
@@ -95,11 +95,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java (Android)
         if: matrix.target == 'apk'
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: '17'
@@ -262,7 +262,7 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/*.app GatoMix-MacOS.zip
 
       - name: Upload Artifacts to Job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset_name }}
           path: |
@@ -282,7 +282,7 @@ jobs:
     steps:
       - name: Download Artifacts
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts/
           merge-multiple: true
@@ -320,7 +320,7 @@ jobs:
           cat release_notes.md
 
       - name: Deploy to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: GatoMix ${{ github.ref_name }}
           body_path: release_notes.md
@@ -334,15 +334,17 @@ jobs:
 
       # CI-74-OPT: el IPA llega como artefacto del job djiphone (ya no lo sube el mismo).
       - name: Download DjIphone.ipa
+        id: download_ipa
         if: needs.djiphone.result == 'success'
-        uses: actions/download-artifact@v4
+        continue-on-error: true
+        uses: actions/download-artifact@v8
         with:
           name: DjIphone.ipa
           path: artifacts/
 
       - name: Publish DjIphone.ipa
-        if: needs.djiphone.result == 'success'
-        uses: softprops/action-gh-release@v2
+        if: needs.djiphone.result == 'success' && steps.download_ipa.outcome == 'success'
+        uses: softprops/action-gh-release@v3
         with:
           name: GatoMix ${{ github.ref_name }}
           files: artifacts/DjIphone.ipa
@@ -354,14 +356,14 @@ jobs:
         id: download_tv
         if: needs.gatomix_tv.result == 'success'
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: gatomix-tv.apk
           path: artifacts/
 
       - name: Publish gatomix-tv.apk
         if: needs.gatomix_tv.result == 'success' && steps.download_tv.outcome == 'success'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: GatoMix ${{ github.ref_name }}
           files: artifacts/gatomix-tv.apk
@@ -380,10 +382,10 @@ jobs:
       contents: write
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
           java-version: '17'
@@ -423,7 +425,7 @@ jobs:
 
       # CI-74-OPT-B: se entrega como artefacto; create_release lo publica.
       - name: Upload gatomix-tv.apk artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gatomix-tv.apk
           path: gatomix-tv.apk
@@ -440,7 +442,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@master
@@ -507,7 +509,7 @@ jobs:
 
       # CI-74-OPT: se entrega como artefacto; create_release lo publica.
       - name: Upload DjIphone.ipa artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DjIphone.ipa
           path: DjIphone.ipa
