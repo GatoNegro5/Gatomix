@@ -7,6 +7,8 @@ GatoMix lleva modelos de terceros dentro de `assets/models/`. Ninguno se descarg
 | `assets/models/clap2/` | CLAP2-XS (`laion/clap2-xs-audioxl-s1B`), exportado a ONNX int8 | Pesos: Apache-2.0. Codigo de referencia open_clip: MIT | Vectores de sonido para "Estacion desde esta cancion" (Radio) y genero |
 | `assets/models/beat_this/` | Beat This! final0 int8 | MIT | Arbitro de BPM |
 | `assets/models/scnet/` | SCNet estandar int8 | MIT | Separacion de voz para karaoke `_K` |
+| `assets/models/spleeter/` | Spleeter 2-stems `vocals.onnx` | MIT | Detector offline de voz (anadido en v3.2.83) |
+| `desktop_models/` (fuera de git) | Whisper `ggml-large-v3-turbo-q8_0.bin` | MIT | Letras offline en escritorio (anadido en v3.2.85); lo empaqueta el instalador, no es asset de Flutter |
 
 ## Aviso Apache-2.0 (CLAP2-XS)
 
