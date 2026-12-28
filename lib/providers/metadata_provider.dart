@@ -9,6 +9,7 @@ import '../core/gatomix_store.dart';
 import '../core/library_guard.dart';
 import '../core/id3_names.dart';
 import '../core/track_name_clean.dart';
+import '../core/titles/title_v3_guard.dart';
 import '../services/id3_title_artist.dart';
 
 final metadataWorkerProvider = Provider((ref) => MetadataWorker());
@@ -90,9 +91,20 @@ class MetadataWorker {
         continue; // Bypass atómico: El bucle jamás se detiene
       }
 
+      // TITULOS-V3-METADATA-GUARD: colaboraciones, mashups y _K no se renombran.
+      final Id3Names id3 = await loadId3TitleArtist(file.path);
+      if (isProtectedFromRename(
+        filename,
+        id3Artist: id3.artist,
+        id3Title: id3.title,
+      )) {
+        await Future.delayed(const Duration(milliseconds: 5));
+        continue;
+      }
+
       final cleanName = _uniqueName(
         file.parent,
-        _cleanFilename(filename),
+        _cleanFilename(filename, id3Artist: id3.artist, id3Title: id3.title),
         file.path,
       );
       if (cleanName != filename) {
@@ -161,6 +173,21 @@ class MetadataWorker {
         .join(' ');
   }
 
+  /// TITULOS-V3-METADATA-GUARD: true si el archivo NO debe renombrarse
+  /// (marcador de colaboracion/mashup M1-M9 o sufijo karaoke `_K`).
+  bool isProtectedFromRename(
+    String filename, {
+    String id3Artist = '',
+    String id3Title = '',
+  }) {
+    final TitleV3Decision decision = evaluateTitleV3Protection(
+      fileName: filename,
+      id3Title: id3Title,
+      id3Artist: id3Artist,
+    );
+    return !decision.allowRename || decision.hasKaraokeSuffix;
+  }
+
   Future<String> processSingleFile(String filePath) async {
     final file = File(filePath);
     if (!file.existsSync()) return filePath;
@@ -168,6 +195,14 @@ class MetadataWorker {
 
     final filename = file.uri.pathSegments.last;
     final Id3Names id3 = await loadId3TitleArtist(filePath);
+    // TITULOS-V3-METADATA-GUARD: colaboraciones, mashups y _K no se renombran.
+    if (isProtectedFromRename(
+      filename,
+      id3Artist: id3.artist,
+      id3Title: id3.title,
+    )) {
+      return filePath;
+    }
     final cleanName = _uniqueName(
       file.parent,
       _cleanFilename(filename, id3Artist: id3.artist, id3Title: id3.title),
