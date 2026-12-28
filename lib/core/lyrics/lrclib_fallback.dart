@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../audio_path.dart' show isKaraokeAudioPath;
+import '../edition/app_edition.dart';
 import '../library_guard.dart';
 import '../lyric_files.dart' show lrcPathForAudio;
 import '../lyric_match.dart';
@@ -49,6 +50,11 @@ const bool kLrclibEnabled = false;
 /// matching y la búsqueda. Null = usar [kLrclibEnabled] (producción).
 @visibleForTesting
 bool? debugLrclibEnabled;
+
+/// Solo pruebas: fuerza la edicion para validar la compuerta web de LRCLIB.
+/// Null = usar [AppEdition.current] (produccion).
+@visibleForTesting
+AppEdition? debugLrclibEdition;
 
 /// Timeout por peticion.
 const Duration kLrclibTimeout = Duration(seconds: 5);
@@ -409,6 +415,14 @@ Future<LrclibOutcome> _fallback(
   bool allowLiveQuery = true,
   Future<bool> Function(String audioPath, String lrcText)? acceptBeforeWrite,
 }) async {
+  if (!(debugLrclibEdition ?? AppEdition.current).allowWebLyricsCascade) {
+    return const LrclibOutcome(
+      LyricSource.ninguna,
+      null,
+      false,
+      'edicion sin cascada web',
+    );
+  }
   // LRCLIB apagado (kLrclibEnabled=false): ni red ni caché, en ninguna
   // plataforma. Solo las pruebas lo encienden con debugLrclibEnabled.
   if (!(debugLrclibEnabled ?? kLrclibEnabled)) {
