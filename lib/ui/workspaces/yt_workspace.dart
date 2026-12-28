@@ -18,11 +18,11 @@ import '../../core/lrc_timeline.dart';
 import '../../core/net/safe_download.dart';
 import '../../core/splice_retry.dart';
 import '../../core/edition/app_edition.dart';
+import '../../core/yt/yt_personal_hardening.dart';
 import '../../core/folder_router.dart';
 import '../../services/smart_discovery_service.dart' show discoveryFreePath;
 import '../../core/track_name_clean.dart';
 
-import 'package:gatomix/core/pipeline_controller.dart';
 import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
 
 import '../../providers/nlp_provider.dart';
@@ -188,6 +188,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
   String? _previewingVideoId;
   bool _isPreviewLoading = false;
   bool _isPreviewPlaying = false;
+  YtCancelToken? _activeYtCancel;
 
   @override
   void initState() {
@@ -207,6 +208,8 @@ class _YoutubeSearchAndDownloadWorkspaceState
   void dispose() {
     _searchController.dispose();
     _yt.close();
+    _activeYtCancel?.cancel();
+    _activeYtCancel = null;
     _previewPlayer.dispose();
     super.dispose();
   }
@@ -520,19 +523,37 @@ class _YoutubeSearchAndDownloadWorkspaceState
               .url
               .toString();
         } else {
-          final process = await Process.run(ytdlpPath, [
-            '--no-warnings',
-            '--print', 'url', // Mucho más estable que -g
-            '-f', 'bestaudio',
-            targetUrl,
-          ]);
+          final String binDir = File(ytdlpPath).parent.path;
+          final String? denoPath = ytResolveDenoExecutable(
+            appDataDir: binDir,
+            isWindows: Platform.pathSeparator == '\\',
+          );
+          final YtCookieConfig cookieCfg = YtCookieConfig(
+            cookiesFilePath: ytDefaultCookiesFilePath(binDir),
+          );
+          final List<String> previewArgs = ytDlpPersonalPreviewArgs(
+            url: targetUrl,
+            denoPath: denoPath,
+            cookies: cookieCfg,
+            edition: debugYtEdition ?? AppEdition.current,
+          );
+          final YtManagedProcessResult process = await ytRunManagedProcess(
+            startProcess: () async =>
+                IoYtProcessHandle(await Process.start(ytdlpPath, previewArgs)),
+            timeout: ytPreviewTimeout,
+          );
 
           if (process.exitCode != 0) {
-            throw Exception("yt-dlp: ${process.stderr.toString().trim()}");
+            final YtStderrDiagnosis diag = ytDiagnoseStderr(process.stderr);
+            if (diag.kind == YtStderrFailureKind.rateLimit429 ||
+                diag.kind == YtStderrFailureKind.botCheck) {
+              throw Exception(diag.userMessage);
+            }
+            throw Exception("yt-dlp: ${process.stderr.trim()}");
           }
 
           // Filtramos la basura y nos quedamos solo con la línea HTTP
-          final outputLines = process.stdout.toString().trim().split('\n');
+          final outputLines = process.stdout.trim().split('\n');
           directStreamUrl = outputLines.lastWhere(
             (line) => line.trim().startsWith('http'),
             orElse: () => '',
@@ -774,38 +795,68 @@ class _YoutubeSearchAndDownloadWorkspaceState
             throw Exception("Fallo al bajar el audio (archivo vacío).");
           }
         } else {
-          final process = await Process.start(
-            ytdlpPath,
-            ytDlpAbrDownloadArgs(output: tempRawPath, url: targetUrl),
+          final String binDir = File(ytdlpPath).parent.path;
+          final String safeTmp = ytSafeTempDir(baseTempDir: tempDir.path);
+          final String? denoPath = ytResolveDenoExecutable(
+            appDataDir: binDir,
+            isWindows: Platform.pathSeparator == '\\',
           );
-
-          String errorTrace = "";
-          String abrOut = "";
-          process.stdout.listen((bytes) {
-            abrOut += String.fromCharCodes(bytes);
-          });
-          process.stderr.listen((bytes) {
-            errorTrace += String.fromCharCodes(bytes);
-          });
-
-          final exitCode = await process.exitCode;
-
-          if (exitCode != 0 || !File(tempRawPath).existsSync()) {
-            throw Exception("Fallo CLI Extractor. Traza: $errorTrace");
+          final YtCookieConfig cookieCfg = YtCookieConfig(
+            cookiesFilePath: ytDefaultCookiesFilePath(binDir),
+          );
+          final List<String> dlArgs = ytDlpPersonalDownloadArgs(
+            output: tempRawPath,
+            url: targetUrl,
+            tempDir: safeTmp,
+            denoPath: denoPath,
+            cookies: cookieCfg,
+            edition: debugYtEdition ?? AppEdition.current,
+          );
+          final YtCancelToken cancelToken = YtCancelToken();
+          _activeYtCancel = cancelToken;
+          final YtManagedProcessResult res;
+          try {
+            res = await ytRunManagedProcess(
+              startProcess: () async =>
+                  IoYtProcessHandle(await Process.start(ytdlpPath, dlArgs)),
+              timeout: ytDefaultDownloadTimeout,
+              cancelToken: cancelToken,
+            );
+          } finally {
+            if (identical(_activeYtCancel, cancelToken)) {
+              _activeYtCancel = null;
+            }
           }
-          final List<String> abrLines = abrOut
-              .split(RegExp(r'\s+'))
-              .map((String s) => s.trim())
-              .where((String s) => s.isNotEmpty)
-              .toList();
-          if (abrLines.isNotEmpty) {
-            sourceKbps = double.tryParse(abrLines.last)?.round() ?? 0;
+
+          if (res.exitCode != 0) {
+            final YtStderrDiagnosis diag = ytDiagnoseStderr(res.stderr);
+            if (diag.kind == YtStderrFailureKind.rateLimit429 ||
+                diag.kind == YtStderrFailureKind.botCheck) {
+              throw Exception(diag.userMessage);
+            }
+            throw Exception("Fallo CLI Extractor. Traza: ${res.stderr}");
           }
+
+          final String? reportedPath = ytParseAfterMoveFilepath(
+            res.stdout,
+            fileExists: (String p) => File(p).existsSync(),
+          );
+          final String actualRawPath =
+              (reportedPath != null && File(reportedPath).existsSync())
+              ? reportedPath
+              : tempRawPath;
+          rawToClean = actualRawPath;
+
+          if (!File(actualRawPath).existsSync()) {
+            throw Exception("Fallo CLI Extractor. Traza: ${res.stderr}");
+          }
+          sourceKbps = ytParseAbrFromStdout(res.stdout);
         }
 
-        if (tempRawPath != tempM4aPath) {
+        final String moveSource = rawToClean ?? tempRawPath;
+        if (moveSource != tempM4aPath) {
           if (File(tempM4aPath).existsSync()) File(tempM4aPath).deleteSync();
-          moveFile(tempRawPath, tempM4aPath);
+          moveFile(moveSource, tempM4aPath);
         }
         return sourceKbps;
       }
