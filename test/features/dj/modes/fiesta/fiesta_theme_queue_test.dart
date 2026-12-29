@@ -151,10 +151,10 @@ void main() {
     await hub.playStation(regg.st, <String>[regg.sub]);
     final List<String> orderR = live!.calls.last.paths;
     expect(orderR.length, 7);
-    // v3.2.83 (580ab3c, colas de v3.2.44): _playFiesta marca la lista
-    // activa como genre:<estacion>, no fiesta:<estacion>/<tema>.
-    expect(live!.calls.last.key, persistentGenreKey(regg.st));
-    expect(live!.calls.last.key, 'genre:${regg.st}');
+    // #11A: _playFiesta marca la lista activa como fiesta:<estacion>,
+    // nunca genre:<estacion> (esa es la sesion de la Radio).
+    expect(live!.calls.last.key, persistentFiestaKey(regg.st));
+    expect(live!.calls.last.key, 'fiesta:${regg.st}');
     live!.advance();
     live!.advance();
     expect(live!.state.currentTrackPath, orderR[2]);
@@ -164,18 +164,20 @@ void main() {
     final List<String> orderM = live!.calls.last.paths;
     expect(orderM.length, 5);
     expect(orderM.every((String p) => p.contains('Mere')), isTrue);
-    expect(live!.calls.last.key, persistentGenreKey(mere.st));
+    expect(live!.calls.last.key, persistentFiestaKey(mere.st));
+    expect(live!.calls.last.key, 'fiesta:${mere.st}');
     live!.advance(); // termina Regg (la 3) y entra Mere
     live!.advance();
 
-    // 3) De vuelta a Reggaeton. v3.2.44: la lista activa es genre:<estacion>,
+    // 3) De vuelta a Reggaeton. #11A: la lista activa es fiesta:<estacion>,
     // asi que el tema vuelve a salir como un set de hasta 8 de Reggaeton
     // (las 7), ya no retomando exacto en la 4 de la cola por tema (DIF-80).
     await hub.playStation(regg.st, <String>[regg.sub]);
     final List<String> back1 = live!.calls.last.paths;
     expect(back1, hasLength(7));
     expect(back1.map(_name).toSet(), orderR.map(_name).toSet());
-    expect(live!.calls.last.key, persistentGenreKey(regg.st));
+    expect(live!.calls.last.key, persistentFiestaKey(regg.st));
+    expect(live!.calls.last.key, 'fiesta:${regg.st}');
     live!.advance(); // termina Mere y entra la primera de Reggaeton
     expect(
       back1.map(_name),
@@ -188,6 +190,22 @@ void main() {
     await PersistentListsStore.at(debugPersistentListsPath!).flush();
 
     // La Radio (sesion de estacion) no guardo nada de Fiesta.
+    expect(hub.hasStationProgress(regg.st), isFalse);
+    expect(hub.hasStationProgress(mere.st), isFalse);
+    // #11A: la lista persistente genre:<estacion> de la Radio no se escribio.
+    final PersistentListsStore store =
+        PersistentListsStore.at(debugPersistentListsPath!);
+    expect(store.get(kPersistentSpaceLiveDj, persistentGenreKey(regg.st)), isNull);
+    expect(store.get(kPersistentSpaceLiveDj, persistentGenreKey(mere.st)), isNull);
+    // Reiniciar lista de Fiesta: la clave activa es fiesta:<estacion>, asi
+    // que pasa por restartFiestaList y no toca la lista de la Radio.
+    expect(hub.activePersistentListKey, persistentFiestaKey(regg.st));
+    expect(await hub.restartFiestaList(), isTrue);
+    expect(live!.calls.last.key, persistentFiestaKey(regg.st));
+    expect(hub.activePersistentListKey, 'fiesta:${regg.st}');
+    await store.flush();
+    expect(store.get(kPersistentSpaceLiveDj, persistentGenreKey(regg.st)), isNull);
+    expect(store.get(kPersistentSpaceLiveDj, persistentGenreKey(mere.st)), isNull);
     expect(hub.hasStationProgress(regg.st), isFalse);
     expect(hub.hasStationProgress(mere.st), isFalse);
 
@@ -208,6 +226,9 @@ void main() {
     );
     // v3.2.44: sin lista propia por tema no se retoma el segundo guardado.
     expect(back.pos, 0);
+    // #11A: tras reiniciar, Fiesta sigue con su clave propia.
+    expect(back.key, persistentFiestaKey(regg.st));
+    expect(store.get(kPersistentSpaceLiveDj, persistentGenreKey(regg.st)), isNull);
     c.dispose();
   });
 

@@ -728,12 +728,21 @@ StationPlan planStation(
   String? Function(String path)? keyOf,
   HarmonicDna? Function(String path)? dnaOf,
   bool energyContinuity = false,
+  bool Function(String path)? keepExtra,
 }) {
   final Random r = rng ?? Random();
   final bool Function(String) ok = exists ?? (String p) => true;
   final Map<String, String> byKey = <String, String>{
     for (final String p in all) stationPathKey(p): p,
   };
+  // #11A: pistas guardadas fuera de [all] que [keepExtra] acepta (nuevas de
+  // DESCUBRE de la estacion) siguen en su lugar.
+  String? kept(String p) {
+    final String? hit = byKey[stationPathKey(p)];
+    if (hit != null) return hit;
+    return keepExtra != null && keepExtra(p) && ok(p) ? p : null;
+  }
+
   final Set<String> played = <String>{
     for (final String p in saved?.playedPaths ?? const <String>[])
       if (byKey.containsKey(stationPathKey(p))) stationPathKey(p),
@@ -743,8 +752,9 @@ StationPlan planStation(
   final String? sc = saved?.currentTrackPath;
   if (sc != null) {
     final String k = stationPathKey(sc);
-    if (byKey.containsKey(k) && !played.contains(k) && ok(byKey[k]!)) {
-      current = byKey[k];
+    final String? c = kept(sc);
+    if (c != null && !played.contains(k) && ok(c)) {
+      current = c;
       pos = saved!.positionMs;
     }
   }
@@ -755,7 +765,8 @@ StationPlan planStation(
   final List<String> queue = <String>[];
   for (final String p in saved?.remainingQueuePaths ?? const <String>[]) {
     final String k = stationPathKey(p);
-    if (byKey.containsKey(k) && used.add(k)) queue.add(byKey[k]!);
+    final String? q = kept(p);
+    if (q != null && used.add(k)) queue.add(q);
   }
   final List<String> fresh = <String>[
     for (final MapEntry<String, String> e in byKey.entries)
@@ -802,6 +813,89 @@ StationPlan planStation(
     ],
     resumed: current != null,
   );
+}
+
+/// #11A: mazo nuevo de un ciclo completo de la estacion agotada: el 100 % de
+/// [all] (sub-generos activos) barajado con [stationSmartShuffle], sin la
+/// que suena ni la cola restante (ya estan en curso). Las ultimas [recent]
+/// sonadas van al final para no repetirlas enseguida. Nunca repite el orden
+/// del ciclo anterior si hay otro posible.
+List<String> stationNewDeck(
+  List<String> all,
+  Random rng, {
+  String? current,
+  List<String> queue = const <String>[],
+  List<String> played = const <String>[],
+  int recent = 20,
+  double Function(String path)? bpmOf,
+  String? Function(String path)? camelotOf,
+  HarmonicDna? Function(String path)? dnaOf,
+  bool energyContinuity = false,
+}) {
+  final Set<String> seen = <String>{
+    if (current != null) stationPathKey(current),
+    for (final String p in queue) stationPathKey(p),
+  };
+  final List<String> deck = <String>[
+    for (final String p in all)
+      if (seen.add(stationPathKey(p))) p,
+  ]..sort();
+  if (deck.isEmpty) return deck;
+  final Set<String> inDeck = <String>{
+    for (final String p in deck) stationPathKey(p),
+  };
+  final List<String> history = <String>[
+    for (final String p in played)
+      if (inDeck.contains(stationPathKey(p))) p,
+  ];
+  // Estacion corta: al menos la mitad del mazo queda al frente.
+  final int tailN = min(recent, min(history.length, deck.length ~/ 2));
+  final Set<String> last = <String>{
+    for (final String p in history.sublist(history.length - tailN))
+      stationPathKey(p),
+  };
+  List<String> mix(List<String> xs, String? after) => stationSmartShuffle(
+    xs,
+    rng,
+    after: after,
+    bpmOf: bpmOf,
+    keyOf: camelotOf,
+    dnaOf: dnaOf,
+    energyContinuity: energyContinuity,
+  );
+  final String? after = queue.isNotEmpty ? queue.last : current;
+  final List<String> head = mix(<String>[
+    for (final String p in deck)
+      if (!last.contains(stationPathKey(p))) p,
+  ], after);
+  final List<String> tail = mix(<String>[
+    for (final String p in deck)
+      if (last.contains(stationPathKey(p))) p,
+  ], head.isNotEmpty ? head.last : after);
+  final List<String> out = <String>[...head, ...tail];
+  if (out.length > 1 && history.length == out.length) {
+    bool same = true;
+    for (int i = 0; i < out.length && same; i++) {
+      same = stationPathKey(out[i]) == stationPathKey(history[i]);
+    }
+    if (same) {
+      final String t = out[0];
+      out[0] = out[1];
+      out[1] = t;
+    }
+  }
+  return out;
+}
+
+/// #11A: la cola viva es de la estacion: la pista que suena y, si hay cola,
+/// al menos una de sus pistas.
+bool stationLiveBelongs(
+  String? current,
+  List<String> queue,
+  bool Function(String path) owns,
+) {
+  if (current == null || !owns(current)) return false;
+  return queue.isEmpty || queue.any(owns);
 }
 
 /// 3.1.70: artista de `Artista - Titulo` (sin acentos, minusculas, sin

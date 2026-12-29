@@ -61,6 +61,10 @@ String persistentPathKey(String p) => _slash(p).toLowerCase();
 /// Clave de genero estable: `genre:<id en minusculas>`.
 String persistentGenreKey(String id) => 'genre:${id.trim().toLowerCase()}';
 
+/// #11A: lista activa de Fiesta para [id] (`fiesta:<id>`). Nunca es la de la
+/// Radio (`genre:<id>`) ni la de un genero de Fiesta (`fiesta:<id>/<sub>`).
+String persistentFiestaKey(String id) => 'fiesta:${id.trim().toLowerCase()}';
+
 /// Clave de carpeta estable en Win/Mac/Android: minusculas, barras
 /// normales y sin barra final.
 String persistentFolderKey(String folder) {

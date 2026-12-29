@@ -35,7 +35,8 @@ import '../core/persistent_lists.dart';
 import '../core/radio_listen.dart';
 import '../ui/mobile/music_picker_screen.dart'
     show musicPickerShowsFile, musicPickerTechFolder;
-import '../services/smart_discovery_service.dart' show CuratorEntry;
+import '../services/smart_discovery_service.dart'
+    show CuratorEntry, CuratorStatus;
 import '../services/track_tags.dart' show TrackTags;
 import '../services/id3_title_artist.dart' show loadId3TitleArtist;
 import 'curator_provider.dart';
@@ -306,6 +307,10 @@ void Function(List<String> paths)? debugDiscoveryDrop;
 /// real; las pruebas que lo ejercitan lo encienden con un Live DJ falso.
 @visibleForTesting
 bool debugDescubreQueueWatch = false;
+
+/// #11A Solo pruebas: enciende el seguimiento de la sesion restaurada.
+@visibleForTesting
+bool debugResumeTracker = false;
 
 /// 3.1.72 Radio Descubrimiento: 1 tema nuevo cada [kDiscoveryEvery] pistas
 /// de la cola (2 locales y 1 nueva).
@@ -711,6 +716,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       _disposed = true;
       _classifyGen++;
     });
+    // #11A: la sesion restaurada de Live DJ anota progreso y se rellena
+    // aunque no pase por _startPlan (tambien en iPhone, sin aviso de inicio).
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      scheduleMicrotask(() => unawaited(_armResumeTracker()));
+    }
     // LOOSE-3b: accion Cambiar genero de pistas sueltas para Radio (puerto core).
     LooseGenreActionPort.register(
       (p, c) {
@@ -879,16 +889,47 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   Future<void> refresh() async {
     if (state.loading) return;
     state = state.copyWith(loading: true, clearMessage: true);
-    List<VibeGenre> genres = const <VibeGenre>[];
+    final Completer<void> done = _libraryLoad = Completer<void>();
     try {
-      genres = await (debugVibeHubScan ?? scanVibeGenres)(vibeMusicRoot());
-    } catch (_) {}
-    await _applyGenres(
-      genres,
-      vibeMusicRoot(),
-      classify: debugVibeHubScan == null,
-    );
+      List<VibeGenre> genres = const <VibeGenre>[];
+      _scanFailed = false;
+      try {
+        genres = await (debugVibeHubScan ?? scanVibeGenres)(vibeMusicRoot());
+      } catch (_) {
+        _scanFailed = true;
+      }
+      await _applyGenres(
+        genres,
+        vibeMusicRoot(),
+        classify: debugVibeHubScan == null,
+      );
+    } finally {
+      _endLibraryLoad(done);
+    }
   }
+
+  /// #11A: carga de la biblioteca en curso (refresh o adoptGenres).
+  Completer<void>? _libraryLoad;
+  bool _scanFailed = false;
+
+  void _endLibraryLoad(Completer<void> done) {
+    if (identical(_libraryLoad, done)) _libraryLoad = null;
+    done.complete();
+  }
+
+  /// #11A: espera la carga en curso antes de armar el pool de una estacion.
+  Future<void> _awaitLibrary() async {
+    final Completer<void>? c = _libraryLoad;
+    if (c != null) await c.future;
+  }
+
+  /// #11A: pistas sueltas aun en la fase 2 de clasificacion.
+  Set<String> _phase2Pending = const <String>{};
+
+  /// #11A: la biblioteca no quedo cargada del todo.
+  bool get _libraryIncomplete =>
+      debugStationCollect == null &&
+      (_libraryLoad != null || state.loading || _scanFailed);
 
   bool _disposed = false;
   int _classifyGen = 0;
@@ -902,12 +943,18 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// vuelve a recorrer el disco antes de sonar.
   Future<void> adoptGenres(List<VibeGenre> genres, {String? root}) async {
     state = state.copyWith(loading: true, clearMessage: true);
-    await _applyGenres(
-      genres,
-      root ?? vibeMusicRoot(),
-      classify: true,
-      deferDiscogs: true,
-    );
+    final Completer<void> done = _libraryLoad = Completer<void>();
+    _scanFailed = false;
+    try {
+      await _applyGenres(
+        genres,
+        root ?? vibeMusicRoot(),
+        classify: true,
+        deferDiscogs: true,
+      );
+    } finally {
+      _endLibraryLoad(done);
+    }
   }
 
   Future<void> _applyGenres(
@@ -965,7 +1012,16 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         phase2.pending,
       );
       _loosePhase2 = f;
-      unawaited(f);
+      final Set<String> pend = _phase2Pending = <String>{
+        for (final String p in phase2.paths) stationPathKey(p),
+      };
+      unawaited(
+        f.whenComplete(() {
+          if (identical(_phase2Pending, pend)) {
+            _phase2Pending = const <String>{};
+          }
+        }),
+      );
     }
   }
 
@@ -1489,18 +1545,51 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
 
   /// Congela en disco la estacion activa con lo que suena ahora.
   Future<void> freezeActive() async {
+    final Completer<void> checked = Completer<void>();
+    _freezeChecked = checked.future;
+    final Future<void> run = _freezeActive(checked);
+    unawaited(
+      run.catchError((Object _) {}).whenComplete(() {
+        if (!checked.isCompleted) checked.complete();
+      }),
+    );
+    await run;
+  }
+
+  /// #11A: termina cuando freezeActive ya decidio y dejo la sesion en memoria.
+  Future<void> _freezeChecked = Future<void>.value();
+
+  Future<void> _freezeActive(Completer<void> checked) async {
     final GenreSessionDoc d = _stationsDoc;
     final String? key = d.active;
     final GenreSession? s = key == null ? null : d.stations[key];
     if (key == null || s == null || !_stationTracked(key)) return;
     final StationLive l = _live();
     if (l.current == null) return;
+    // #11A: solo si lo que suena es de esta estacion (_stationOwns). Sin
+    // biblioteca cargada vale lo que la propia sesion ya tiene.
+    final Set<String> mine = <String>{
+      if (s.currentTrackPath != null) stationPathKey(s.currentTrackPath!),
+      for (final String p in s.remainingQueuePaths) stationPathKey(p),
+    };
+    bool Function(String) owns = (String p) => mine.contains(stationPathKey(p));
+    if (state.genres.isNotEmpty || !_virtual.isEmpty) {
+      try {
+        owns = await _stationOwns(key, s.subGenresChecked);
+      } catch (_) {}
+      // Otra estacion pudo entrar mientras tanto: la anterior se congela
+      // igual si su sesion no cambio.
+      if (_disposed || !identical(d.stations[key], s)) return;
+    }
+    if (!stationLiveBelongs(l.current, l.queue, owns)) return;
     d.stations[key] = s.copyWith(
       currentTrackPath: l.current,
       positionMs: l.positionMs,
       remainingQueuePaths: l.queue,
     );
-    await _saveStations(key);
+    final Future<void> saved = _saveStations(key);
+    checked.complete();
+    await saved;
   }
 
   Future<List<String>> _stationTracks(List<String> subs) async {
@@ -1533,10 +1622,41 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     try {
       // 3.2.6: listas persistentes cargadas (en otro isolate si es grande).
       await _lists.store.load();
+      await _awaitLibrary();
       // 3.1.67: congelar y guardar no frenan el arranque (la cadena de
       // escritura conserva el orden); se esperan despues de sonar.
+      final bool again = _stationsDoc.active == key;
       final Future<void> frozen = freezeActive();
+      if (again) await _freezeChecked;
       List<String> all = await _stationPool(key, subGenres);
+      // #11A: biblioteca a medio cargar: ni toda la biblioteca ni pisar la
+      // sesion guardada.
+      if (_libraryIncomplete) {
+        await frozen;
+        state = state.copyWith(
+          message:
+              '${stationTitleOf(key)}: la biblioteca aún no está lista; '
+              'prueba de nuevo',
+        );
+        return 0;
+      }
+      final GenreSession? savedNow = _stationsDoc.stations[key];
+      if (_phase2Pending.isNotEmpty && savedNow != null) {
+        final Set<String> have = <String>{
+          for (final String p in all) stationPathKey(p),
+        };
+        all = <String>[
+          ...all,
+          for (final String p in <String>[
+            ?savedNow.currentTrackPath,
+            ...savedNow.remainingQueuePaths,
+            ...savedNow.playedPaths,
+          ])
+            if (_phase2Pending.contains(stationPathKey(p)) &&
+                have.add(stationPathKey(p)))
+              p,
+        ];
+      }
       // 3.2.44: filtro sin canciones locales: suena la estacion completa y,
       // si tampoco hay, toda la biblioteca. El curador solo suma aparte.
       String? fallback;
@@ -1691,9 +1811,15 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         } catch (_) {}
         await _warmStation(stationWarmWindow(all, d.stations[key]));
       }
+      final bool Function(String)? extra = await _savedDescubre(
+        key,
+        subGenres,
+        d.stations[key],
+      );
       final StationPlan plan = planStation(
         all,
         d.stations[key],
+        keepExtra: extra,
         rng: debugStationRng,
         exists: debugStationCollect != null
             ? null
@@ -2000,7 +2126,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final bool ok = await dj.playSet(
       first,
       next: next,
-      activeKey: persistentGenreKey(key),
+      activeKey: persistentFiestaKey(key),
     );
     if (ok) {
       lists.saveSoon();
@@ -2688,9 +2814,14 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
               if (stationPathKey(p) != pk) p,
           ]
         : queue;
+    // #11A: la pista que venia sonando de la estacion anterior no se anota
+    // como sonada en esta.
+    final bool ownPrevious =
+        inSession(previous) ||
+        (pk != null && _stationQueuedKeys(key).contains(pk));
     d.stations[key] = stationTrackChanged(
       s,
-      previous: previous,
+      previous: ownPrevious ? previous : null,
       next: next,
       queue: keep,
     );
@@ -2732,6 +2863,26 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       remainingQueuePaths: List<String>.from(queue),
     );
     await _saveStations(key);
+  }
+
+  /// #11A: engancha el seguimiento de la estacion guardada sin pasar por
+  /// [_startPlan]. Bajo pruebas solo con [debugResumeTracker].
+  Future<void> _armResumeTracker() async {
+    if (_tracking || _disposed || debugStationPlay != null) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST') &&
+        !debugResumeTracker) {
+      return;
+    }
+    try {
+      await _lists.store.load();
+      if (_tracking || _disposed) return;
+      final GenreSessionDoc d = _stationsDoc;
+      final String? key = d.active;
+      if (key == null || d.stations[key] == null || !_stationTracked(key)) {
+        return;
+      }
+      _ensureTracker();
+    } catch (_) {}
   }
 
   void _ensureTracker() {
@@ -2792,6 +2943,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// Reingreso: estacion activa con su pista y segundo. Toma la posicion
   /// del ultimo guardado de Live DJ si es de esta estacion.
   StationResumeInfo? resumeInfo() {
+    unawaited(_armResumeTracker());
     final GenreSessionDoc d = _stationsDoc;
     final String? key = d.active;
     GenreSession? s = key == null ? null : d.stations[key];
@@ -3176,6 +3328,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       );
       final bool automix = _savedModeIsAutomix();
       bool rearmed = false;
+      bool newDeck = false;
+      if (_libraryIncomplete) return 0;
       if (automix) {
         // Gabriel 2026-12-24 20:46: "se rearma en el mismo genero pero de
         // otra manera shuffle, Radio nunca para". Agotados los generos
@@ -3191,6 +3345,31 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
             rng: debugStationRng,
           );
           rearmed = pick.isNotEmpty;
+        }
+      } else if (readDjUi(djUiPath()).mode == DjMode.radio) {
+        // #11A: mientras queden no sonadas solo entran esas; agotados los
+        // sub-generos activos empieza un ciclo completo nuevo.
+        if (pick.isEmpty) {
+          final List<String> pool = tiers.first;
+          if (debugStationCollect == null && pool.isNotEmpty) {
+            try {
+              preloadQueueBpmFromStore(
+                stationWarmWindow(pool, s, limit: kStationStoreWarm),
+              );
+            } catch (_) {}
+          }
+          pick = stationNewDeck(
+            pool,
+            debugStationRng ?? Random(),
+            current: l.current,
+            queue: l.queue,
+            played: s.playedPaths,
+            bpmOf: memoryBpm,
+            camelotOf: camelotFromPath,
+            dnaOf: radioEnergyDnaOf,
+            energyContinuity: true,
+          );
+          newDeck = pick.isNotEmpty;
         }
       } else if (pick.length < want) {
         // DIF-91 (filtro, no orden): en Radio nunca entra otro genero ni el resto de la biblioteca.
@@ -3219,7 +3398,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // 2026-12-24 (Gabriel 10:35): en Radio el relleno se ordena desde la
       // ultima de la cola con la misma prioridad (energia primero, luego
       // BPM). Mismas pistas elegidas, solo cambia su orden. Automix igual.
-      if (!automix && pick.length > 1) {
+      if (!automix && !newDeck && pick.length > 1) {
         final String? afterFill = l.queue.isNotEmpty ? l.queue.last : l.current;
         pick = stationRefillOrder(
           pick,
@@ -3246,9 +3425,28 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       }
       if (_disposed) return 0;
       final GenreSession cur = d.stations[key] ?? s;
-      d.stations[key] = cur.copyWith(
-        remainingQueuePaths: <String>[...l.queue, ...pick],
-      );
+      if (newDeck) {
+        // Ciclo nuevo: solo queda en curso la que suena (si es del genero).
+        final String? now = l.current;
+        final bool nowOwn =
+            now != null &&
+            (_inDescubre(now) ||
+                tiers.first.any(
+                  (String p) => stationPathKey(p) == stationPathKey(now),
+                ));
+        d.stations[key] = cur.copyWith(
+          currentTrackPath: nowOwn ? now : null,
+          positionMs: nowOwn ? l.positionMs : null,
+          remainingQueuePaths: <String>[...l.queue, ...pick],
+          playedPaths: const <String>[],
+        );
+        _writeStationQueued(key, const <String>[]);
+        _discoveryUsed.clear();
+      } else {
+        d.stations[key] = cur.copyWith(
+          remainingQueuePaths: <String>[...l.queue, ...pick],
+        );
+      }
       await _saveStations(key);
       return pick.length;
     } finally {
@@ -3852,6 +4050,40 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       for (final CuratorEntry e in ref.read(curatorProvider).allPending)
         if (e.file.isNotEmpty) _descubreKey(e.file): e.stationId,
     };
+    // #11A: al restaurar rige la misma compuerta de genero exacto que al
+    // inyectar; una entrada vieja o sin ficha no vuelve a la cola.
+    final bool gate = discoveryGenreGateOn();
+    final Map<String, CuratorEntry> entries = <String, CuratorEntry>{};
+    Map<String, TrackGenre> artists = const <String, TrackGenre>{};
+    if (gate) {
+      for (final CuratorEntry e in ref.read(curatorProvider).entries) {
+        if (e.file.isNotEmpty && e.status != CuratorStatus.rejected) {
+          entries[_descubreKey(e.file)] = e;
+        }
+      }
+      if (entries.values.any((CuratorEntry e) => e.verifiedGenre == null)) {
+        try {
+          final List<String> lib = ref.read(discoveryDedupProvider).libraryPaths;
+          if (lib.isNotEmpty) {
+            artists = discoveryLibraryArtists(lib, vibeMusicRoot());
+          }
+        } catch (_) {}
+      }
+    }
+    final Map<String, bool> verdict = <String, bool>{};
+    bool genreOk(String k) => verdict[k] ??= () {
+      final CuratorEntry? e = entries[k];
+      if (e == null) return false;
+      final DiscoveryTarget? t = discoveryTargetOf(
+        genre: e.genre,
+        stationId: e.stationId,
+        subGenreId: e.subGenreId,
+      );
+      if (t != null && t.station != key && universalStation(key) != null) {
+        return false;
+      }
+      return discoveryEntryGenreOk(e, library: artists);
+    }();
     return (String p) {
       if (pool.contains(stationPathKey(p))) return true;
       final bool inDescubre = p
@@ -3859,11 +4091,40 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           .any((String seg) => seg.toLowerCase() == descubre);
       if (!inDescubre) return false;
       final String? st = owner[_descubreKey(p)];
+      if (gate) return (st == null || st == key) && genreOk(_descubreKey(p));
       return st == null || st == key;
     };
   }
 
+  bool _inDescubre(String p) {
+    final String descubre = kDescubreName.toLowerCase();
+    return p
+        .split(RegExp(r'[\\/]'))
+        .any((String seg) => seg.toLowerCase() == descubre);
+  }
+
+  /// #11A: nuevas de DESCUBRE guardadas en [s] que siguen siendo de [key].
+  Future<bool Function(String)?> _savedDescubre(
+    String key,
+    List<String> subs,
+    GenreSession? s,
+  ) async {
+    if (s == null) return null;
+    final bool any = <String>[
+      ?s.currentTrackPath,
+      ...s.remainingQueuePaths,
+    ].any(_inDescubre);
+    if (!any || !_descubreAllowedNow()) return null;
+    try {
+      final bool Function(String) owns = await _stationOwns(key, subs);
+      return (String p) => _inDescubre(p) && owns(p);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<String>> _stationPool(String key, List<String> subs) async {
+    await _awaitLibrary();
     subs = stationExpandWithFallback(key, subs);
     final List<String> own = await _stationFolders(key, subs);
     final List<String> base = _withVirtual(
@@ -4136,6 +4397,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       return;
     }
     if (ref.read(liveDjProvider).currentTrackPath == null) return;
+    unawaited(_armResumeTracker());
     await ref.read(liveDjProvider.notifier).togglePlayPause();
   }
 
