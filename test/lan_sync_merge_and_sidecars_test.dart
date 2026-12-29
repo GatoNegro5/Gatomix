@@ -26,11 +26,19 @@ import 'package:gatomix/ui/workspaces/lan_sync_workspace.dart'
         lanDnaUnpack,
         lanNotifySyncReload,
         lanPushQueue,
+        lanFetchRemoteFileList,
+        lanPushListDir,
+        lanPushSkipBytes,
         lanReceiveUploadFile,
+        LanCancelToken,
+        LanCancelledException,
+        lanSendWithRetry,
+        lanUploadOnce,
         lanSaveIncomingDna,
         lanSendMetaBackfill,
         lanSyncLibraryRevision;
 import 'package:http/http.dart' as http;
+import 'package:mime/mime.dart';
 import 'package:gatomix/ui/widgets/approx_lyric_icon.dart'
     show approxLyricRevision;
 
@@ -826,6 +834,317 @@ void main() {
       expect(readTrackDna(rxMp3.path)?.energyLevel, 7);
       expect(rxMp3.readAsBytesSync(), originalBytes);
       expect(rxMp3.lastModifiedSync().millisecondsSinceEpoch, mtimeBefore);
+    });
+  });
+
+  group('(j) upload grande con tilde sobre .mp3 existente ow=0 y salto sin reenviar bytes', () {
+    test('POST ~2 MB ow=0 responde 200 en < 2 s sin bloquear otra peticion y conserva bytes/mtime', () async {
+      final Directory tmp = Directory.systemTemp.createTempSync('gmx_lan_j_');
+      addTearDown(() {
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      const String name = 'Americo - Me Enamoré De Ti Y Que.mp3';
+      final File rx = File('${tmp.path}$_s$name');
+      final List<int> original = List<int>.generate(4096, (int i) => i % 251);
+      rx.writeAsBytesSync(original);
+      rx.setLastModifiedSync(DateTime(2025, 3, 2, 8, 30, 0));
+      final int mtimeBefore = rx.lastModifiedSync().millisecondsSinceEpoch;
+
+      final HttpServer srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => srv.close(force: true));
+      srv.listen((HttpRequest req) async {
+        if (req.uri.path == '/api/ping') {
+          req.response
+            ..statusCode = 200
+            ..write('pong')
+            ..close();
+          return;
+        }
+        final String? boundary = req.headers.contentType?.parameters['boundary'];
+        final Stream<MimeMultipart> parts = req
+            .cast<List<int>>()
+            .transform(MimeMultipartTransformer(boundary!));
+        final List<String> receivedMp3 = <String>[];
+        final Set<String> receivedDirs = <String>{};
+        await for (final MimeMultipart part in parts) {
+          await lanReceiveUploadFile(
+            savePath: rx.path,
+            part: part,
+            overwrite: req.uri.queryParameters['ow'] == '1',
+            receivedMp3: receivedMp3,
+            receivedDirs: receivedDirs,
+          );
+        }
+        req.response
+          ..statusCode = 200
+          ..write('OK')
+          ..close();
+      });
+
+      final File tx = File('${tmp.path}${_s}tx$_s$name');
+      tx.parent.createSync();
+      tx.writeAsBytesSync(List<int>.filled(2 * 1024 * 1024, 7));
+
+      final http.Client client = http.Client();
+      addTearDown(client.close);
+      final http.MultipartRequest up = http.MultipartRequest(
+        'POST',
+        Uri.parse(
+          'http://127.0.0.1:${srv.port}/api/upload?dir=ROOT&rel=${Uri.encodeComponent('ReGenial/Cumbias')}&ow=0',
+        ),
+      );
+      up.files.add(await http.MultipartFile.fromPath('file', tx.path, filename: name));
+
+      final Stopwatch sw = Stopwatch()..start();
+      final Future<http.StreamedResponse> pending = client.send(up);
+      final Stopwatch pingWatch = Stopwatch()..start();
+      final http.Response ping = await client
+          .get(Uri.parse('http://127.0.0.1:${srv.port}/api/ping'))
+          .timeout(const Duration(seconds: 2));
+      final int pingMs = pingWatch.elapsedMilliseconds;
+      final http.StreamedResponse resp = await pending;
+      await resp.stream.drain<void>();
+      final int uploadMs = sw.elapsedMilliseconds;
+
+      expect(resp.statusCode, 200);
+      expect(ping.statusCode, 200);
+      expect(uploadMs, lessThan(2000));
+      expect(pingMs, lessThan(2000));
+      expect(rx.readAsBytesSync(), original);
+      expect(rx.lastModifiedSync().millisecondsSinceEpoch, mtimeBefore);
+      expect(
+        tmp.listSync().where((FileSystemEntity e) => e.path.endsWith(lanPartSuffix)),
+        isEmpty,
+      );
+    });
+
+    test('con el archivo ya presente en la lista de su carpeta destino no se envian bytes', () async {
+      expect(lanPushListDir('ROOT', 'ReGenial/Cumbias'), 'ReGenial/Cumbias');
+      expect(lanPushListDir('ROOT', ''), 'ROOT');
+      expect(lanPushListDir('Salsa', ''), 'Salsa');
+      expect(lanPushListDir(null, 'ReGenial/Cumbias'), 'ReGenial/Cumbias');
+
+      const String name = 'Americo - Me Enamoré De Ti Y Que.mp3';
+      final List<dynamic> rootListing = <dynamic>[];
+      final List<dynamic> folderListing = <dynamic>[
+        <String, dynamic>{'name': name, 'size_bytes': 9000000},
+      ];
+      // La lista de ROOT no ve la subcarpeta: por eso se reenviaba.
+      expect(
+        lanPushSkipBytes(
+          remote: rootListing,
+          fileName: name,
+          overwrite: false,
+          isLrc: false,
+        ),
+        isFalse,
+      );
+      expect(
+        lanPushSkipBytes(
+          remote: folderListing,
+          fileName: name,
+          overwrite: false,
+          isLrc: false,
+        ),
+        isTrue,
+      );
+      expect(
+        lanPushSkipBytes(
+          remote: folderListing,
+          fileName: name,
+          overwrite: true,
+          isLrc: false,
+        ),
+        isFalse,
+      );
+      expect(
+        lanPushSkipBytes(
+          remote: folderListing,
+          fileName: 'Americo - Me Enamoré De Ti Y Que.lrc',
+          overwrite: false,
+          isLrc: true,
+        ),
+        isFalse,
+      );
+
+      final List<String> asked = <String>[];
+      int uploads = 0;
+      final HttpServer srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => srv.close(force: true));
+      srv.listen((HttpRequest req) async {
+        if (req.uri.path == '/api/files') {
+          final String dir = req.uri.queryParameters['dir'] ?? '';
+          asked.add(dir);
+          req.response
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode(dir == 'ROOT' ? rootListing : folderListing))
+            ..close();
+          return;
+        }
+        uploads++;
+        await req.drain<void>();
+        req.response
+          ..statusCode = 200
+          ..close();
+      });
+      final http.Client client = http.Client();
+      addTearDown(client.close);
+      final String dest = lanPushListDir('ROOT', 'ReGenial/Cumbias');
+      final List<dynamic> remote = await lanFetchRemoteFileList(
+        client,
+        '127.0.0.1',
+        srv.port,
+        dest,
+      );
+      final bool skip = lanPushSkipBytes(
+        remote: remote,
+        fileName: name,
+        overwrite: false,
+        isLrc: false,
+      );
+      if (!skip) {
+        final http.MultipartRequest up = http.MultipartRequest(
+          'POST',
+          Uri.parse('http://127.0.0.1:${srv.port}/api/upload?ow=0'),
+        );
+        await client.send(up);
+      }
+      expect(asked, <String>['ReGenial/Cumbias']);
+      expect(skip, isTrue);
+      expect(uploads, 0);
+    });
+  });
+
+  group('(k) KILL SWITCH corta envio o reintento en curso en < 500 ms', () {
+    test('cancelar cierra la subida en vuelo contra un servidor que no responde', () async {
+      final Directory tmp = Directory.systemTemp.createTempSync('gmx_lan_k_');
+      addTearDown(() {
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final File src = File('${tmp.path}${_s}Americo - Me Enamoré De Ti Y Que.mp3');
+      src.writeAsBytesSync(List<int>.filled(2 * 1024 * 1024, 3));
+
+      final HttpServer srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => srv.close(force: true));
+      srv.listen((HttpRequest req) async {
+        // Lee el cuerpo y nunca responde.
+        try {
+          await req.drain<void>();
+        } catch (_) {}
+      });
+
+      final http.Client client = http.Client();
+      addTearDown(client.close);
+      final LanCancelToken token = LanCancelToken();
+      token.onCancel(client.close);
+      final Uri uri = Uri.parse('http://127.0.0.1:${srv.port}/api/upload?ow=0');
+      final Future<int> sending = lanSendWithRetry(
+        () => lanUploadOnce(client, uri, src.path),
+        cancel: token,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final Stopwatch sw = Stopwatch()..start();
+      token.cancel();
+      Object? error;
+      try {
+        await sending;
+      } catch (e) {
+        error = e;
+      }
+      expect(error, isA<LanCancelledException>());
+      expect(sw.elapsedMilliseconds, lessThan(500));
+    });
+
+    test('cancelar corta el backoff de reintento en < 500 ms', () async {
+      final LanCancelToken token = LanCancelToken();
+      int attempts = 0;
+      final Future<int> sending = lanSendWithRetry(
+        () async {
+          attempts++;
+          return 500;
+        },
+        cancel: token,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final Stopwatch sw = Stopwatch()..start();
+      token.cancel();
+      Object? error;
+      try {
+        await sending;
+      } catch (e) {
+        error = e;
+      }
+      expect(error, isA<LanCancelledException>());
+      expect(sw.elapsedMilliseconds, lessThan(500));
+      expect(attempts, 1);
+    });
+
+    test('un cuerpo cortado no deja .part huerfano ni archivo final parcial', () async {
+      final Directory tmp = Directory.systemTemp.createTempSync('gmx_lan_k_part_');
+      addTearDown(() {
+        try {
+          tmp.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      const String name = 'Americo - Me Enamoré De Ti Y Que.mp3';
+      final File dest = File('${tmp.path}$_s$name');
+      final HttpServer srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => srv.close(force: true));
+      srv.listen((HttpRequest req) async {
+        final String? boundary = req.headers.contentType?.parameters['boundary'];
+        final Stream<MimeMultipart> parts = req
+            .cast<List<int>>()
+            .transform(MimeMultipartTransformer(boundary!));
+        try {
+          await for (final MimeMultipart part in parts) {
+            await lanReceiveUploadFile(
+              savePath: dest.path,
+              part: part,
+              overwrite: false,
+              receivedMp3: <String>[],
+              receivedDirs: <String>{},
+              idleTimeout: const Duration(milliseconds: 400),
+            );
+          }
+          req.response
+            ..statusCode = 200
+            ..close();
+        } catch (_) {
+          try {
+            req.response
+              ..statusCode = 500
+              ..close();
+          } catch (_) {}
+        }
+      });
+
+      final File src = File('${tmp.path}${_s}src.mp3');
+      src.writeAsBytesSync(List<int>.filled(8 * 1024 * 1024, 5));
+      final http.Client client = http.Client();
+      final http.MultipartRequest up = http.MultipartRequest(
+        'POST',
+        Uri.parse('http://127.0.0.1:${srv.port}/api/upload?ow=0'),
+      );
+      up.files.add(await http.MultipartFile.fromPath('file', src.path, filename: name));
+      final Future<http.StreamedResponse> pending = client.send(up);
+      final File partFile = File('${dest.path}$lanPartSuffix');
+      final Stopwatch wait = Stopwatch()..start();
+      while (!(partFile.existsSync() && partFile.lengthSync() > 0) &&
+          wait.elapsedMilliseconds < 5000) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(partFile.existsSync(), isTrue);
+      client.close();
+      try {
+        await pending;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(partFile.existsSync(), isFalse);
+      expect(dest.existsSync(), isFalse);
     });
   });
 }

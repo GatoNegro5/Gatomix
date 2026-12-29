@@ -193,25 +193,155 @@ Future<int> lanSendWithRetry(
   List<Duration> backoff = lanSendBackoff,
   int maxAttempts = lanSendMaxAttempts,
   Future<void> Function(Duration delay)? wait,
+  LanCancelToken? cancel,
 }) async {
   final Future<void> Function(Duration delay) pause =
       wait ?? (Duration delay) => Future<void>.delayed(delay);
   Object? lastError;
   for (var attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex++) {
+    if (cancel != null && cancel.isCancelled) {
+      throw const LanCancelledException();
+    }
     if (attemptIndex > 0) {
-      await pause(backoff[attemptIndex - 1]);
+      final Duration backoffDelay = backoff[attemptIndex - 1];
+      if (cancel != null) {
+        await cancel.delay(backoffDelay);
+        if (cancel.isCancelled) throw const LanCancelledException();
+      } else {
+        await pause(backoffDelay);
+      }
     }
     try {
       final int code = await attempt().timeout(timeout);
+      if (cancel != null && cancel.isCancelled) {
+        throw const LanCancelledException();
+      }
       if (code == 200 || code == 403 || attemptIndex == maxAttempts - 1) {
         return code;
       }
     } catch (e) {
+      if (cancel != null && cancel.isCancelled) {
+        throw const LanCancelledException();
+      }
       lastError = e;
       if (attemptIndex == maxAttempts - 1) rethrow;
     }
   }
   throw lastError ?? StateError('lan send');
+}
+
+/// KILL SWITCH: cancelacion cooperativa de un Job LAN. Al cancelar cierra
+/// los clientes HTTP registrados (corta la peticion en vuelo) y despierta
+/// las esperas de backoff, sin esperar al siguiente archivo.
+class LanCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _onCancel = <void Function()>[];
+  final List<Completer<void>> _sleepers = <Completer<void>>[];
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final List<void Function()> hooks = List<void Function()>.of(_onCancel);
+    _onCancel.clear();
+    for (final void Function() hook in hooks) {
+      try {
+        hook();
+      } catch (_) {}
+    }
+    for (final Completer<void> sleeper in List<Completer<void>>.of(_sleepers)) {
+      if (!sleeper.isCompleted) sleeper.complete();
+    }
+    _sleepers.clear();
+  }
+
+  /// Ejecuta [hook] al cancelar (o ya mismo si ya esta cancelado).
+  void onCancel(void Function() hook) {
+    if (_cancelled) {
+      try {
+        hook();
+      } catch (_) {}
+      return;
+    }
+    _onCancel.add(hook);
+  }
+
+  /// Espera [duration] o hasta la cancelacion, lo que ocurra primero.
+  Future<void> delay(Duration duration) async {
+    if (_cancelled || duration <= Duration.zero) return;
+    final Completer<void> sleeper = Completer<void>();
+    _sleepers.add(sleeper);
+    final Timer timer = Timer(duration, () {
+      if (!sleeper.isCompleted) sleeper.complete();
+    });
+    await sleeper.future;
+    timer.cancel();
+    _sleepers.remove(sleeper);
+  }
+}
+
+class LanCancelledException implements Exception {
+  const LanCancelledException();
+
+  @override
+  String toString() => 'LanCancelledException';
+}
+
+/// Carpeta remota real (parametro `dir` de `/api/files`) donde cae un
+/// archivo PUSH: el destino elegido mas la subcarpeta espejo [relativeFolder],
+/// igual que arma el receptor (`dir` + `rel`).
+String lanPushListDir(String? selectedRemote, String relativeFolder) {
+  final String selected = (selectedRemote == null || selectedRemote.isEmpty)
+      ? lanMusicRootToken
+      : selectedRemote;
+  final String rel = relativeFolder
+      .replaceAll('\\', '/')
+      .replaceAll(RegExp(r'^/+|/+$'), '');
+  if (rel.isEmpty) return selected;
+  final String base = lanStripRoot(
+    selected,
+  ).replaceAll('\\', '/').replaceAll(RegExp(r'^/+|/+$'), '');
+  if (base.isEmpty) return rel;
+  return '$base/$rel';
+}
+
+/// Lista `GET /api/files?dir=[dir]` del receptor. Ante error o respuesta
+/// distinta de 200 devuelve vacio: no se salta nada y se envia como antes.
+Future<List<dynamic>> lanFetchRemoteFileList(
+  http.Client client,
+  String ip,
+  int port,
+  String dir, {
+  Duration timeout = const Duration(seconds: 4),
+}) async {
+  try {
+    final http.Response response = await client
+        .get(
+          Uri.parse(
+            'http://$ip:$port/api/files?dir=${Uri.encodeComponent(dir)}',
+          ),
+        )
+        .timeout(timeout);
+    if (response.statusCode != 200) return <dynamic>[];
+    final Object? decoded = jsonDecode(response.body);
+    if (decoded is List) return decoded;
+  } catch (_) {}
+  return <dynamic>[];
+}
+
+/// PUSH no destructivo: no se suben bytes si el archivo ya esta en la lista
+/// remota de SU carpeta destino con tamano > 0 y `ow=0` (misma regla que el
+/// salto existente). Los `.lrc` nunca se saltan (aproximada -> confirmada).
+bool lanPushSkipBytes({
+  required Iterable<dynamic> remote,
+  required String fileName,
+  required bool overwrite,
+  required bool isLrc,
+}) {
+  if (overwrite || isLrc) return false;
+  return lanRemoteHas(remote, fileName) &&
+      lanRemoteHasNonEmpty(remote, fileName);
 }
 
 /// 3.1.07: un intento de subida (escritorio). Arma el multipart en cada
@@ -540,6 +670,52 @@ Future<bool> lanSendMetaBackfill(
   return true;
 }
 
+/// Sin datos del emisor durante este tiempo, la subida se da por cortada.
+const Duration lanUploadIdleTimeout = Duration(seconds: 20);
+
+/// Copia [part] a [sink]. Lanza si el stream falla o si pasan [idleTimeout]
+/// sin recibir datos (conexion cortada que el socket no avisa).
+Future<void> lanPipeUploadPart(
+  Stream<List<int>> part,
+  IOSink sink, {
+  Duration idleTimeout = lanUploadIdleTimeout,
+}) async {
+  final Completer<void> done = Completer<void>();
+  Timer? idle;
+  void arm() {
+    idle?.cancel();
+    idle = Timer(idleTimeout, () {
+      if (!done.isCompleted) {
+        done.completeError(TimeoutException('lan upload idle'));
+      }
+    });
+  }
+
+  arm();
+  final StreamSubscription<List<int>> sub = part.listen(
+    (List<int> chunk) {
+      arm();
+      sink.add(chunk);
+    },
+    onError: (Object e, StackTrace st) {
+      if (!done.isCompleted) done.completeError(e, st);
+    },
+    onDone: () {
+      if (!done.isCompleted) done.complete();
+    },
+    cancelOnError: true,
+  );
+  try {
+    await done.future;
+    await sink.flush();
+  } finally {
+    idle?.cancel();
+    try {
+      await sub.cancel();
+    } catch (_) {}
+  }
+}
+
 /// Resuelve escritura no destructiva en `POST /api/upload`. Si el archivo ya
 /// existe con tamanio > 0 y `overwrite == false`, drena el stream sin tocar
 /// disco, pero conserva la ruta de los `.mp3` en [receivedMp3] y su carpeta
@@ -550,6 +726,7 @@ Future<bool> lanReceiveUploadFile({
   required bool overwrite,
   required List<String> receivedMp3,
   required Set<String> receivedDirs,
+  Duration idleTimeout = lanUploadIdleTimeout,
 }) async {
   final File dest = File(savePath);
   final bool destExists = dest.existsSync();
@@ -567,10 +744,22 @@ Future<bool> lanReceiveUploadFile({
     return false;
   }
   // 3.1.05: escritura atomica; un .part viejo se sobrescribe.
+  // KILL SWITCH: si el emisor corta el cuerpo (o deja de enviar), se cierra
+  // y borra el temporal; nunca se renombra un archivo final parcial.
   final File tmp = File('$savePath$lanPartSuffix');
   final IOSink sink = tmp.openWrite();
-  await part.pipe(sink);
-  await sink.close();
+  try {
+    await lanPipeUploadPart(part, sink, idleTimeout: idleTimeout);
+    await sink.close();
+  } catch (_) {
+    try {
+      await sink.close();
+    } catch (_) {}
+    try {
+      if (tmp.existsSync()) tmp.deleteSync();
+    } catch (_) {}
+    rethrow;
+  }
   await tmp.rename(savePath);
   receivedDirs.add(dest.parent.path);
   if (savePath.toLowerCase().endsWith('.mp3')) {
@@ -641,6 +830,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
   bool _isTransferring = false;
   bool _cancelRequested = false;
+  LanCancelToken? _jobCancel;
   bool _overwriteExisting = false;
   bool _isPushMode = true;
   bool _sendKaraoke = true; // 3.1.15: enviar/extraer tambien los _K.mp3
@@ -2162,6 +2352,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     setState(() {
       _isTransferring = true;
       _cancelRequested = false;
+      _jobCancel = LanCancelToken();
       _transferProgress = 0.0;
       _currentFileIndex = 0;
       _successfulTransfers = 0;
@@ -2200,6 +2391,11 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
       final localBaseDirPath = Directory(_selectedLocalPath!).path;
 
       final http.Client lanClient = http.Client(); // 3.1.05: Keep-Alive
+      // KILL SWITCH: cerrar el cliente corta la peticion HTTP en vuelo.
+      _jobCancel?.onCancel(lanClient.close);
+      final LanCancelToken? pushCancel = _jobCancel;
+      // Lista remota por carpeta destino real (cache por carpeta).
+      final Map<String, List<dynamic>> remoteByDir = <String, List<dynamic>>{};
       final Stopwatch lanWatch = Stopwatch()..start();
       int sentBytes = 0;
       final List<Map<String, Object?>> skippedMeta = <Map<String, Object?>>[];
@@ -2226,10 +2422,37 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         });
 
         final bool isLrc = fileName.toLowerCase().endsWith('.lrc');
-        if (lanRemoteHas(_currentRemoteFiles, fileName)) {
-          if (!_overwriteExisting &&
-              !isLrc &&
-              lanRemoteHasNonEmpty(_currentRemoteFiles, fileName)) {
+        // Con destino "Musica (raiz)" (ROOT) la lista remota cargada es la de
+        // la raiz; se consulta la subcarpeta destino real de este archivo.
+        final String destDir = lanPushListDir(
+          _selectedRemotePath,
+          relativeFolder,
+        );
+        final String selectedDir = _selectedRemotePath ?? lanMusicRootToken;
+        List<dynamic> remoteHere = _currentRemoteFiles;
+        if (destDir != selectedDir) {
+          final List<dynamic>? cached = remoteByDir[destDir];
+          if (cached != null) {
+            remoteHere = cached;
+          } else {
+            remoteHere = await lanFetchRemoteFileList(
+              lanClient,
+              _selectedDeviceIp!,
+              _restPort,
+              destDir,
+            );
+            if (_cancelRequested) break;
+            remoteByDir[destDir] = remoteHere;
+          }
+        }
+        final bool skipBytes = lanPushSkipBytes(
+          remote: remoteHere,
+          fileName: fileName,
+          overwrite: _overwriteExisting,
+          isLrc: isLrc,
+        );
+        if (skipBytes || lanRemoteHas(remoteHere, fileName)) {
+          if (skipBytes) {
             setState(() {
               _currentLog = "⏩ SALTADO (Ya existe): $fileName";
               if (_lanMobile) {
@@ -2289,7 +2512,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               final int status = response.statusCode;
               await response.stream.drain<void>();
               return status;
-            });
+            }, cancel: pushCancel);
             final LanFileResult result = lanClassifyStatus(code);
             if (result == LanFileResult.copied) {
               _successfulTransfers++;
@@ -2309,6 +2532,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               }
             }
           } catch (_) {
+            if (_cancelRequested) break;
             _failedTransfers++;
             _retryPush.add(file);
             _currentLog = 'Falló el envío: $fileName';
@@ -2333,6 +2557,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
             );
             final int code = await lanSendWithRetry(
               () => lanUploadOnce(lanClient, uploadUri, file.path),
+              cancel: pushCancel,
             );
             if (code == 200) {
               _successfulTransfers++;
@@ -2341,6 +2566,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               _skippedTransfers++;
             }
           } catch (_) {
+            if (_cancelRequested) break;
             _skippedTransfers++;
           }
         }
@@ -2410,6 +2636,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
       final localDir = Directory(_selectedLocalPath!);
       final HttpClient client = HttpClient(); // 3.1.05: Keep-Alive
+      _jobCancel?.onCancel(() => client.close(force: true));
       // 3.1.17: BPM de `/api/files` por pista recibida (ruta local).
       final Map<String, Object?> pulledBpm = <String, Object?>{};
       final Map<String, Object?> pulledBl = <String, Object?>{};
@@ -2567,6 +2794,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
             _skippedTransfers++;
           }
         } catch (_) {
+          if (_cancelRequested) break;
           if (_lanMobile) {
             _failedTransfers++;
             _retryPull.add('$fileName');
@@ -2763,7 +2991,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                 const SizedBox(height: 25),
                 if (_isTransferring)
                   ElevatedButton(
-                    onPressed: () => setState(() => _cancelRequested = true),
+                    onPressed: () {
+                      _jobCancel?.cancel();
+                      setState(() => _cancelRequested = true);
+                    },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.redAccent,
                     ),
