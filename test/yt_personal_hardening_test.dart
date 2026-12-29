@@ -116,11 +116,14 @@ void main() {
     });
 
     test('pasa --js-runtimes deno:<ruta> solo cuando deno existe', () {
-      final File fakeDeno = File('${tempRoot.path}${Platform.pathSeparator}deno.exe')
+      // Nombre y separador segun el SO real: en Linux CI la ruta temporal usa '/'.
+      final bool hostWindows = Platform.isWindows;
+      final String denoName = hostWindows ? 'deno.exe' : 'deno';
+      final File fakeDeno = File('${tempRoot.path}${Platform.pathSeparator}$denoName')
         ..writeAsStringSync('stub');
       final String? resolved = ytResolveDenoExecutable(
         appDataDir: tempRoot.path,
-        isWindows: true,
+        isWindows: hostWindows,
       );
       expect(resolved, fakeDeno.absolute.path);
 
