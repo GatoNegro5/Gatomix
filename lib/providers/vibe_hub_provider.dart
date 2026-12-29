@@ -17,7 +17,10 @@ import '../core/brand_paths.dart'
 import '../core/dj_trace.dart' show djTrace;
 import '../core/fiesta_dance.dart';
 import '../core/fiesta_dance_store.dart';
-import '../core/gatomix_store.dart' show warmTrackDnaFor;
+import '../core/bpm_backfill_worker.dart'
+    show fillTrackDnaIfStale, measureAndStampBpm, stampBackfill;
+import '../core/gatomix_store.dart'
+    show TrackDnaEntry, saveTrackDna, warmTrackDnaFor;
 import '../core/track_energy.dart' show EnergyScale;
 import '../core/folder_sets.dart';
 import '../core/gatomix_radio.dart' show warmHarmonicDna, kDnaWarmWait;
@@ -43,6 +46,7 @@ import 'curator_provider.dart';
 import 'dj_ui_provider.dart'
     show DjMode, DjUiState, djUiPath, djUiProvider, readDjUi;
 import 'livedj_provider.dart';
+import 'pipeline_provider.dart' show HeavyWorkGate;
 import 'session_provider.dart';
 import '../core/radio/loose_genre_action_port.dart';
 import '../features/estaciones/loose_change_genre_action.dart';
@@ -311,6 +315,32 @@ bool debugDescubreQueueWatch = false;
 /// #11A Solo pruebas: enciende el seguimiento de la sesion restaurada.
 @visibleForTesting
 bool debugResumeTracker = false;
+
+/// #11B: lo medido de una nueva de DESCUBRE antes de entrar a la cola.
+typedef DiscoveryPreDnaSample = ({
+  double bpm,
+  TrackDnaEntry dna,
+  double? danceProb,
+});
+
+/// #11B Solo pruebas: medidor determinista de BPM + ADN (y bailable) de una
+/// nueva de DESCUBRE. null = medicion fallida. El Hub guarda el resultado
+/// en el store con los mismos helpers del backfill.
+@visibleForTesting
+Future<DiscoveryPreDnaSample?> Function(String path)? debugDiscoveryPreDna;
+
+/// #11B Solo pruebas: tope de espera de la medicion previa.
+@visibleForTesting
+Duration? debugDiscoveryPreDnaTimeout;
+
+/// #11B: tope de espera de la medicion previa de UNA nueva de DESCUBRE.
+const Duration kDiscoveryPreDnaTimeout = Duration(seconds: 20);
+
+/// #11B: bajo `flutter test` (MP3 de mentira, sin Rust) la medicion previa
+/// solo corre con [debugDiscoveryPreDna].
+bool get _discoveryPreDnaOn =>
+    debugDiscoveryPreDna != null ||
+    !Platform.environment.containsKey('FLUTTER_TEST');
 
 /// 3.1.72 Radio Descubrimiento: 1 tema nuevo cada [kDiscoveryEvery] pistas
 /// de la cola (2 locales y 1 nueva).
@@ -3980,6 +4010,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         _stationsDoc.stations[stationId]?.subGenresChecked ?? const <String>[];
     if (subs.isNotEmpty && !subs.contains(subGenreId)) return;
     if (debugStationPlay != null) return;
+    if (_discoveryPreDnaOn) {
+      unawaited(
+        _injectAcceptedMeasured(stationId, path).catchError((Object _) {}),
+      );
+      return;
+    }
     ref.read(liveDjProvider.notifier).addAllTracks(<File>[File(path)]);
   }
 
@@ -4664,6 +4700,139 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     return run;
   }
 
+  /// #11B: nuevas cuya medicion previa fallo en esta sesion.
+  final Set<String> _preDnaFailed = <String>{};
+
+  bool _hasPreDna(String p) {
+    if (memoryBpm(p) <= 0) return false;
+    try {
+      return radioEnergyDnaOf(p)?.energyLevel != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// #11B: deja BPM y ADN de [p] guardados en el store antes de calcular su
+  /// posicion en la cola. Mismo pipeline Rust del backfill
+  /// ([measureAndStampBpm] + [fillTrackDnaIfStale], un trabajo pesado a la
+  /// vez). Con [dance] tambien mide la probabilidad bailable (regla doble de
+  /// Musica del Momento). Nunca lanza; false si no se pudo medir a tiempo.
+  Future<bool> _ensureDiscoveryPreDna(String p, {bool dance = false}) async {
+    bool danceOk() {
+      if (!dance) return true;
+      try {
+        return FiestaFeatureCache.peekProb(p) != null;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (_hasPreDna(p) && danceOk()) return true;
+    final String k = stationPathKey(p);
+    if (_preDnaFailed.contains(k)) return false;
+    bool expired = false;
+    Future<void> run() async {
+      final Future<DiscoveryPreDnaSample?> Function(String)? fake =
+          debugDiscoveryPreDna;
+      if (fake != null) {
+        final DiscoveryPreDnaSample? s = await fake(p);
+        if (s == null || expired) return;
+        final double bpm = TrackTags.musicalBpm(s.bpm);
+        if (bpm <= 0) return;
+        stampBackfill(p, bpm);
+        TrackTags.rememberBpm(p, bpm);
+        await saveTrackDna(p, s.dna);
+        final double? prob = s.danceProb;
+        if (prob != null) {
+          FiestaFeatureCache.put(p, const <String, double>{}, prob, 0);
+          await FiestaFeatureCache.flush();
+        }
+        return;
+      }
+      if (memoryBpm(p) <= 0) {
+        final double bpm = TrackTags.musicalBpm(
+          await HeavyWorkGate.run('bpm-backfill', () => measureAndStampBpm(p)),
+        );
+        if (bpm <= 0) return;
+        TrackTags.rememberBpm(p, bpm);
+      }
+      if (expired) return;
+      if (!_hasPreDna(p)) await fillTrackDnaIfStale(p);
+      if (expired) return;
+      if (!danceOk()) {
+        await analyzeFiestaFeatures(p, offMain: true);
+        await FiestaFeatureCache.flush();
+      }
+    }
+
+    try {
+      await run().timeout(
+        debugDiscoveryPreDnaTimeout ?? kDiscoveryPreDnaTimeout,
+        onTimeout: () {
+          expired = true;
+        },
+      );
+    } catch (_) {}
+    final bool ok = !expired && _hasPreDna(p) && danceOk();
+    if (!ok) _preDnaFailed.add(k);
+    return ok;
+  }
+
+  /// #11B: solo las nuevas que ya tienen (o acaban de medir) BPM y ADN. Las
+  /// que fallan se omiten y quedan pendientes en DESCUBRE.
+  Future<List<String>> _preDnaReady(String key, List<String> paths) async {
+    try {
+      await warmTrackDnaFor(paths);
+      EnergyScale.load();
+      preloadQueueBpmFromStore(paths);
+    } catch (_) {}
+    final bool doubleRule = internetDoubleRuleFor(key);
+    final Map<String, CuratorEntry> byFile = <String, CuratorEntry>{
+      if (doubleRule)
+        for (final CuratorEntry e in ref.read(curatorProvider).entries)
+          stationPathKey(e.file): e,
+    };
+    final List<String> out = <String>[];
+    for (final String p in paths) {
+      if (_disposed) return <String>[];
+      if (doubleRule) {
+        final CuratorEntry? e = byFile[stationPathKey(p)];
+        final MapEntry<String, String>? sub = e == null
+            ? null
+            : stationSubOfCurator(
+                stationId: e.stationId,
+                subGenreId: e.subGenreId,
+                genre: e.genre,
+                title: e.title,
+              );
+        // Otro sub-genero: la regla doble lo deja fuera sin medirlo.
+        final InternetDoubleRule pre = internetDoubleRuleCheck(
+          key,
+          p,
+          sub: sub,
+          level: null,
+          danceProb: null,
+        );
+        if (pre == InternetDoubleRule.otherSub) continue;
+      }
+      if (await _ensureDiscoveryPreDna(p, dance: doubleRule)) out.add(p);
+    }
+    return out;
+  }
+
+  /// #11B: un tema aceptado entra a la cola con su BPM y ADN ya medidos.
+  Future<void> _injectAcceptedMeasured(String stationId, String path) async {
+    try {
+      await warmTrackDnaFor(<String>[path]);
+      EnergyScale.load();
+      preloadQueueBpmFromStore(<String>[path]);
+    } catch (_) {}
+    if (!await _ensureDiscoveryPreDna(path)) return;
+    if (_disposed) return;
+    if ((state.activeStation ?? _stationsDoc.active) != stationId) return;
+    ref.read(liveDjProvider.notifier).addAllTracks(<File>[File(path)]);
+  }
+
   Future<int> _pumpDiscoveryOnce() async {
     // 3.2.46: con origen "solo mi biblioteca" no entra nada de internet.
     if (!state.discoveryOn || !state.radioInternet) return 0;
@@ -4705,6 +4874,17 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       ..clear()
       ..addAll(fresh);
     if (ready.isEmpty || !state.discoveryOn) return 0;
+    // #11B: BPM y ADN medidos y guardados ANTES de la regla doble y del
+    // reparto, tambien cuando llega una sola nueva.
+    if (_discoveryPreDnaOn) {
+      final List<String> measured = await _preDnaReady(key, ready);
+      if (_disposed || !state.radioInternet) return 0;
+      if ((state.activeStation ?? _stationsDoc.active) != key) return 0;
+      ready
+        ..clear()
+        ..addAll(measured);
+      if (ready.isEmpty || !state.discoveryOn) return 0;
+    }
     // 2026-12-24 (Gabriel 11:21): regla doble SOLO en Musica del Momento.
     // Una nueva de Internet entra solo si su sub-genero es propio de la
     // estacion (Pop, Reggaeton, HipHop, Electronica, R&B) y no es balada
@@ -4760,31 +4940,39 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     // se elige que nueva va en cada hueco para que encaje en BPM y energia
     // con sus vecinas (sin saltos tipo 115 -> 87).
     List<String> ordered = ready;
-    if (ready.length > 1) {
-      // 2026-12-24: nivel de energia y BPM de las nuevas cargados del disco
-      // antes de repartirlas; sin ellos discoveryOrderForSlots empataba y
-      // dejaba el orden de llegada (Risk It All, balada, tras Ras Tas Tas).
-      try {
-        await warmTrackDnaFor(ready);
-        EnergyScale.load();
-        preloadQueueBpmFromStore(ready);
-      } catch (_) {}
-      try {
-        final List<String> fresh = liveDjFreshTracks(
-          ref.read(liveDjProvider).queue,
-          <File>[for (final String p in ready) File(p)],
-          ref.read(liveDjProvider).currentTrackPath,
-        ).map((File f) => f.path).toList();
-        ordered = discoveryOrderForSlots(
-          _live().queue,
-          fresh,
-          every: kDiscoveryAlternate,
-          bpmOf: memoryBpm,
-          levelOf: (String p) => radioEnergyDnaOf(p)?.energyLevel,
-        );
-      } catch (_) {
-        ordered = ready;
+    // 2026-12-24: nivel de energia y BPM de las nuevas cargados del disco
+    // antes de repartirlas; sin ellos discoveryOrderForSlots empataba y
+    // dejaba el orden de llegada (Risk It All, balada, tras Ras Tas Tas).
+    // #11B: tambien con una sola nueva (sin el atajo de `length > 1`).
+    try {
+      await warmTrackDnaFor(ready);
+      EnergyScale.load();
+      preloadQueueBpmFromStore(ready);
+    } catch (_) {}
+    try {
+      final List<String> fresh = liveDjFreshTracks(
+        ref.read(liveDjProvider).queue,
+        <File>[for (final String p in ready) File(p)],
+        ref.read(liveDjProvider).currentTrackPath,
+      ).map((File f) => f.path).toList();
+      final List<String> queue = _live().queue;
+      if (_discoveryPreDnaOn) {
+        // Vecinas de los huecos con sus datos del store en memoria.
+        final List<String> near = queue.take(fresh.length + 2).toList();
+        try {
+          await warmTrackDnaFor(near);
+          preloadQueueBpmFromStore(near);
+        } catch (_) {}
       }
+      ordered = discoveryOrderForSlots(
+        queue,
+        fresh,
+        every: kDiscoveryAlternate,
+        bpmOf: memoryBpm,
+        levelOf: (String p) => radioEnergyDnaOf(p)?.energyLevel,
+      );
+    } catch (_) {
+      ordered = ready;
     }
     return ref.read(liveDjProvider.notifier).interleaveDiscovery(<File>[
       for (final String p in ordered) File(p),
