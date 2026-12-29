@@ -171,10 +171,37 @@ class DiscoveryCandidate {
     required this.id,
     required this.title,
     this.duration,
+    this.author = '',
+    this.genre,
   });
   final String id;
   final String title;
   final Duration? duration;
+
+  /// DESCUBRE-DEDUP-EXACT-GENRE: canal de YouTube (p. ej. "Artista - Topic").
+  final String author;
+
+  /// Genero declarado por la fuente del candidato, si lo trae.
+  final String? genre;
+}
+
+/// Valida el genero de un candidato antes de bajarlo: devuelve
+/// "estacion|sub" verificado o null si no hay genero exacto verificado.
+typedef DiscoveryGenreGate =
+    Future<String?> Function(
+      DiscoveryCandidate c, {
+      required String genre,
+      String? stationId,
+      String? subGenreId,
+    });
+
+/// Artista del canal de YouTube si tiene la forma "Artista - Topic".
+String discoveryChannelArtist(String author) {
+  final RegExpMatch? m = RegExp(
+    r'^(.+?)\s+-\s+topic$',
+    caseSensitive: false,
+  ).firstMatch(author.trim());
+  return m == null ? '' : m.group(1)!.trim();
 }
 
 typedef DiscoverySearch =
@@ -196,6 +223,7 @@ class CuratorEntry {
     this.stationId,
     this.subGenreId,
     this.durationMs,
+    this.verifiedGenre,
   });
 
   final String id;
@@ -214,6 +242,10 @@ class CuratorEntry {
   /// 3.1.68: duracion del video de origen (null si no se conocia).
   final int? durationMs;
 
+  /// DESCUBRE-DEDUP-EXACT-GENRE: "estacion|sub" verificado antes de bajar
+  /// (null en temas anteriores sin verificar).
+  final String? verifiedGenre;
+
   CuratorEntry copyWith({CuratorStatus? status, String? finalPath}) =>
       CuratorEntry(
         id: id,
@@ -226,6 +258,7 @@ class CuratorEntry {
         stationId: stationId,
         subGenreId: subGenreId,
         durationMs: durationMs,
+        verifiedGenre: verifiedGenre,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -239,6 +272,7 @@ class CuratorEntry {
     if (stationId != null) 'stationId': stationId,
     if (subGenreId != null) 'subGenreId': subGenreId,
     if (durationMs != null) 'durationMs': durationMs,
+    if (verifiedGenre != null) 'verifiedGenre': verifiedGenre,
   };
 
   static CuratorEntry? fromJson(Object? raw) {
@@ -263,6 +297,9 @@ class CuratorEntry {
           ? raw['subGenreId'] as String
           : null,
       durationMs: raw['durationMs'] is int ? raw['durationMs'] as int : null,
+      verifiedGenre: raw['verifiedGenre'] is String
+          ? raw['verifiedGenre'] as String
+          : null,
     );
   }
 }
@@ -359,6 +396,7 @@ class SmartDiscoveryService {
     String? stationId,
     String? subGenreId,
     bool Function(String title)? skipTitle,
+    DiscoveryGenreGate? genreGate,
   }) async {
     if (count <= 0) return const <CuratorEntry>[];
     if (!discoveryYtAllowed()) return const <CuratorEntry>[];
@@ -380,6 +418,28 @@ class SmartDiscoveryService {
       // bajar nada: el candidato no entra a la cola.
       if (skipTitle != null && (skipTitle(c.title) || skipTitle(stem))) {
         continue;
+      }
+      // DESCUBRE-DEDUP-EXACT-GENRE: canal "- Topic" da el artista que falta.
+      final String chArtist = discoveryChannelArtist(c.author);
+      if (skipTitle != null &&
+          chArtist.isNotEmpty &&
+          !stem.contains(' - ') &&
+          skipTitle('$chArtist - $stem')) {
+        continue;
+      }
+      String? verified;
+      if (genreGate != null) {
+        try {
+          verified = await genreGate(
+            c,
+            genre: genre,
+            stationId: stationId,
+            subGenreId: subGenreId,
+          );
+        } catch (_) {
+          verified = null;
+        }
+        if (verified == null) continue;
       }
       if (genreDir != null &&
           File('$genreDir${Platform.pathSeparator}$stem.mp3').existsSync()) {
@@ -407,13 +467,28 @@ class SmartDiscoveryService {
           status: CuratorStatus.pending,
           addedAt: now().toIso8601String(),
           stationId: stationId,
-          subGenreId: subGenreId,
+          subGenreId: _verifiedSub(stationId, subGenreId, verified),
           durationMs: d?.inMilliseconds,
+          verifiedGenre: verified,
         ),
       );
     }
     return out;
   }
+}
+
+/// Si se busco con el respaldo "Todas" (o sin sub), el tema queda con el
+/// sub-genero verificado para que la cola respete los vistos.
+String? _verifiedSub(String? stationId, String? subGenreId, String? verified) {
+  if (verified == null || stationId == null) return subGenreId;
+  final int cut = verified.indexOf('|');
+  if (cut <= 0 || verified.substring(0, cut) != stationId) return subGenreId;
+  final bool generic =
+      subGenreId == null ||
+      subGenreId.isEmpty ||
+      subGenreId == 'Todas' ||
+      subGenreId.startsWith('Todas ');
+  return generic ? verified.substring(cut + 1) : subGenreId;
 }
 
 /// Busqueda real en YouTube (misma libreria que el modulo YT).
@@ -428,6 +503,7 @@ Future<List<DiscoveryCandidate>> ytDiscoverySearch(String query) async {
           id: v.id.value,
           title: v.title,
           duration: v.duration,
+          author: v.author,
         ),
     ];
   } finally {

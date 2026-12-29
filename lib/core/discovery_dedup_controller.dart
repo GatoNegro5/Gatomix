@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'id3_names.dart' show Id3Names, parseId3Names;
+
 /// 3.1.87: anti-duplicados de la Radio Descubrimiento.
 ///
 /// Huella normalizada de cada cancion (artista y titulo sin extension, sin
@@ -411,6 +413,9 @@ class DiscoveryDedupController {
     String title = '',
     String? inbox,
   }) {
+    // DESCUBRE-DEDUP-EXACT-GENRE: compuerta de genero antes de inyectar.
+    final bool Function(String path)? gate = inboxGenreBlocks;
+    if (gate != null && gate(filename)) return true;
     final String fp = normalizeTrackFingerprint(
       artist: artist,
       title: title,
@@ -502,12 +507,89 @@ class DiscoveryDedupController {
     }
   }
 
+  /// DESCUBRE-DEDUP-EXACT-GENRE: true si [path] (nueva de DESCUBRE) no tiene
+  /// el genero exacto verificado y no debe entrar a la cola. La fija el
+  /// curador; null = sin compuerta.
+  bool Function(String path)? inboxGenreBlocks;
+
+  /// DESCUBRE-DEDUP-EXACT-GENRE: rutas de la biblioteca indexadas (sin
+  /// repetir), solo para lectura.
+  List<String> get libraryPaths => List<String>.unmodifiable(_loadedPaths);
+  List<String> _loadedPaths = const <String>[];
+
+  /// DESCUBRE-DEDUP-EXACT-GENRE: suma a [path] la lectura de sus tags ID3
+  /// (artista + titulo, o titulo solo si falta artista). Un archivo con un
+  /// nombre que no dice su cancion tambien bloquea su descarga.
+  void addLibraryTags(String path, {String artist = '', required String title}) {
+    final String t = title.trim().replaceAll(RegExp(r'[\\/]'), ' ');
+    if (t.isEmpty) return;
+    String a = artist.trim().replaceAll(RegExp(r'[\\/]'), ' ');
+    if (_tagNoArtist.contains(_fpFold(a).trim())) a = '';
+    if (_tagNoTitle.hasMatch(_fpFold(t).trim())) return;
+    final String f = normalizeTrackFingerprint(artist: a, title: t);
+    if (f.isEmpty || f == normalizeTrackFingerprint(filename: path)) return;
+    _library.add(f);
+    _fpPath.putIfAbsent(f, () => path);
+    (_fpPaths[f] ??= <String>[]).add(path);
+    final String name = a.isEmpty ? t : '$a - $t';
+    final List<TrackNameKey> keys = trackNameKeys(name);
+    // Con los tags se conoce el orden artista - titulo: solo esa lectura.
+    for (final TrackNameKey k in a.isEmpty ? keys : keys.take(1)) {
+      if (k.title.isEmpty) continue;
+      (_byTitle[k.title] ??= <({Set<String> artists, String path})>[]).add((
+        artists: k.artists,
+        path: path,
+      ));
+    }
+    if (a.isNotEmpty) {
+      _fzIndex.add((keys: _fzKeys(artist: a, title: t), path: path));
+    }
+  }
+
+  /// Lee los tags de [paths] (en isolate si son muchos) y los indexa.
+  Future<void> addLibraryTagsOf(List<String> paths) async {
+    final List<String> unique = paths.toSet().toList();
+    final Future<void>? busy = _tagLoad;
+    if (busy != null) await busy;
+    final List<String> missing = <String>[
+      for (final String p in unique)
+        if (!_tagCache.containsKey(p)) p,
+    ];
+    if (missing.isNotEmpty) {
+      final Future<void> job = () async {
+        final List<List<String>> read = missing.length <= 64
+            ? _readTags(missing)
+            : await _readTagsParallel(missing);
+        for (int i = 0; i < missing.length; i++) {
+          _tagCache[missing[i]] = (artist: read[i][0], title: read[i][1]);
+        }
+      }();
+      _tagLoad = job.catchError((Object _) {});
+      try {
+        await job;
+      } finally {
+        _tagLoad = null;
+      }
+    }
+    for (final String p in unique) {
+      final ({String artist, String title})? g = _tagCache[p];
+      if (g == null || g.title.isEmpty) continue;
+      addLibraryTags(p, artist: g.artist, title: g.title);
+    }
+  }
+
   /// Arma una sola vez el indice de la biblioteca con [loader] (listado
   /// async) y carga los descartes guardados.
-  Future<void> ensureLibrary(Future<List<String>> Function() loader) {
+  Future<void> ensureLibrary(
+    Future<List<String>> Function() loader, {
+    bool readTags = false,
+  }) {
     return _libraryLoad ??= () async {
       try {
-        await addLibraryPaths(await loader());
+        final List<String> all = await loader();
+        _loadedPaths = all.toSet().toList();
+        await addLibraryPaths(all);
+        if (readTags) await addLibraryTagsOf(_loadedPaths);
       } catch (_) {}
       await loadDiscards();
       _libraryReady = true;
@@ -859,4 +941,151 @@ bool _fzMatch(_FzKey a, _FzKey b) {
   }
   if (!_fzNear(aa.principal, ba.principal, artist: true)) return false;
   return _fzNear(a.title.text, b.title.text, artist: false);
+}
+
+// ---- DESCUBRE-DEDUP-EXACT-GENRE: lectura de tags ID3 de la biblioteca ----
+
+final Map<String, ({String artist, String title})> _tagCache =
+    <String, ({String artist, String title})>{};
+
+const Set<String> _tagNoArtist = <String>{
+  'unknown',
+  'unknown artist',
+  'desconocido',
+  'artista desconocido',
+  'various',
+  'various artists',
+  'varios',
+  'va',
+};
+
+final RegExp _tagNoTitle = RegExp(r'^(?:track|pista|audiotrack)?\s*\d{1,3}$');
+
+Future<void>? _tagLoad;
+
+/// Cuatro isolates leen a la vez: el disco frio tarda menos.
+Future<List<List<String>>> _readTagsParallel(List<String> paths) async {
+  final int size = (paths.length / 4).ceil();
+  final List<Future<List<List<String>>>> jobs = <Future<List<List<String>>>>[];
+  for (int i = 0; i < paths.length; i += size) {
+    final int end = i + size < paths.length ? i + size : paths.length;
+    jobs.add(_readTagsIsolate(paths.sublist(i, end)));
+  }
+  final List<List<List<String>>> parts = await Future.wait(jobs);
+  return <List<String>>[for (final List<List<String>> p in parts) ...p];
+}
+
+Future<List<List<String>>> _readTagsIsolate(List<String> paths) =>
+    Isolate.run(() => _readTags(paths));
+
+List<List<String>> _readTags(List<String> paths) => <List<String>>[
+  for (final String p in paths) _readTag(p),
+];
+
+int _tagSafe(List<int> b, int o) =>
+    ((b[o] & 0x7f) << 21) |
+    ((b[o + 1] & 0x7f) << 14) |
+    ((b[o + 2] & 0x7f) << 7) |
+    (b[o + 3] & 0x7f);
+
+/// [artista, titulo] de [path]. Recorre solo las cabeceras de los frames y
+/// salta la caratula; decodifica con [parseId3Names]. Solo lectura.
+List<String> _readTag(String path) {
+  final String lower = path.toLowerCase();
+  if (!lower.endsWith('.mp3') && !lower.endsWith('.aac')) {
+    return const <String>['', ''];
+  }
+  RandomAccessFile? f;
+  try {
+    final RandomAccessFile raf = File(path).openSync();
+    f = raf;
+    final List<int> pre = raf.readSync(8192);
+    List<int> at(int off, int n) {
+      if (off + n <= pre.length) return pre.sublist(off, off + n);
+      raf.setPositionSync(off);
+      return raf.readSync(n);
+    }
+
+    final List<int> head = pre.length < 10 ? pre : pre.sublist(0, 10);
+    if (head.length == 10 &&
+        head[0] == 0x49 &&
+        head[1] == 0x44 &&
+        head[2] == 0x33 &&
+        head[3] >= 2 &&
+        head[3] <= 4) {
+      final int ver = head[3];
+      final int flags = head[5];
+      final int size = _tagSafe(head, 6);
+      final int end = 10 + size;
+      Id3Names n = const Id3Names();
+      if (size > 0 && size <= 8 * 1024 * 1024) {
+        if ((flags & 0xc0) != 0) {
+          n = parseId3Names(<int>[...head, ...at(10, size)]);
+        } else {
+          final int hl = ver == 2 ? 6 : 10;
+          final List<int> kept = <int>[];
+          int found = 0;
+          int pos = 10;
+          while (pos + hl <= end && found < 2) {
+            final List<int> h = at(pos, hl);
+            if (h.length < hl || h[0] == 0) break;
+            final int idLen = ver == 2 ? 3 : 4;
+            final String id = latin1.decode(h.sublist(0, idLen));
+            final int len = ver == 2
+                ? (h[3] << 16) | (h[4] << 8) | h[5]
+                : ver == 4
+                ? _tagSafe(h, 4)
+                : (h[4] << 24) | (h[5] << 16) | (h[6] << 8) | h[7];
+            if (len < 0 || pos + hl + len > end) break;
+            if (len < 4096 &&
+                (id == 'TIT2' || id == 'TPE1' || id == 'TT2' || id == 'TP1')) {
+              kept
+                ..addAll(h)
+                ..addAll(at(pos + hl, len));
+              found++;
+            }
+            pos += hl + len;
+          }
+          final int k = kept.length;
+          n = parseId3Names(<int>[
+            head[0],
+            head[1],
+            head[2],
+            ver,
+            head[4],
+            0,
+            (k >> 21) & 0x7f,
+            (k >> 14) & 0x7f,
+            (k >> 7) & 0x7f,
+            k & 0x7f,
+            ...kept,
+          ]);
+        }
+      }
+      if (n.title.isNotEmpty) return <String>[n.artist, n.title];
+    }
+    final int total = f.lengthSync();
+    if (total >= 128) {
+      f.setPositionSync(total - 128);
+      final List<int> tail = f.readSync(128);
+      if (tail.length == 128 &&
+          tail[0] == 0x54 &&
+          tail[1] == 0x41 &&
+          tail[2] == 0x47) {
+        String cut(int a) {
+          final List<int> b = tail.sublist(a, a + 30);
+          final int z = b.indexOf(0);
+          return latin1.decode(z < 0 ? b : b.sublist(0, z)).trim();
+        }
+        return <String>[cut(33), cut(3)];
+      }
+    }
+  } catch (_) {
+    return const <String>['', ''];
+  } finally {
+    try {
+      f?.closeSync();
+    } catch (_) {}
+  }
+  return const <String>['', ''];
 }

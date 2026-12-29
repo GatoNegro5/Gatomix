@@ -10,13 +10,27 @@ import '../core/discovery_dedup_controller.dart';
 import '../core/audio_path.dart' show audioPathFoldsCase, sameAudioPath;
 import '../core/folder_router.dart'
     show
+        ExternalGenre,
         PlaceResult,
         kPorClasificar,
+        lookupArtistGenre,
         placeTrackGroup,
         regenialRoot,
         routeIntoRegenial;
 import '../core/genre_stations.dart'
-    show isStationSub, registerSavedTrack, stationSaveDir, stationSubOf;
+    show
+        TrackGenre,
+        TrackGenreClassifier,
+        TrackTagHint,
+        isHiddenFallbackSub,
+        isStationSub,
+        registerSavedTrack,
+        stationFold,
+        stationSaveDir,
+        stationSubOf,
+        stationSubOfCanonical,
+        stationTrackGenre,
+        universalStation;
 import '../core/library_guard.dart' show libraryWriteBlocked;
 import '../core/lyric_files.dart' show lrcPathForAudio;
 import '../core/mode_session.dart'
@@ -133,7 +147,309 @@ Future<void> ensureDiscoveryLibrary(
     for (final String p in all)
       if (!p.replaceAll('\\', '/').toLowerCase().startsWith(pre)) p,
   ];
-});
+}, readTags: true);
+
+// ---- DESCUBRE-DEDUP-EXACT-GENRE: genero exacto antes de bajar e inyectar ----
+
+/// Solo pruebas: enciende la compuerta de genero exacto bajo flutter test.
+/// En la app real siempre esta encendida.
+@visibleForTesting
+bool debugDiscoveryGenreGate = false;
+
+bool discoveryGenreGateOn() =>
+    debugDiscoveryGenreGate || Platform.environment['FLUTTER_TEST'] != 'true';
+
+/// Genero activo pedido: estacion y sub canonico (null = estacion completa).
+typedef DiscoveryTarget = ({String station, String? sub});
+
+String _gWords(String s) =>
+    stationFold(s).replaceAll(RegExp(r'[^a-z0-9&]+'), ' ').trim();
+
+MapEntry<String, String>? _folderGenre(String folder) {
+  final List<String> parts = folder
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((String s) => s.trim().isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return null;
+  if (parts.length >= 2) {
+    final MapEntry<String, String>? c = stationSubOfCanonical(
+      parts[parts.length - 2],
+      parts.last,
+    );
+    if (c != null) return c;
+  }
+  return stationSubOf(parts.join('/'));
+}
+
+/// Genero activo que pide la descarga. null si no se reconoce.
+DiscoveryTarget? discoveryTargetOf({
+  required String genre,
+  String? stationId,
+  String? subGenreId,
+}) {
+  if (stationId != null && universalStation(stationId) != null) {
+    final String? s = subGenreId;
+    if (s != null && isStationSub(stationId, s) && !isHiddenFallbackSub(s)) {
+      return (station: stationId, sub: s);
+    }
+    return (station: stationId, sub: null);
+  }
+  final String raw = stationId != null && stationId.startsWith('g:')
+      ? stationId.substring(2)
+      : genre;
+  final MapEntry<String, String>? m = _folderGenre(raw);
+  if (m == null) return null;
+  return (station: m.key, sub: isHiddenFallbackSub(m.value) ? null : m.value);
+}
+
+/// Palabras de genero explicitas que el lexico no cubre.
+const List<List<String>> _extraGenreWords = <List<String>>[
+  <String>['momento', 'HipHop', 'hip hop'],
+  <String>['momento', 'HipHop', 'hiphop'],
+  <String>['momento', 'Electrónica', 'edm'],
+  <String>['momento', 'R&B', 'r&b'],
+  <String>['momento', 'R&B', 'rnb'],
+  <String>['tropical', 'Cumbia', 'cumbias'],
+  <String>['tropical', 'Bachatas', 'bachatas'],
+  <String>['tropical', 'Merengue', 'merengues'],
+  <String>['cuchilleras', 'Vallenatos', 'vallenatos'],
+  <String>['cuchilleras', 'Boleros', 'boleros'],
+];
+
+final RegExp _gYear = RegExp(r'[\(\[]\s*(?:19[5-9]|20[0-4])\d\s*[\)\]]');
+
+/// Genero leido del nombre del candidato (artista del lexico o palabra de
+/// genero). Nunca por ano solo ni por BPM. null = sin evidencia.
+TrackGenre? discoveryNameGenre(String title) {
+  final String t = title.replaceAll(RegExp(r'[\\/]'), ' ').trim();
+  if (t.isEmpty) return null;
+  final String noYear = t.replaceAll(_gYear, ' ');
+  final TrackGenre base = TrackGenreClassifier.classify('$noYear.mp3');
+  if (base.known && base.level <= 2) {
+    final TrackGenre full = TrackGenreClassifier.classify('$t.mp3');
+    return full.known && full.level <= 2 ? full : base;
+  }
+  final String words = ' ${_gWords(noYear)} ';
+  for (final List<String> k in _extraGenreWords) {
+    if (words.contains(' ${k[2]} ')) return TrackGenre(k[0], k[1], 2);
+  }
+  return null;
+}
+
+/// Genero de una etiqueta declarada o externa (iTunes/Deezer). Los genericos
+/// como "Latin" o "unknown" no cuentan.
+TrackGenre? discoveryLabelGenre(String? label, {int? year, String title = ''}) {
+  final String l = (label ?? '').replaceAll(RegExp(r'[\\/]'), ' ').trim();
+  if (l.isEmpty) return null;
+  final MapEntry<String, String>? m = stationSubOf(l);
+  if (m == null) return null;
+  final String t = title.replaceAll(RegExp(r'[\\/]'), ' ').trim();
+  final TrackGenre g = TrackGenreClassifier.classify(
+    '${t.isEmpty ? 'tema' : t}.mp3',
+    tags: TrackTagHint(genre: l, year: year),
+  );
+  return g.known && g.level == 1 ? g : TrackGenre(m.key, m.value, 1);
+}
+
+/// Coincidencia exacta: misma estacion y mismo sub-genero. Una estacion
+/// completa acepta sus sub-generos propios, nunca el cubo "Todas".
+bool discoveryGenreMatches(DiscoveryTarget target, TrackGenre g) {
+  final String? st = g.stationId;
+  final String? sub = g.subGenreId;
+  if (st == null || sub == null || g.level > 2) return false;
+  if (st != target.station || isHiddenFallbackSub(sub)) return false;
+  if (!isStationSub(st, sub)) return false;
+  return target.sub == null || target.sub == sub;
+}
+
+({String artist, String title}) _splitStem(String stem, String author) {
+  final String s = stem.replaceAll(RegExp(r'\s+[\u2013\u2014|]\s+'), ' - ');
+  final int cut = s.indexOf(' - ');
+  if (cut > 0) {
+    return (
+      artist: s.substring(0, cut).trim(),
+      title: s.substring(cut + 3).trim(),
+    );
+  }
+  return (artist: discoveryChannelArtist(author), title: s.trim());
+}
+
+/// Artista de la biblioteca local -> genero de la carpeta donde vive. Voto
+/// claro (>= 2 temas y >= 75 %): evidencia propia del usuario.
+Map<String, TrackGenre> discoveryLibraryArtists(
+  Iterable<String> paths,
+  String root,
+) {
+  final String pre =
+      '${root.replaceAll('\\', '/').toLowerCase().replaceAll(RegExp(r'/+$'), '')}/';
+  final Map<String, Map<String, int>> votes = <String, Map<String, int>>{};
+  final Map<String, TrackGenre> folders = <String, TrackGenre>{};
+  for (final String raw in paths) {
+    final String p = raw.replaceAll('\\', '/');
+    if (!p.toLowerCase().startsWith(pre)) continue;
+    final int cut = p.lastIndexOf('/');
+    if (cut < pre.length) continue;
+    final String dir = p.substring(0, cut);
+    final String name = p.substring(cut + 1);
+    if (RegExp(r'_[kK]\.').hasMatch(name) || !name.contains(' - ')) continue;
+    final TrackGenre g = folders[dir] ??= stationTrackGenre(
+      '$dir/0.mp3',
+      root: root,
+    );
+    if (!g.known) continue;
+    final String a = _gWords(name.substring(0, name.indexOf(' - ')));
+    if (a.length < 2) continue;
+    final Map<String, int> v = votes[a] ??= <String, int>{};
+    final String k = '${g.stationId}|${g.subGenreId}';
+    v[k] = (v[k] ?? 0) + 1;
+  }
+  final Map<String, TrackGenre> out = <String, TrackGenre>{};
+  votes.forEach((String a, Map<String, int> v) {
+    int total = 0;
+    MapEntry<String, int>? top;
+    for (final MapEntry<String, int> e in v.entries) {
+      total += e.value;
+      if (top == null || e.value > top.value) top = e;
+    }
+    if (top == null || total < 2 || top.value / total < 0.75) return;
+    final List<String> k = top.key.split('|');
+    out[a] = TrackGenre(k[0], k[1], 2);
+  });
+  return out;
+}
+
+/// Evidencia local del candidato: declarado, nombre, canal y biblioteca.
+List<TrackGenre> _localGenreEvidence(
+  String title, {
+  String author = '',
+  String? declared,
+  Map<String, TrackGenre> library = const <String, TrackGenre>{},
+}) {
+  final List<TrackGenre> out = <TrackGenre>[];
+  final ({String artist, String title}) st = _splitStem(title, author);
+  final TrackGenre? d = discoveryLabelGenre(declared, title: title);
+  if (d != null) out.add(d);
+  final bool fromChannel =
+      st.artist.isNotEmpty && st.artist == discoveryChannelArtist(author);
+  final TrackGenre? n = discoveryNameGenre(
+    fromChannel ? '${st.artist} - ${st.title}' : title,
+  );
+  if (n != null) out.add(n);
+  if (st.artist.isNotEmpty) {
+    final TrackGenre? l = library[_gWords(st.artist)];
+    if (l != null) out.add(l);
+  }
+  return out;
+}
+
+/// Veredicto sobre la evidencia: si alguna contradice el destino o no hay
+/// ninguna verificada, null. Si no, "estacion|sub".
+String? _genreVerdict(DiscoveryTarget target, List<TrackGenre> ev) {
+  String? ok;
+  for (final TrackGenre g in ev) {
+    if (!g.known) continue;
+    // Un cubo "Todas" de la misma estacion no confirma ni contradice.
+    if (g.stationId == target.station && isHiddenFallbackSub(g.subGenreId!)) {
+      continue;
+    }
+    if (!discoveryGenreMatches(target, g)) return null;
+    ok ??= '${g.stationId}|${g.subGenreId}';
+  }
+  return ok;
+}
+
+/// Crea la compuerta de genero para una busqueda. Si no hay evidencia local
+/// consulta el genero externo del artista (con tope y tiempo maximo).
+DiscoveryGenreGate discoveryGenreGate({
+  Map<String, TrackGenre> library = const <String, TrackGenre>{},
+  Future<ExternalGenre?> Function(String artist, String title)? external,
+  int maxExternal = 6,
+}) {
+  int used = 0;
+  return (
+    DiscoveryCandidate c, {
+    required String genre,
+    String? stationId,
+    String? subGenreId,
+  }) async {
+    final DiscoveryTarget? target = discoveryTargetOf(
+      genre: genre,
+      stationId: stationId,
+      subGenreId: subGenreId,
+    );
+    if (target == null) {
+      // Carpeta sin estacion: solo vale un genero declarado identico.
+      final String want = _gWords(genre);
+      final String got = _gWords(c.genre ?? '');
+      return want.isNotEmpty && got == want ? 'folder|$want' : null;
+    }
+    if ((c.genre ?? '').trim().isNotEmpty &&
+        discoveryLabelGenre(c.genre, title: c.title) == null) {
+      return null;
+    }
+    final List<TrackGenre> ev = _localGenreEvidence(
+      c.title,
+      author: c.author,
+      declared: c.genre,
+      library: library,
+    );
+    final bool decisive = ev.any(
+      (TrackGenre g) =>
+          g.known &&
+          !(g.stationId == target.station &&
+              isHiddenFallbackSub(g.subGenreId!)),
+    );
+    if (decisive) return _genreVerdict(target, ev);
+    final ({String artist, String title}) st = _splitStem(c.title, c.author);
+    if (st.artist.isEmpty || used >= maxExternal) return null;
+    used++;
+    ExternalGenre? x;
+    try {
+      x = await (external ?? lookupArtistGenre)(
+        st.artist,
+        st.title,
+      ).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    if (x == null) return null;
+    final TrackGenre? e = discoveryLabelGenre(
+      x.genre,
+      year: x.year,
+      title: c.title,
+    );
+    if (e == null) return null;
+    return _genreVerdict(target, <TrackGenre>[e]);
+  };
+}
+
+/// true si el tema [e] de DESCUBRE tiene verificado su genero exacto y
+/// puede inyectarse en la cola.
+bool discoveryEntryGenreOk(
+  CuratorEntry e, {
+  Map<String, TrackGenre> library = const <String, TrackGenre>{},
+}) {
+  final DiscoveryTarget? target = discoveryTargetOf(
+    genre: e.genre,
+    stationId: e.stationId,
+    subGenreId: e.subGenreId,
+  );
+  final String? v = e.verifiedGenre;
+  if (target == null) return v != null && v == 'folder|${_gWords(e.genre)}';
+  if (v != null) {
+    final int cut = v.indexOf('|');
+    if (cut > 0) {
+      return discoveryGenreMatches(
+        target,
+        TrackGenre(v.substring(0, cut), v.substring(cut + 1), 1),
+      );
+    }
+  }
+  return _genreVerdict(
+        target,
+        _localGenreEvidence(e.title, library: library),
+      ) !=
+      null;
+}
 
 /// Solo pruebas: archivos `persistent_lists.json` donde inyectar.
 @visibleForTesting
@@ -572,6 +888,20 @@ class CuratorNotifier extends Notifier<CuratorState> {
     _service = debugCuratorService ?? SmartDiscoveryService();
     _store = CuratorInboxStore(_service.inboxDir);
     _disposed = false;
+    // DESCUBRE-DEDUP-EXACT-GENRE: antes de inyectar en la cola, una nueva de
+    // DESCUBRE sin genero exacto verificado se queda en Revisar.
+    if (discoveryGenreGateOn()) {
+      final DiscoveryDedupController d = ref.read(discoveryDedupProvider);
+      d.inboxGenreBlocks = (String path) {
+        if (_disposed) return false;
+        for (final CuratorEntry e in state.allPending) {
+          if (sameAudioPath(e.file, path)) {
+            return !discoveryEntryGenreOk(e, library: _libraryArtists(d));
+          }
+        }
+        return false;
+      };
+    }
     ref.onDispose(() {
       _disposed = true;
       _daily?.cancel();
@@ -628,6 +958,18 @@ class CuratorNotifier extends Notifier<CuratorState> {
   }
 
   String? get _vibe => ref.read(vibeProvider).active;
+
+  Map<String, TrackGenre>? _artists;
+  int _artistsOf = -1;
+
+  Map<String, TrackGenre> _libraryArtists(DiscoveryDedupController d) {
+    final List<String> paths = d.libraryPaths;
+    if (_artists == null || _artistsOf != paths.length) {
+      _artistsOf = paths.length;
+      _artists = discoveryLibraryArtists(paths, vibeMusicRoot());
+    }
+    return _artists!;
+  }
 
   /// 3.1.67: carpeta destino de [genre]; acepta rutas canonicas relativas
   /// `<Estacion>/<Sub>` (p. ej. `Tropical/Salsa`).
@@ -700,6 +1042,9 @@ class CuratorNotifier extends Notifier<CuratorState> {
         skipTitle: (String title) =>
             dedup.blocksCandidate(filename: title) ||
             waiting.blocksCandidate(filename: title),
+        genreGate: discoveryGenreGateOn()
+            ? discoveryGenreGate(library: _libraryArtists(dedup))
+            : null,
         genre: g,
         count: count < room ? count : room,
         // 3.2.44: tampoco los ids de la lista negra (eliminados).
