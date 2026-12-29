@@ -9,9 +9,11 @@ import 'package:gatomix/providers/theme_provider.dart';
 import 'package:gatomix/ui/workspaces/dj_mode_bar.dart';
 import 'package:gatomix/ui/workspaces/livedj_bpm_badge.dart';
 import 'package:gatomix/ui/workspaces/livedj_spotify_panel.dart'
-    show spotifyStationBadge, spotifyTrackLabels;
+    show spotifyStationBadge;
 
 import '../../../shared/ui/dj_ambient_background.dart' show djAmbientSlot;
+import '../../../shared/ui/dj_desktop_host.dart'
+    show RadioLabelsOf, radioTrackLabelsFor;
 import '../../../shared/ui/dj_options_menu.dart';
 import '../../../shared/ui/dj_landscape_lyrics.dart';
 import '../logic/radio_up_next.dart';
@@ -27,8 +29,8 @@ class RadioModeView extends ConsumerWidget {
 
   final RadioHostPorts ports;
 
-  RadioRow _row(RadioUpItem it) {
-    final ({String title, String artist}) l = spotifyTrackLabels(it.path);
+  RadioRow _row(RadioUpItem it, RadioLabelsOf labelsOf) {
+    final ({String title, String artist}) l = labelsOf(it.path);
     return RadioRow(
       index: it.index,
       path: it.path,
@@ -65,17 +67,22 @@ class RadioModeView extends ConsumerWidget {
       current: s.currentTrackPath,
       upcoming: upcoming,
     );
+    final String? path =
+        s.currentTrackPath ?? (s.queue.isNotEmpty ? s.queue.first.path : null);
+    // #11C1: tags ID3 reales; mientras cargan o si faltan, el nombre.
+    final RadioLabelsOf labelsOf = radioTrackLabelsFor(ref, <String?>[
+      path,
+      ...upcoming,
+    ]);
     final List<RadioRow> rows = <RadioRow>[
-      for (final RadioUpItem it in up.after) _row(it),
+      for (final RadioUpItem it in up.after) _row(it, labelsOf),
     ];
-    final RadioRow? next = up.next == null ? null : _row(up.next!);
+    final RadioRow? next = up.next == null ? null : _row(up.next!, labelsOf);
     final int internet =
         rows.where((RadioRow r) => r.internet).length +
         ((next?.internet ?? false) ? 1 : 0);
 
-    final String? path =
-        s.currentTrackPath ?? (s.queue.isNotEmpty ? s.queue.first.path : null);
-    final ({String title, String artist}) now = spotifyTrackLabels(path);
+    final ({String title, String artist}) now = labelsOf(path);
     final bool resetOn = dj.activePersistentListKey != null;
 
     final RadioScreenModel model = RadioScreenModel(
