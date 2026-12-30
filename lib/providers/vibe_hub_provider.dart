@@ -1944,7 +1944,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         energyContinuity: true,
       );
       final bool loaded = await _startPlan(key, subGenres, plan);
-      await frozen;
+      // #CI-FIX-3293: el guardado a disco sigue en la cadena [_write] (orden
+      // serializado; [stationsSettled] lo espera), sin frenar el retorno.
+      unawaited(frozen.catchError((Object _) {}));
       if (!loaded) {
         // 3.2.58: Live DJ rechazo la cola (mezcla en curso): nada cambia y
         // la estacion queda pendiente hasta que vuelva a sonar.
@@ -3634,7 +3636,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         return 0;
       }
       await _lists.store.load();
-      await freezeActive();
+      // #CI-FIX-3293: consolidar la estacion saliente en memoria antes de
+      // armar la carpeta; su guardado a disco no frena el retorno.
+      final Future<void> frozen = freezeActive();
+      await _freezeChecked;
       ++_playEpoch;
       final _FolderUndo undo = _folderUndo();
       // La carpeta pasa a activa: la estacion no anota ni se rellena.
@@ -3647,8 +3652,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         clearFolderMessage: true,
         message: '$name: ${q.length} canciones en Shuffle',
       );
-      await _save();
-      await _saveFolder(
+      // #CI-FIX-3293: guardados encolados (cadenas [_write]/[_folderWrite]);
+      // no frenan el arranque ni el retorno.
+      unawaited(_save().catchError((Object _) {}));
+      unawaited(
+        _saveFolder(
         _folder.copyWith(
           folder: dir,
           current: q.first,
@@ -3657,11 +3665,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           active: true,
           mother: false,
         ),
+        ).catchError((Object _) {}),
       );
       if (!await _startFolder(q.first, 0, q.sublist(1))) {
         await _undoFolder(undo);
         return 0;
       }
+      unawaited(frozen.catchError((Object _) {}));
       return q.length;
     } finally {
       state = state.copyWith(busy: false);
@@ -3747,7 +3757,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         return 0;
       }
       await _lists.store.load();
-      await freezeActive();
+      // #CI-FIX-3293: consolidar la estacion saliente en memoria antes de
+      // armar la carpeta; su guardado a disco no frena el retorno.
+      final Future<void> frozen = freezeActive();
+      await _freezeChecked;
       ++_playEpoch;
       final _FolderUndo undo = _folderUndo();
       final String key = persistentFolderKey(mother);
@@ -3787,8 +3800,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         clearFolderMessage: true,
         message: '$name: $n canciones en la cola (completa)',
       );
-      await _save();
-      await _saveFolder(
+      // #CI-FIX-3293: guardados encolados (cadenas [_write]/[_folderWrite]);
+      // no frenan el arranque ni el retorno.
+      unawaited(_save().catchError((Object _) {}));
+      unawaited(
+        _saveFolder(
         _folder.copyWith(
           folder: mother,
           current: first,
@@ -3797,11 +3813,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           active: true,
           mother: true,
         ),
+        ).catchError((Object _) {}),
       );
       if (!await _startFolder(first, plan.positionMs, plan.queue)) {
         await _undoFolder(undo);
         return 0;
       }
+      unawaited(frozen.catchError((Object _) {}));
       return n;
     } finally {
       state = state.copyWith(busy: false);
