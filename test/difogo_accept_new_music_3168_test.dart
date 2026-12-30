@@ -40,6 +40,7 @@ class _FakeLiveDj extends LiveDjNotifier {
     int positionMs = 0,
     required List<File> queue,
     bool autoPlay = true,
+    bool lockOrder = false,
   }) async {
     final List<File> q = List<File>.from(queue);
     final String? cur = currentPath ?? (q.isEmpty ? null : q.removeAt(0).path);
@@ -52,7 +53,7 @@ class _FakeLiveDj extends LiveDjNotifier {
   }
 
   @override
-  void addAllTracks(List<File> files) =>
+  void addAllTracks(List<File> files, {bool preserveOrder = false}) =>
       state = state.copyWith(queue: <File>[...state.queue, ...files]);
 }
 

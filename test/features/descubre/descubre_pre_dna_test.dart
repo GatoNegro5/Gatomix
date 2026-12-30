@@ -87,7 +87,7 @@ class _Live extends LiveDjNotifier {
   }
 
   @override
-  void addAllTracks(List<File> files) {
+  void addAllTracks(List<File> files, {bool preserveOrder = false}) {
     state = state.copyWith(queue: <File>[...state.queue, ...files]);
   }
 }
@@ -282,11 +282,13 @@ void main() {
       expect(await hub.pumpDiscovery(), 2);
       expect(live.inserts.single, <String>[fuerte, suave]);
       final List<String> after = live.paths;
-      expect(after.sublist(0, 4), <String>[
+      expect(after.sublist(0, 6), <String>[
         before[0],
         fuerte,
         before[1],
+        before[2],
         suave,
+        before[3],
       ]);
       expect(
         after.where((String p) => p != suave && p != fuerte).toList(),

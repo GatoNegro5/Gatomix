@@ -2591,6 +2591,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
             currentPath: current,
             positionMs: plan.positionMs,
             queue: <File>[for (final String p in queue) File(p)],
+            // #11C2: en Radio la cola conserva su orden exacto.
+            lockOrder: _savedModeIsRadio(),
           );
       _ensureTracker();
     }
@@ -3447,7 +3449,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         await hook(pick);
       } else {
         final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
-        dj.addAllTracks(<File>[for (final String p in pick) File(p)]);
+        dj.addAllTracks(<File>[
+          for (final String p in pick) File(p),
+        ], preserveOrder: _savedModeIsRadio());
         final LiveDjState now = ref.read(liveDjProvider);
         if (!automix && !now.isPlaying && now.currentTrackPath == null) {
           await dj.togglePlayPause();

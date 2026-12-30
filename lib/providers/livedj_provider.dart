@@ -215,6 +215,14 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
 
   @visibleForTesting
   Future<void> get addSettled => _queueAddChain;
+
+  /// #11C2 Solo pruebas: corre el reorden que dispara un lote del backfill.
+  @visibleForTesting
+  void backfillBatchForTest() => _backfillBatch();
+
+  /// #11C2 Solo pruebas: la epoca del reorden quedo en null.
+  @visibleForTesting
+  bool get backfillEpochIsNullForTest => _backfillEpoch == null;
   final Set<String> _queueAddPending = <String>{};
   int _addEpoch = 0;
   // 3.1.14: BPM de las pistas sin medir mientras suena la sesion.
@@ -1780,7 +1788,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     );
   }
 
-  void addAllTracks(List<File> files) {
+  void addAllTracks(List<File> files, {bool preserveOrder = false}) {
     final Set<String> currentPaths = <String>{
       for (final File f in state.queue) audioPathKey(f.path),
       ..._queueAddPending,
@@ -1795,6 +1803,13 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       if (currentPaths.add(audioPathKey(kept.path))) newFiles.add(kept);
     }
     if (newFiles.isEmpty) return;
+    // #11C2: Radio anexa el mazo nuevo al final en el orden recibido, sin
+    // insercion armonica, barajado ni reordenado.
+    if (preserveOrder) {
+      state = state.copyWith(queue: <File>[...state.queue, ...newFiles]);
+      unawaited(_saveSnapshot());
+      return;
+    }
     if (state.mixStrategy != LiveDjMixStrategy.random) {
       state = state.copyWith(queue: <File>[...state.queue, ...newFiles]);
       _applySort();
@@ -1892,11 +1907,16 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     );
     if (fresh.isEmpty) return 0;
     final int step = every < 1 ? 1 : every;
-    int pos = _liveLockedPrefix() + step - 1;
+    final int locked = _liveLockedPrefix();
+    int pos = locked + step - 1;
+    // #11C2: hueco de mejor afinidad (energia + BPM) en una ventana proxima
+    // y sin artista repetido consecutivo; el resto de la cola no se mueve.
+    final String? playing = state.currentTrackPath;
     for (final File f in fresh) {
       if (pos > q.length) pos = q.length;
-      q.insert(pos, f);
-      pos += step;
+      final int slot = _discoverySlotFor(q, f.path, pos, locked, step, playing);
+      q.insert(slot, f);
+      pos = slot + step;
     }
     state = state.copyWith(queue: q);
     return fresh.length;
@@ -1988,12 +2008,18 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     int positionMs = 0,
     required List<File> queue,
     bool autoPlay = true,
+    // #11C2: Radio conserva el orden exacto (sin reorden del backfill).
+    bool lockOrder = false,
   }) async {
     _clearSetMode();
     if (state.isPlaying && state.currentTrackPath != null) {
       if (!await _whenNoCrossfade()) return false;
       if (state.isPlaying && state.currentTrackPath != null) {
-        return _loadStationLive(currentPath: currentPath, queue: queue);
+        return _loadStationLive(
+          currentPath: currentPath,
+          queue: queue,
+          lockOrder: lockOrder,
+        );
       }
     }
     if (_isCrossfading) return false;
@@ -2036,7 +2062,13 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       sortMode: LiveDjSortMode.manual,
     );
     // 3.2.28: la cola de la estacion queda como epoca del reorden.
-    _backfillEpoch = state.queue;
+    // #11C2: con lockOrder (Radio) la epoca queda en null: el backfill mide
+    // BPM/ADN igual, pero _backfillReorder no reordena.
+    if (lockOrder) {
+      _backfillEpoch = null;
+    } else {
+      _backfillEpoch = state.queue;
+    }
     _sessionPositionMs = pos;
     _lastSavedPositionMs = pos;
     await _saveSnapshot();
@@ -2051,6 +2083,7 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
   Future<bool> _loadStationLive({
     String? currentPath,
     required List<File> queue,
+    bool lockOrder = false,
   }) async {
     if (_isCrossfading) return false;
     final String? cur = state.currentTrackPath;
@@ -2088,7 +2121,12 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
       mixStrategy: LiveDjMixStrategy.random,
       sortMode: LiveDjSortMode.manual,
     );
-    _backfillEpoch = state.queue;
+    // #11C2: igual que loadStation: Radio deja la epoca en null.
+    if (lockOrder) {
+      _backfillEpoch = null;
+    } else {
+      _backfillEpoch = state.queue;
+    }
     if (!busy) _rememberDriftNext();
     await _saveSnapshot();
     return true;
@@ -4549,6 +4587,125 @@ int liveDjHeadIndex(List<File> queue, String? currentPath) => offAirNextIndex(
   currentPath: currentPath,
 );
 
+/// #11C2: artista normalizado desde el nombre de archivo Artista - Titulo
+/// (minusculas, sin tildes, solo el artista principal). Vacio si no hay
+/// " - " en el nombre: entonces no cuenta como repeticion.
+String _discoveryArtistKey(String path) {
+  String name = path.replaceAll('\\', '/').split('/').last;
+  final int dot = name.lastIndexOf('.');
+  if (dot > 0) name = name.substring(0, dot);
+  final int i = name.indexOf(' - ');
+  if (i <= 0) return '';
+  String a = name.substring(0, i).trim().toLowerCase();
+  const String from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const String to = 'aaaaaeeeeiiiiooooouuuunc';
+  final StringBuffer b = StringBuffer();
+  for (final int c in a.runes) {
+    final String ch = String.fromCharCode(c);
+    final int k = from.indexOf(ch);
+    b.write(k >= 0 ? to[k] : ch);
+  }
+  a = b.toString();
+  a = a
+      .split(
+        RegExp(
+          r'\s*(?:,|&|\bft\.?\b|\bfeat\.?\b|\bx\b| y )\s*',
+          caseSensitive: false,
+        ),
+      )
+      .first;
+  return a.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// #11C2: costo de vecindad de [f] en el hueco [slot] de [q]: energia
+/// primero (nivel 1-10 del ADN en memoria), luego salto relativo de BPM,
+/// como discoveryOrderForSlots. Nivel o BPM desconocido = salto medio.
+double _discoverySlotCost(List<File> q, int slot, String f, String? playing) {
+  final String? before = slot > 0
+      ? q[slot - 1].path
+      : ((playing != null && playing.isNotEmpty) ? playing : null);
+  final String? after = slot < q.length ? q[slot].path : null;
+  double pair(String a, String b) {
+    final int? la = harmonicDnaOf(a)?.energyLevel;
+    final int? lb = harmonicDnaOf(b)?.energyLevel;
+    final double e = (la == null || lb == null)
+        ? 3.0
+        : (lb - la).abs().toDouble();
+    double g = 0.5;
+    final double ba = knownBpm(a);
+    final double bb = knownBpm(b);
+    if (ba > 0 && bb > 0) g = (bb - ba).abs() / ba;
+    return e * 1000.0 + g;
+  }
+
+  return (before == null ? 0.0 : pair(before, f)) +
+      (after == null ? 0.0 : pair(f, after));
+}
+
+/// #11C2: true si poner [artist] en [slot] lo deja junto a otra del mismo
+/// artista (vecina anterior, o la que suena si es la cabeza; o siguiente).
+bool _discoveryArtistClash(
+  List<File> q,
+  int slot,
+  String artist,
+  String? playing,
+) {
+  if (artist.isEmpty) return false;
+  final String? before = slot > 0
+      ? q[slot - 1].path
+      : ((playing != null && playing.isNotEmpty) ? playing : null);
+  final String? after = slot < q.length ? q[slot].path : null;
+  if (before != null && _discoveryArtistKey(before) == artist) return true;
+  if (after != null && _discoveryArtistKey(after) == artist) return true;
+  return false;
+}
+
+/// #11C2: hueco para la nueva [f] partiendo del hueco programado [pos].
+/// 1) mejor afinidad dentro de la ventana proxima [pos - step, pos + step]
+///    despues del prefijo bloqueado [locked]; empate: el mas cercano a [pos]
+///    y luego el anterior. 2) si ese hueco repite artista consecutivo, se
+///    desplaza al hueco libre mas cercano (>= [locked]); si ninguno lo evita
+///    (un solo artista), se queda en el elegido. Nunca reordena [q].
+int _discoverySlotFor(
+  List<File> q,
+  String f,
+  int pos,
+  int locked,
+  int step,
+  String? playing,
+) {
+  final int lo = locked < 0 ? 0 : (locked > q.length ? q.length : locked);
+  final int base = pos < lo ? lo : (pos > q.length ? q.length : pos);
+  final int radius = step < 1 ? 1 : step;
+  final int from = base - radius < lo ? lo : base - radius;
+  final int to = base + radius > q.length ? q.length : base + radius;
+  int best = base;
+  double bestCost = double.infinity;
+  for (int s = from; s <= to; s++) {
+    final double c = _discoverySlotCost(q, s, f, playing);
+    if (c < bestCost - 1e-9 ||
+        ((c - bestCost).abs() <= 1e-9 &&
+            (s - base).abs() < (best - base).abs())) {
+      bestCost = c;
+      best = s;
+    }
+  }
+  final String artist = _discoveryArtistKey(f);
+  if (!_discoveryArtistClash(q, best, artist, playing)) return best;
+  final int span = q.length - lo;
+  for (int d = 1; d <= span; d++) {
+    final int left = best - d;
+    final int right = best + d;
+    if (left >= lo && !_discoveryArtistClash(q, left, artist, playing)) {
+      return left;
+    }
+    if (right <= q.length &&
+        !_discoveryArtistClash(q, right, artist, playing)) {
+      return right;
+    }
+  }
+  return best;
+}
 /// 3.2.0: pistas de la cola que una insercion automatica no toca. En un
 /// cruce la cabeza; con la precargada, hasta ella; con la rampa previa
 /// comprometida, hasta la fijada (o al menos la cabeza).
