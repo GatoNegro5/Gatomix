@@ -4638,8 +4638,12 @@ double _discoverySlotCost(List<File> q, int slot, String f, String? playing) {
     return e * 1000.0 + g;
   }
 
-  return (before == null ? 0.0 : pair(before, f)) +
+  final int count = (before == null ? 0 : 1) + (after == null ? 0 : 1);
+  if (count == 0) return 0.0;
+  final double sum = (before == null ? 0.0 : pair(before, f)) +
       (after == null ? 0.0 : pair(f, after));
+  // #CI-FIX-3172: promedio por vecino presente; los extremos no cuestan menos.
+  return sum / count;
 }
 
 /// #11C2: true si poner [artist] en [slot] lo deja junto a otra del mismo

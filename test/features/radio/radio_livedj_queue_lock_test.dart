@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/gatomix_store.dart';
 import 'package:gatomix/core/persistent_lists.dart';
+import 'package:gatomix/core/queue_bpm.dart' show knownBpm;
 import 'package:gatomix/providers/livedj_provider.dart';
 
 final String _s = Platform.pathSeparator;
@@ -25,6 +26,17 @@ class _Live extends LiveDjNotifier {
   }
 }
 
+class _LiveSeeded extends LiveDjNotifier {
+  _LiveSeeded(this.session, this.seed);
+  final String session;
+  final LiveDjState seed;
+
+  @override
+  LiveDjState build() {
+    useSessionFile(session);
+    return seed;
+  }
+}
 void main() {
   late Directory tmp;
 
@@ -346,6 +358,89 @@ void main() {
       expect(
         <String>[for (final String s in after) if (!s.contains('nueva')) s],
         <String>[for (final String p in q.sublist(1)) base(p)],
+      );
+    });
+
+    test('#CI-FIX-3172: sin BPM/ADN respeta la ranura programada aunque la '
+        'ventana incluya un extremo', () {
+      int run = 0;
+      void check({
+        required List<String> names,
+        required String? current,
+        required List<String> news,
+        required int every,
+        required List<String> want,
+      }) {
+        run++;
+        String fileName(String name) => 'r${run}_$name.mp3';
+        final List<File> q = <File>[
+          for (final String name in names) File(song(fileName(name))),
+        ];
+        final List<File> fresh = <File>[
+          for (final String name in news) File(song(fileName(name))),
+        ];
+        final String? playing =
+            current == null ? null : song(fileName(current));
+        for (final String path in <String>[
+          for (final File f in <File>[...q, ...fresh]) f.path,
+          ?playing,
+        ]) {
+          expect(knownBpm(path), 0, reason: path);
+          expect(peekTrackDna(path), isNull, reason: path);
+        }
+        final ProviderContainer c = ProviderContainer(
+          overrides: <Override>[
+            liveDjProvider.overrideWith(
+              () => _LiveSeeded(
+                '${tmp.path}${_s}sesion_$run.json',
+                LiveDjState(queue: q, currentTrackPath: playing),
+              ),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        final LiveDjNotifier n = c.read(liveDjProvider.notifier);
+        expect(c.read(liveDjProvider).currentTrackPath, playing);
+        expect(n.interleaveDiscovery(fresh, every: every), news.length);
+        expect(
+          queueOf(c),
+          <String>[for (final String name in want) fileName(name)],
+          reason: 'caso $run',
+        );
+      }
+
+      // playing == null: la ventana incluye slot 0 y slot == q.length.
+      // every 2: huecos programados 1 y 3.
+      check(
+        names: <String>['a', 'b', 'c', 'd'],
+        current: null,
+        news: <String>['n1', 'n2'],
+        every: 2,
+        want: <String>['a', 'n1', 'b', 'n2', 'c', 'd'],
+      );
+      // Con pista sonando: la ventana incluye el final de la cola.
+      check(
+        names: <String>['a', 'b', 'c'],
+        current: 'suena',
+        news: <String>['n1'],
+        every: 2,
+        want: <String>['a', 'n1', 'b', 'c'],
+      );
+      // every 3: hueco programado 2.
+      check(
+        names: <String>['a', 'b', 'c', 'd'],
+        current: null,
+        news: <String>['n1'],
+        every: 3,
+        want: <String>['a', 'b', 'n1', 'c', 'd'],
+      );
+      // Cola vacia y sin pista sonando: cero vecinos.
+      check(
+        names: <String>[],
+        current: null,
+        news: <String>['n1'],
+        every: 3,
+        want: <String>['n1'],
       );
     });
   });
