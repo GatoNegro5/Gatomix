@@ -2120,10 +2120,15 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     );
   }
 
-  Future<void> _fetchRemoteDirectoryTree(String targetIp) async {
-    setState(
-      () => _currentLog = "📡 Solicitando árbol de directorios a $targetIp...",
-    );
+  Future<void> _fetchRemoteDirectoryTree(
+    String targetIp, {
+    bool preservePushSummary = false,
+  }) async {
+    setState(() {
+      if (!preservePushSummary) {
+        _currentLog = "📡 Solicitando árbol de directorios a $targetIp...";
+      }
+    });
     try {
       final response = await http
           .get(Uri.parse('http://$targetIp:$_restPort/api/tree'))
@@ -2135,8 +2140,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           setState(() {
             folders.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
             _remoteFolderPaths = orderRemoteFolders(folders, mobile: false);
-            _currentLog =
-                "✅ Árbol remoto obtenido: ${folders.length} carpetas.";
+            if (!preservePushSummary) {
+              _currentLog =
+                  "✅ Árbol remoto obtenido: ${folders.length} carpetas.";
+            }
             if (_selectedRemotePath == null) {
               final String? sel = defaultRemoteSelection(
                 folders,
@@ -2144,10 +2151,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               );
               if (sel != null) {
                 _selectedRemotePath = sel;
-                _fetchRemoteFiles(targetIp, sel);
+                _fetchRemoteFiles(
+                  targetIp,
+                  sel,
+                  preservePushSummary: preservePushSummary,
+                );
               } else {
-                _currentLog =
-                    "⚠️ HTTP 200 OK: La app remota respondió, pero su carpeta Music está VACÍA o no diste permiso en pantalla.";
+                if (!preservePushSummary) {
+                  _currentLog =
+                      "⚠️ HTTP 200 OK: La app remota respondió, pero su carpeta Music está VACÍA o no diste permiso en pantalla.";
+                }
               }
             }
           });
@@ -2167,10 +2180,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     }
   }
 
-  Future<void> _fetchRemoteFiles(String targetIp, String remotePath) async {
+  Future<void> _fetchRemoteFiles(
+    String targetIp,
+    String remotePath, {
+    bool preservePushSummary = false,
+  }) async {
     setState(() {
       _currentRemoteFiles = [];
-      _currentLog = "📡 Solicitando metadata estructurada de $remotePath...";
+      if (!preservePushSummary) {
+        _currentLog = "📡 Solicitando metadata estructurada de $remotePath...";
+      }
     });
     try {
       final response = await http
@@ -2191,8 +2210,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
               ),
             );
             _currentRemoteFiles = jsonList;
-            _currentLog =
-                "✅ ${jsonList.length} archivos obtenidos con metadata de $remotePath.";
+            if (!preservePushSummary) {
+              _currentLog =
+                  "✅ ${jsonList.length} archivos obtenidos con metadata de $remotePath.";
+            }
           });
         }
       } else {
@@ -2855,7 +2876,11 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     });
 
     if (_selectedDeviceIp != null) {
-      _fetchRemoteDirectoryTree(_selectedDeviceIp!);
+      // #11E: el refresco automático posterior a PUSH conserva su resumen.
+      _fetchRemoteDirectoryTree(
+        _selectedDeviceIp!,
+        preservePushSummary: _isPushMode,
+      );
     }
   }
 
@@ -4305,4 +4330,62 @@ List<File> lanSyncFilesRecursively(
     }
   } catch (_) {}
   return result;
+}
+
+/// #11E: banco de pruebas que ejecuta la transferencia y el refresco reales
+/// sin iniciar servidor, radar ni escaneo de la biblioteca.
+@visibleForTesting
+class LanSyncSummaryTestDriver {
+  late _LanSyncSummaryTestState _state;
+
+  Future<void> push(List<File> files) =>
+      _state._executeTransferJob(false, onlyPush: files);
+
+  Future<void> refresh() =>
+      _state._fetchRemoteDirectoryTree(_state._selectedDeviceIp!);
+
+  void manualConnect() => _state._promptManualConnection();
+
+  void selectRemotePath(String? path) => _state._selectedRemotePath = path;
+
+  List<String> get remoteFolders => _state._remoteFolderPaths;
+
+  List<dynamic> get remoteFiles => _state._currentRemoteFiles;
+}
+
+@visibleForTesting
+class LanSyncSummaryTestHost extends LanSyncWorkspace {
+  const LanSyncSummaryTestHost({
+    super.key,
+    required this.driver,
+    required this.localPath,
+    required this.remotePath,
+    required this.remoteFiles,
+  });
+
+  final LanSyncSummaryTestDriver driver;
+  final String localPath;
+  final String? remotePath;
+  final List<dynamic> remoteFiles;
+
+  @override
+  ConsumerState<LanSyncWorkspace> createState() => _LanSyncSummaryTestState();
+}
+
+class _LanSyncSummaryTestState extends _LanSyncWorkspaceState {
+  @override
+  Future<void> _bootSequence() async {
+    final LanSyncSummaryTestHost host = widget as LanSyncSummaryTestHost;
+    host.driver._state = this;
+    _selectedDeviceIp = 'lan-test.invalid';
+    _selectedLocalPath = host.localPath;
+    _selectedRemotePath = host.remotePath;
+    _currentRemoteFiles = List<dynamic>.of(host.remoteFiles);
+  }
+
+  @override
+  Future<void> _startNetworkSweeper() async {}
+
+  @override
+  Widget build(BuildContext context) => Text(_currentLog);
 }
