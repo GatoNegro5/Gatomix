@@ -55,6 +55,9 @@ class _RadioCoverState extends State<RadioCover> {
           child: f == null
               ? fallback
               : FutureBuilder<ArtistInfo?>(
+                  // #19: al cambiar de artista se recrea el estado; si no,
+                  // FutureBuilder conserva la foto anterior mientras carga.
+                  key: ValueKey<String>(widget.artist),
                   future: f,
                   builder: (BuildContext context, AsyncSnapshot<ArtistInfo?> s) {
                     final String? p = s.data?.photoPath;

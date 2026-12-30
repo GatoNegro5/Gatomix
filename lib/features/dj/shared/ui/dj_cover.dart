@@ -56,6 +56,7 @@ class _DjCoverState extends State<DjCover> {
           child: f == null
               ? fallback
               : FutureBuilder<ArtistInfo?>(
+                  key: ValueKey<String>(widget.artist),
                   future: f,
                   builder:
                       (BuildContext context, AsyncSnapshot<ArtistInfo?> s) {

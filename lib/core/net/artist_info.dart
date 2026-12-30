@@ -57,6 +57,40 @@ String artistFromPath(String path) {
   return a.trim();
 }
 
+/// #19 Solo pruebas: GET inyectable (sin red real).
+@visibleForTesting
+Future<http.Response> Function(Uri uri)? debugArtistHttpGet;
+
+/// #19 Solo pruebas: carpeta de cache de artistas (en %TEMP%).
+@visibleForTesting
+String? debugArtistCacheDir;
+
+/// #19 Solo pruebas: olvida la cache en memoria.
+@visibleForTesting
+void debugResetArtistInfoMemory() {
+  _mem.clear();
+  _cooled.clear();
+  _failAt.clear();
+}
+
+Future<http.Response> _artistGet(Uri uri) {
+  final Future<http.Response> Function(Uri uri)? hook = debugArtistHttpGet;
+  return hook != null ? hook(uri) : http.get(uri);
+}
+
+/// #19: nombre comparable: minusculas, sin tildes y espacios simples.
+String normalizeArtistName(String s) {
+  const String from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const String to = 'aaaaaeeeeiiiiooooouuuunc';
+  final StringBuffer b = StringBuffer();
+  for (final int r in s.toLowerCase().runes) {
+    final String ch = String.fromCharCode(r);
+    final int i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 final Map<String, Future<ArtistInfo?>> _mem = {};
 final Map<String, Future<ArtistInfo?>> _cooled = {};
 final Map<String, DateTime> _failAt = {};
@@ -73,8 +107,11 @@ Directory _cacheDir() {
   final base = Platform.isWindows
       ? (Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path)
       : Directory.systemTemp.path;
+  final String? o = debugArtistCacheDir;
   final d = Directory(
-    '${ensureBrandDataDir(base).path}${Platform.pathSeparator}artists',
+    o != null && o.isNotEmpty
+        ? o
+        : '${ensureBrandDataDir(base).path}${Platform.pathSeparator}artists',
   );
   d.createSync(recursive: true);
   return d;
@@ -116,24 +153,35 @@ Future<ArtistInfo?> _fetchArtist(String a) async {
       final cached = ArtistInfo.fromJson(
         jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>,
       );
-      if (cached.photoPath == null || File(cached.photoPath!).existsSync()) {
+      // #19: una cache guardada con otro artista (busqueda sin validar) no vale.
+      if (normalizeArtistName(cached.name) == normalizeArtistName(a) &&
+          (cached.photoPath == null || File(cached.photoPath!).existsSync())) {
         return cached;
       }
     }
   } catch (_) {}
 
   try {
-    final r = await http
-        .get(
-          Uri.parse(
-            'https://api.deezer.com/search/artist?q=${Uri.encodeQueryComponent(a)}&limit=1',
-          ),
-        )
-        .timeout(const Duration(seconds: 6));
+    final r = await _artistGet(
+      Uri.parse(
+        'https://api.deezer.com/search/artist?q=${Uri.encodeQueryComponent(a)}&limit=10',
+      ),
+    ).timeout(const Duration(seconds: 6));
     if (r.statusCode != 200) return null;
     final data = (jsonDecode(r.body)['data'] as List?) ?? const [];
     if (data.isEmpty) return null;
-    final d = data.first as Map<String, dynamic>;
+    // #19: solo vale el artista cuyo nombre coincide (normalizado) con el
+    // pedido; si ninguno coincide, sin foto (nunca la de otro artista).
+    final String want = normalizeArtistName(a);
+    Map<String, dynamic>? d;
+    for (final Object? item in data) {
+      if (item is! Map<String, dynamic>) continue;
+      if (normalizeArtistName((item['name'] ?? '').toString()) == want) {
+        d = item;
+        break;
+      }
+    }
+    if (d == null) return null;
     final String shown = (d['name'] ?? a).toString();
     final int fans = (d['nb_fan'] as num?)?.toInt() ?? 0;
     final String? picUrl =
@@ -142,9 +190,9 @@ Future<ArtistInfo?> _fetchArtist(String a) async {
     String? photoPath;
     if (picUrl != null && picUrl.isNotEmpty) {
       try {
-        final img = await http
-            .get(Uri.parse(picUrl))
-            .timeout(const Duration(seconds: 8));
+        final img = await _artistGet(
+          Uri.parse(picUrl),
+        ).timeout(const Duration(seconds: 8));
         if (img.statusCode == 200 && img.bodyBytes.isNotEmpty) {
           photoPath = '${dir.path}${Platform.pathSeparator}${_key(a)}.jpg';
           File(photoPath).writeAsBytesSync(img.bodyBytes);
@@ -172,14 +220,12 @@ Future<ArtistInfo?> _fetchArtist(String a) async {
 Future<String> _wikiBio(String name) async {
   for (final lang in const ['es', 'en']) {
     try {
-      final r = await http
-          .get(
-            Uri.parse(
-              'https://$lang.wikipedia.org/api/rest_v1/page/summary/'
-              '${Uri.encodeComponent(name.replaceAll(' ', '_'))}',
-            ),
-          )
-          .timeout(const Duration(seconds: 6));
+      final r = await _artistGet(
+        Uri.parse(
+          'https://$lang.wikipedia.org/api/rest_v1/page/summary/'
+          '${Uri.encodeComponent(name.replaceAll(' ', '_'))}',
+        ),
+      ).timeout(const Duration(seconds: 6));
       if (r.statusCode != 200) continue;
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       if (j['type'] == 'disambiguation') continue;
