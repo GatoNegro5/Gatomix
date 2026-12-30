@@ -1909,12 +1909,38 @@ class LiveDjNotifier extends Notifier<LiveDjState> {
     final int step = every < 1 ? 1 : every;
     final int locked = _liveLockedPrefix();
     int pos = locked + step - 1;
-    // #11C2: hueco de mejor afinidad (energia + BPM) en una ventana proxima
-    // y sin artista repetido consecutivo; el resto de la cola no se mueve.
+    // #11C2 / #15: hueco de mejor afinidad (energia + BPM) en una ventana
+    // proxima, sin nuevas de DESCUBRE pegadas ni artista repetido consecutivo;
+    // el resto de la cola no se mueve.
     final String? playing = state.currentTrackPath;
+    final Set<String> freshKeys = <String>{
+      for (final File f in fresh) audioPathKey(f.path),
+    };
+    final Set<String> freshDirs = <String>{
+      for (final File f in fresh)
+        if (_discoveryParentDir(f.path).isNotEmpty) _discoveryParentDir(f.path),
+    };
+    final bool useFreshDirs =
+        freshDirs.isNotEmpty &&
+        (q.any((File x) => !freshDirs.contains(_discoveryParentDir(x.path))) ||
+            (playing != null &&
+                playing.isNotEmpty &&
+                !freshDirs.contains(_discoveryParentDir(playing))));
+    bool isDisc(String p) =>
+        freshKeys.contains(audioPathKey(p)) ||
+        _isDiscoveryPathName(p) ||
+        (useFreshDirs && freshDirs.contains(_discoveryParentDir(p)));
     for (final File f in fresh) {
       if (pos > q.length) pos = q.length;
-      final int slot = _discoverySlotFor(q, f.path, pos, locked, step, playing);
+      final int slot = _discoverySlotFor(
+        q,
+        f.path,
+        pos,
+        locked,
+        step,
+        playing,
+        isDiscovery: isDisc,
+      );
       q.insert(slot, f);
       pos = slot + step;
     }
@@ -4646,8 +4672,63 @@ double _discoverySlotCost(List<File> q, int slot, String f, String? playing) {
   return sum / count;
 }
 
-/// #11C2: true si poner [artist] en [slot] lo deja junto a otra del mismo
-/// artista (vecina anterior, o la que suena si es la cabeza; o siguiente).
+const Set<String> _kDiscoveryGenericPrefixes = <String>{
+  'dj',
+  'the',
+  'los',
+  'las',
+  'el',
+  'la',
+};
+
+/// #15: true si [a] y [b] (ya normalizados con [_discoveryArtistKey]) son el
+/// mismo artista: igualdad exacta o prefijo de palabra completa (>= 4 chars)
+/// excluyendo prefijos genericos (dj, the, los, las, el, la).
+bool _sameDiscoveryArtist(String a, String b) {
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b) return true;
+  final String shorter = a.length <= b.length ? a : b;
+  final String longer = a.length <= b.length ? b : a;
+  if (shorter.length < 4 || _kDiscoveryGenericPrefixes.contains(shorter)) {
+    return false;
+  }
+  return longer.startsWith('$shorter ');
+}
+
+String _discoveryParentDir(String path) {
+  final String norm = path.replaceAll('\\', '/');
+  final int slash = norm.lastIndexOf('/');
+  return slash <= 0 ? '' : norm.substring(0, slash).toLowerCase();
+}
+
+bool _isDiscoveryPathName(String path) {
+  for (final String seg in path.replaceAll('\\', '/').split('/')) {
+    final String low = seg.toLowerCase();
+    if (low == 'descubre' || low == 'bandeja' || low == 'gatomix_inbox') {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _discoveryAdjacent(
+  List<File> q,
+  int slot,
+  String? playing,
+  bool Function(String) isDisc,
+) {
+  final String? before = slot > 0
+      ? q[slot - 1].path
+      : ((playing != null && playing.isNotEmpty) ? playing : null);
+  final String? after = slot < q.length ? q[slot].path : null;
+  if (before != null && isDisc(before)) return true;
+  if (after != null && isDisc(after)) return true;
+  return false;
+}
+
+/// #11C2 / #15: true si poner [artist] en [slot] lo deja junto a otra del
+/// mismo artista (vecina anterior, o la que suena si es la cabeza; o
+/// siguiente), usando [_sameDiscoveryArtist].
 bool _discoveryArtistClash(
   List<File> q,
   int slot,
@@ -4659,51 +4740,94 @@ bool _discoveryArtistClash(
       ? q[slot - 1].path
       : ((playing != null && playing.isNotEmpty) ? playing : null);
   final String? after = slot < q.length ? q[slot].path : null;
-  if (before != null && _discoveryArtistKey(before) == artist) return true;
-  if (after != null && _discoveryArtistKey(after) == artist) return true;
+  if (before != null &&
+      _sameDiscoveryArtist(_discoveryArtistKey(before), artist)) {
+    return true;
+  }
+  if (after != null &&
+      _sameDiscoveryArtist(_discoveryArtistKey(after), artist)) {
+    return true;
+  }
   return false;
 }
 
-/// #11C2: hueco para la nueva [f] partiendo del hueco programado [pos].
+/// #11C2 / #15: hueco para la nueva [f] partiendo del hueco programado [pos].
 /// 1) mejor afinidad dentro de la ventana proxima [pos - step, pos + step]
-///    despues del prefijo bloqueado [locked]; empate: el mas cercano a [pos]
-///    y luego el anterior. 2) si ese hueco repite artista consecutivo, se
-///    desplaza al hueco libre mas cercano (>= [locked]); si ninguno lo evita
-///    (un solo artista), se queda en el elegido. Nunca reordena [q].
+///    despues del prefijo bloqueado [locked], vetando ranuras adyacentes a
+///    otra pista de DESCUBRE si existe algun hueco no-adyacente; empate: el
+///    mas cercano a [pos] y luego el anterior. 2) si ese hueco repite artista
+///    consecutivo, se desplaza al hueco libre mas cercano (>= [locked]) sin
+///    romper la no-adyacencia de DESCUBRE; si ninguno lo evita (un solo
+///    artista), se queda en el elegido. Nunca reordena [q].
 int _discoverySlotFor(
   List<File> q,
   String f,
   int pos,
   int locked,
   int step,
-  String? playing,
-) {
+  String? playing, {
+  bool Function(String)? isDiscovery,
+}) {
   final int lo = locked < 0 ? 0 : (locked > q.length ? q.length : locked);
   final int base = pos < lo ? lo : (pos > q.length ? q.length : pos);
   final int radius = step < 1 ? 1 : step;
   final int from = base - radius < lo ? lo : base - radius;
   final int to = base + radius > q.length ? q.length : base + radius;
-  int best = base;
-  double bestCost = double.infinity;
-  for (int s = from; s <= to; s++) {
-    final double c = _discoverySlotCost(q, s, f, playing);
-    if (c < bestCost - 1e-9 ||
-        ((c - bestCost).abs() <= 1e-9 &&
-            (s - base).abs() < (best - base).abs())) {
-      bestCost = c;
-      best = s;
+  final bool Function(String) isDisc = isDiscovery ?? _isDiscoveryPathName;
+
+  bool adj(int s) => _discoveryAdjacent(q, s, playing, isDisc);
+
+  int? pickBest(int a, int b, {required bool vetoAdj}) {
+    int? best;
+    double bestCost = double.infinity;
+    for (int s = a; s <= b; s++) {
+      if (vetoAdj && adj(s)) continue;
+      final double c = _discoverySlotCost(q, s, f, playing);
+      if (best == null ||
+          c < bestCost - 1e-9 ||
+          ((c - bestCost).abs() <= 1e-9 &&
+              (s - base).abs() < (best - base).abs())) {
+        bestCost = c;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  int? best = pickBest(from, to, vetoAdj: true);
+  bool hasNonAdj = best != null;
+  if (best == null) {
+    final int span = q.length - lo;
+    for (int d = 0; d <= span; d++) {
+      final int left = base - d;
+      final int right = base + d;
+      if (left >= lo && !adj(left)) {
+        best = left;
+        hasNonAdj = true;
+        break;
+      }
+      if (right <= q.length && !adj(right)) {
+        best = right;
+        hasNonAdj = true;
+        break;
+      }
     }
   }
+  best ??= pickBest(from, to, vetoAdj: false) ?? base;
+
   final String artist = _discoveryArtistKey(f);
   if (!_discoveryArtistClash(q, best, artist, playing)) return best;
   final int span = q.length - lo;
   for (int d = 1; d <= span; d++) {
     final int left = best - d;
     final int right = best + d;
-    if (left >= lo && !_discoveryArtistClash(q, left, artist, playing)) {
+    if (left >= lo &&
+        (!hasNonAdj || !adj(left)) &&
+        !_discoveryArtistClash(q, left, artist, playing)) {
       return left;
     }
     if (right <= q.length &&
+        (!hasNonAdj || !adj(right)) &&
         !_discoveryArtistClash(q, right, artist, playing)) {
       return right;
     }

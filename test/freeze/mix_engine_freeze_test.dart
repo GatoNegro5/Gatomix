@@ -83,7 +83,7 @@ const Map<String, String> kMixEngineFreeze = <String, String>{
     // Antes: 09aaf98844098ef9.
     // Inicio de mezcla sin voces por letras (autorizado por Gabriel 2026-12-24
     // 11:43, solo punto de inicio). Antes: c8f88479d232be3f.
-    'lib/providers/livedj_provider.dart': 'a6defe07c7c1880c', // #CI-FIX-3172 (autorizado por Gabriel 2026-12-29): promedio por vecino en _discoverySlotCost. Antes: 6aa1ddd9ae022302. | #11C2 (autorizado por Gabriel 2026-12-29): orden exacto de Radio y afinidad/anti-repeticion en DESCUBRE. Antes: 679e369aaa6ddd82.
+    'lib/providers/livedj_provider.dart': '0909af96fda7e2dd', // #15 (autorizado por Gabriel 2026-12-30): cero nuevas pegadas y anti-artista prefijo en interleaveDiscovery/_discoverySlotFor/_discoveryArtistKey. Antes: a6defe07c7c1880c. | #CI-FIX-3172 (autorizado por Gabriel 2026-12-29): promedio por vecino en _discoverySlotCost. Antes: 6aa1ddd9ae022302. | #11C2 (autorizado por Gabriel 2026-12-29): orden exacto de Radio y afinidad/anti-repeticion en DESCUBRE. Antes: 679e369aaa6ddd82.
     'lib/services/adaptive_eq.dart': 'afd24fd5c6f6884b',
 };
 

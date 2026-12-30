@@ -356,6 +356,50 @@ const int kDiscoveryAlternate = 2;
 /// 3.2.46: nuevas de DESCUBRE para la Radio de [station]: solo las
 /// pendientes de ESA estacion (las de otros generos quedan en Revisar), sin
 /// las ya usadas y que existan en disco. En el orden en que llegaron.
+/// #15: claves normalizadas de pistas excluidas de [pumpDiscovery] en el ciclo
+/// activo de una estacion: usadas en memoria, encoladas en este ciclo,
+/// reproducidas en [GenreSession] o [PersistentList], y las que suenan o
+/// esperan actualmente en sesion o Live DJ.
+Set<String> discoveryCycleExcludedKeys({
+  Iterable<String> usedInMemory = const <String>[],
+  Iterable<String> queuedInCycle = const <String>[],
+  GenreSession? session,
+  PersistentList? persistentList,
+  String? liveCurrent,
+  Iterable<String> liveQueue = const <String>[],
+}) {
+  final Set<String> out = <String>{};
+  void addAll(Iterable<String>? paths) {
+    if (paths == null) return;
+    for (final String p in paths) {
+      if (p.isNotEmpty) out.add(stationPathKey(p));
+    }
+  }
+
+  addAll(usedInMemory);
+  addAll(queuedInCycle);
+  if (session != null) {
+    addAll(session.playedPaths);
+    if (session.currentTrackPath != null &&
+        session.currentTrackPath!.isNotEmpty) {
+      out.add(stationPathKey(session.currentTrackPath!));
+    }
+    addAll(session.remainingQueuePaths);
+  }
+  if (persistentList != null) {
+    addAll(persistentList.played);
+    if (persistentList.currentPath != null &&
+        persistentList.currentPath!.isNotEmpty) {
+      out.add(stationPathKey(persistentList.currentPath!));
+    }
+  }
+  if (liveCurrent != null && liveCurrent.isNotEmpty) {
+    out.add(stationPathKey(liveCurrent));
+  }
+  addAll(liveQueue);
+  return out;
+}
+
 List<String> stationNewArrivals(
   Iterable<CuratorEntry> pending,
   String station, {
@@ -373,7 +417,11 @@ List<String> stationNewArrivals(
   final bool filterSub = allow != null && allow.isNotEmpty;
   final List<String> out = <String>[];
   for (final CuratorEntry e in pending) {
-    if (e.stationId != station || used.contains(e.file)) continue;
+    if (e.stationId != station ||
+        used.contains(e.file) ||
+        used.contains(stationPathKey(e.file))) {
+      continue;
+    }
     if (e.file.isEmpty || !ok(e.file) || out.contains(e.file)) continue;
     // 2026-12-24 (Gabriel 16:06): visto dinamico en Internet: si el
     // sub-genero esta desmarcado, nunca entra a la cola.
@@ -1478,6 +1526,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         lists.activeKey ?? (st == null ? null : persistentGenreKey(st));
     if (key == null) return false;
     final bool had = lists.reset(key);
+    _discoveryUsed.clear();
     if (key.startsWith('genre:')) {
       for (final String k in d.stations.keys.toList()) {
         if (persistentGenreKey(k) != key) continue;
@@ -2836,21 +2885,24 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
           s.remainingQueuePaths.any((String q) => stationPathKey(q) == k);
     }
 
-    if (!inSession(previous) && !inSession(next)) return;
+    final String? pk = previous == null ? null : stationPathKey(previous);
+    final bool prevDiscovery =
+        pk != null &&
+        (_stationQueuedKeys(key).contains(pk) ||
+            _discoveryUsed.any((String p) => stationPathKey(p) == pk));
+    if (!inSession(previous) && !prevDiscovery && !inSession(next)) return;
     // 3.2.6: fin sin siguiente (cola vaciada): la anterior queda sonada y
     // las pendientes guardadas se conservan (antes quedaban en cero).
-    final String? pk = previous == null ? null : stationPathKey(previous);
     final List<String> keep = next == null && queue.isEmpty
         ? <String>[
             for (final String p in s.remainingQueuePaths)
               if (stationPathKey(p) != pk) p,
           ]
         : queue;
-    // #11A: la pista que venia sonando de la estacion anterior no se anota
-    // como sonada en esta.
-    final bool ownPrevious =
-        inSession(previous) ||
-        (pk != null && _stationQueuedKeys(key).contains(pk));
+    // #11A / #15: la pista que venia sonando de la estacion anterior no se anota
+    // como sonada en esta, pero toda pista de DESCUBRE de este ciclo si queda
+    // registrada en playedPaths al terminar.
+    final bool ownPrevious = inSession(previous) || prevDiscovery;
     d.stations[key] = stationTrackChanged(
       s,
       previous: ownPrevious ? previous : null,
@@ -4844,12 +4896,19 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (key == null) return 0;
     final List<String> subs =
         _stationsDoc.stations[key]?.subGenresChecked ?? const <String>[];
-    // t692u: lo ya puesto en la cola de ESTA estacion no vuelve a entrar.
+    // t692u / #15: lo ya puesto, sonando o reproducido en este ciclo de ESTA
+    // estacion no vuelve a entrar hasta que reinicie la cola/ciclo.
     await _ensureListsLoaded();
-    final Set<String> used = <String>{
-      ..._discoveryUsed,
-      ..._stationQueuedKeys(key),
-    };
+    final StationLive liveNow =
+        _live();
+    final Set<String> used = discoveryCycleExcludedKeys(
+      usedInMemory: _discoveryUsed,
+      queuedInCycle: _stationQueuedKeys(key),
+      session: _stationsDoc.stations[key],
+      persistentList: _lists.get(persistentGenreKey(key)),
+      liveCurrent: liveNow.current,
+      liveQueue: liveNow.queue,
+    );
     final List<String> ready = <String>[];
     if (debugStationFeed == null && debugStationPlay == null) {
       // 3.2.46: solo las del genero que suena (las otras quedan en Revisar).

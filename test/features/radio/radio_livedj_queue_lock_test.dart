@@ -9,7 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/core/gatomix_store.dart';
 import 'package:gatomix/core/persistent_lists.dart';
 import 'package:gatomix/core/queue_bpm.dart' show knownBpm;
+import 'dart:math';
+
+import 'package:gatomix/core/genre_stations.dart';
+import 'package:gatomix/providers/dj_ui_provider.dart' show debugDjUiPath;
 import 'package:gatomix/providers/livedj_provider.dart';
+import 'package:gatomix/providers/session_provider.dart';
+import 'package:gatomix/providers/vibe_hub_provider.dart';
 
 final String _s = Platform.pathSeparator;
 
@@ -441,6 +447,302 @@ void main() {
         news: <String>['n1'],
         every: 3,
         want: <String>['n1'],
+      );
+    });
+
+    test('#15: lote de 3 nuevas con BPM 171/171 y llamadas sucesivas: '
+        '0 pistas Nueva de internet adyacentes', () async {
+      String local(String name) {
+        final String p = '${tmp.path}${_s}Musica$_s$name';
+        File(p)
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(32, 7));
+        return p;
+      }
+
+      String nueva(String name) {
+        final String p = '${tmp.path}${_s}DESCUBRE$_s$name';
+        File(p)
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(32, 9));
+        return p;
+      }
+
+      bool isNew(String p) =>
+          p.replaceAll('\\', '/').toLowerCase().contains('/descubre/');
+
+      final (ProviderContainer c, LiveDjNotifier n) = live();
+      final List<String> q = <String>[
+        local('Local0 - inicio (120 BPM).mp3'),
+        for (int i = 1; i <= 10; i++)
+          local('Local$i - pista $i (120 BPM).mp3'),
+      ];
+      await n.loadStation(
+        currentPath: q.first,
+        queue: <File>[for (final String s in q.sublist(1)) File(s)],
+        autoPlay: false,
+        lockOrder: true,
+      );
+
+      // Lote de 3 nuevas con el mismo BPM (171/171): antes se pegaban por
+      // afinidad BPM=0 entre si.
+      final List<String> batch1 = <String>[
+        nueva('ArtistaA - Nueva 1 (171 BPM).mp3'),
+        nueva('ArtistaB - Nueva 2 (171 BPM).mp3'),
+        nueva('ArtistaC - Nueva 3 (171 BPM).mp3'),
+      ];
+      expect(
+        n.interleaveDiscovery(
+          <File>[for (final String p in batch1) File(p)],
+          every: 2,
+        ),
+        3,
+      );
+      // Rondas sucesivas de pumpDiscovery con nuevas ya presentes en la cola.
+      final String round2 = nueva('ArtistaD - Nueva 4 (171 BPM).mp3');
+      final String round3 = nueva('ArtistaE - Nueva 5 (171 BPM).mp3');
+      expect(n.interleaveDiscovery(<File>[File(round2)], every: 2), 1);
+      expect(n.interleaveDiscovery(<File>[File(round3)], every: 2), 1);
+
+      final List<String> paths = <String>[
+        for (final File f in c.read(liveDjProvider).queue) f.path,
+      ];
+      expect(paths.length, 10 + 5);
+      // Orden relativo de las locales intacto.
+      expect(
+        <String>[for (final String p in paths) if (!isNew(p)) base(p)],
+        <String>[for (final String p in q.sublist(1)) base(p)],
+      );
+      // Cero pistas de DESCUBRE adyacentes (siempre >= 1 local entre ellas).
+      for (int i = 1; i < paths.length; i++) {
+        expect(
+          isNew(paths[i]) && isNew(paths[i - 1]),
+          isFalse,
+          reason:
+              'dos nuevas pegadas en ${i - 1}/$i: ${paths.map(base).toList()}',
+        );
+      }
+
+      // Tambien si la pista sonando (playing) es de DESCUBRE, slot 0 se veta.
+      final ProviderContainer c2 = ProviderContainer(
+        overrides: <Override>[
+          liveDjProvider.overrideWith(
+            () => _LiveSeeded(
+              '${tmp.path}${_s}sesion_playing_disc.json',
+              LiveDjState(
+                currentTrackPath: nueva('Sonando - Nueva 0 (171 BPM).mp3'),
+                queue: <File>[
+                  File(local('L1 - a (120 BPM).mp3')),
+                  File(local('L2 - b (120 BPM).mp3')),
+                  File(local('L3 - c (120 BPM).mp3')),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(c2.dispose);
+      final LiveDjNotifier n2 = c2.read(liveDjProvider.notifier);
+      expect(
+        n2.interleaveDiscovery(
+          <File>[File(nueva('Siguiente - Nueva 6 (171 BPM).mp3'))],
+          every: 1,
+        ),
+        1,
+      );
+      expect(
+        isNew(c2.read(liveDjProvider).queue.first.path),
+        isFalse,
+        reason: 'con DESCUBRE sonando, la cabeza de cola no puede ser DESCUBRE',
+      );
+    });
+
+    test('#15: anti-artista prefijo JACONGA nunca deja par adyacente',
+        () async {
+      const String a =
+          'JACONGA Reggaetón Romántico 2026 - Cuando Es Contigo.mp3';
+      const String b =
+          'JACONGA - Reggaetón Romántico 2026 - Mi Realidad.mp3';
+
+      for (final (String inQueue, String incoming) in <(String, String)>[
+        (a, b),
+        (b, a),
+      ]) {
+        final (ProviderContainer c, LiveDjNotifier n) = live();
+        final List<String> q = <String>[
+          song('Suena - inicio.mp3'),
+          song('Mana - uno.mp3'),
+          song('Soda - dos.mp3'),
+          song(inQueue),
+          song('Hombres G - cuatro.mp3'),
+          song('Enanitos - cinco.mp3'),
+        ];
+        await n.loadStation(
+          currentPath: q.first,
+          queue: <File>[for (final String s in q.sublist(1)) File(s)],
+          autoPlay: false,
+          lockOrder: true,
+        );
+        expect(n.interleaveDiscovery(<File>[File(song(incoming))]), 1);
+        final List<String> after = queueOf(c);
+        final int ia = after.indexOf(inQueue);
+        final int ib = after.indexOf(incoming);
+        expect(ia, isNonNegative);
+        expect(ib, isNonNegative);
+        expect(
+          (ia - ib).abs(),
+          greaterThan(1),
+          reason: 'JACONGA adyacente en $after',
+        );
+      }
+    });
+  });
+
+  group('#15 pumpDiscovery sin repetir en el ciclo activo', () {
+    test('discoveryCycleExcludedKeys excluye jugadas, sonando y en cola', () {
+      const String played = r'C:\Music\DESCUBRE\Tema Ya Sonado.mp3';
+      const String playing = r'C:\Music\DESCUBRE\Tema Sonando.mp3';
+      const String queued = r'C:\Music\DESCUBRE\Tema En Cola.mp3';
+      const String pListPlayed = r'C:\Music\DESCUBRE\Tema Lista.mp3';
+
+      final Set<String> active = discoveryCycleExcludedKeys(
+        session: const GenreSession(
+          subGenresChecked: <String>['Punk'],
+          currentTrackPath: playing,
+          remainingQueuePaths: <String>[queued],
+          playedPaths: <String>[played],
+        ),
+        persistentList: const PersistentList(
+          order: <String>[],
+          played: <String>[pListPlayed],
+        ),
+      );
+      expect(active, contains(stationPathKey(played)));
+      expect(active, contains(stationPathKey(playing)));
+      expect(active, contains(stationPathKey(queued)));
+      expect(active, contains(stationPathKey(pListPlayed)));
+
+      // Ciclo nuevo (sesion y lista reiniciadas): vuelve a estar disponible.
+      final Set<String> freshCycle = discoveryCycleExcludedKeys(
+        session: const GenreSession(subGenresChecked: <String>['Punk']),
+        persistentList: const PersistentList(order: <String>[]),
+      );
+      expect(freshCycle, isNot(contains(stationPathKey(played))));
+      expect(freshCycle, isNot(contains(stationPathKey(pListPlayed))));
+    });
+
+    test('pumpDiscovery no reinyecta DESCUBRE ya reproducida hasta ciclo nuevo',
+        () async {
+      final Directory dir = Directory.systemTemp.createTempSync('gmx_15_cyc_');
+      final String root = '${dir.path}${_s}Music${_s}Lib';
+      final String nueva =
+          '${dir.path}${_s}Music${_s}DESCUBRE${_s}Hit Internet.mp3';
+      for (int i = 0; i < 4; i++) {
+        File('$root${_s}80s Ingles${_s}New Wave y Punk${_s}Punk $i.mp3')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(32, 7));
+      }
+      File(nueva)
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List<int>.filled(32, 9));
+
+      debugVibeRootOverride = root;
+      debugTrackGenreIndexPath = '${dir.path}${_s}idx.json';
+      debugVibeHubStatePath = '${dir.path}${_s}hub.json';
+      debugStationSessionsPath = '${dir.path}${_s}sessions.json';
+      debugFolderListenPath = '${dir.path}${_s}folders.json';
+      debugDjUiPath = '${dir.path}${_s}dj_ui.json';
+      final List<VibeGenre> genres = await scanVibeGenres(root);
+      debugVibeHubScan = (String _) async => genres;
+      debugStationSplit = await scanStationSplit(root, genres);
+      debugStationRng = Random(15);
+      debugStationPlay = (StationPlan _) async {};
+      debugStationFeed = (String k, StationFeed f, int n) async =>
+          k == 'ochenteras' ? <String>[nueva] : const <String>[];
+
+      addTearDown(() {
+        debugVibeRootOverride = null;
+        debugTrackGenreIndexPath = null;
+        debugVibeHubStatePath = null;
+        debugStationSessionsPath = null;
+        debugFolderListenPath = null;
+        debugDjUiPath = null;
+        debugVibeHubScan = null;
+        debugStationSplit = null;
+        debugStationRng = null;
+        debugStationPlay = null;
+        debugStationFeed = null;
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+
+      final List<String> injected = <String>[];
+      ProviderContainer makeHub() {
+        final ProviderContainer c = ProviderContainer(
+          overrides: <Override>[
+            liveDjProvider.overrideWith(
+              () => _LiveSeeded(
+                '${dir.path}${_s}live_${injected.length}.json',
+                LiveDjState(),
+              ),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        return c;
+      }
+
+      // 1) Arranca estacion y bombea: la pista entra 1 vez.
+      final ProviderContainer c1 = makeHub();
+      final VibeHubNotifier hub1 = c1.read(vibeHubProvider.notifier);
+      await hub1.refresh();
+      hub1.restoreDiscoveryFlag(true);
+      await hub1.playStation('ochenteras', <String>['Punk']);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await hub1.stationsSettled;
+      final List<File> q1 = c1.read(liveDjProvider).queue;
+      expect(
+        q1.any((File f) => stationPathKey(f.path) == stationPathKey(nueva)),
+        isTrue,
+        reason: 'la pista nueva debe entrar en el primer bombeo',
+      );
+      injected.add(nueva);
+
+      // 2) La pista nueva suena y termina (noteTrackChange la pasa a played).
+      await hub1.noteTrackChange(
+        nueva,
+        '$root${_s}80s Ingles${_s}New Wave y Punk${_s}Punk 0.mp3',
+        <String>['$root${_s}80s Ingles${_s}New Wave y Punk${_s}Punk 1.mp3'],
+      );
+      await hub1.stationsSettled;
+
+      // 3) Nuevo contenedor (simula RAM limpia sin _discoveryUsed) en el mismo
+      // ciclo activo: pumpDiscovery NO debe reinyectar la pista ya reproducida.
+      final ProviderContainer c2 = makeHub();
+      final VibeHubNotifier hub2 = c2.read(vibeHubProvider.notifier);
+      await hub2.refresh();
+      hub2.restoreDiscoveryFlag(true);
+      await hub2.playStation('ochenteras', <String>['Punk']);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await hub2.stationsSettled;
+      final int again = await hub2.pumpDiscovery();
+      expect(
+        again,
+        0,
+        reason: 'ya reproducida en este ciclo: no puede reinyectarse',
+      );
+
+      // 4) Reinicio de ciclo (resetActivePersistentList): vuelve a poder entrar.
+      await hub2.resetActivePersistentList();
+      await hub2.playStation('ochenteras', <String>['Punk']);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await hub2.stationsSettled;
+      final List<File> qReset = c2.read(liveDjProvider).queue;
+      expect(
+        qReset.any((File f) => stationPathKey(f.path) == stationPathKey(nueva)),
+        isTrue,
+        reason: 'al iniciar ciclo nuevo la pista vuelve a poder entrar',
       );
     });
   });
