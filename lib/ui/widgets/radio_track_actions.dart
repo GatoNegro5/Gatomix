@@ -81,35 +81,67 @@ class RadioTrackActions extends ConsumerWidget {
         Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        // PENDIENTE-1A (Gabriel t17u-t19u): Aceptar abre el selector de
-        // carpetas reales de ReGenial y guarda al terminar el cruce natural.
-        ValueListenableBuilder<Set<String>>(
-          valueListenable: cur.pendingAccepts,
-          builder: (BuildContext context, Set<String> pending, _) {
-            final bool waiting = pending.contains(e.id);
-            return Tooltip(
-              message: kDescubreAcceptTooltip,
-              child: TextButton.icon(
-                key: const Key('radio-save'),
-                style: style.copyWith(
-                  foregroundColor: const WidgetStatePropertyAll<Color>(
-                    Color(0xFF39FF14),
+        // #16: Aceptar en 1 toque (sin dialogo bloqueante ni corte de audio) +
+        // chip compacto "Cambiar" y toggle antes del cruce.
+        ValueListenableBuilder<Map<String, String>>(
+          valueListenable: cur.deferredAccepts,
+          builder: (BuildContext context, Map<String, String> pending, _) {
+            final bool waiting = pending.containsKey(e.id);
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Tooltip(
+                  message: waiting
+                      ? 'Toca de nuevo para cancelar antes del cruce'
+                      : kDescubreAcceptTooltip,
+                  child: TextButton.icon(
+                    key: const Key('radio-save'),
+                    style: style.copyWith(
+                      foregroundColor: const WidgetStatePropertyAll<Color>(
+                        Color(0xFF39FF14),
+                      ),
+                    ),
+                    onPressed: () {
+                      _attachRadioTrackWatcher(context, cur);
+                      if (waiting) {
+                        cur.toggleDeferredAccept(e.id);
+                        return;
+                      }
+                      final String? dir = cur.toggleDeferredAccept(e.id);
+                      if (dir == null) {
+                        unawaited(_pickDeferredAcceptFolder(context, cur, e, msg));
+                      }
+                    },
+                    icon: Icon(
+                      waiting
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      size: size * 0.8,
+                    ),
+                    label: Text(
+                      waiting ? 'Se guardará al mezclar' : 'Aceptar',
+                      style: TextStyle(fontSize: font),
+                    ),
                   ),
                 ),
-                onPressed: waiting
-                    ? null
-                    : () => unawaited(
-                        _acceptToChosenFolder(context, cur, e, msg),
+                if (waiting)
+                  TextButton(
+                    key: const Key('radio-save-change'),
+                    style: style.copyWith(
+                      foregroundColor: const WidgetStatePropertyAll<Color>(
+                        Colors.white70,
                       ),
-                icon: Icon(Icons.favorite_border_rounded, size: size * 0.8),
-                label: Text(
-                  waiting ? 'Guardando al terminar…' : 'Aceptar',
-                  style: TextStyle(fontSize: font),
-                ),
-              ),
+                    ),
+                    onPressed: () => unawaited(
+                      _pickDeferredAcceptFolder(context, cur, e, msg),
+                    ),
+                    child: Text('Cambiar', style: TextStyle(fontSize: font)),
+                  ),
+              ],
             );
           },
         ),
+        // #16: Eliminar en 1 toque sin dialogo de confirmacion bloqueante.
         Tooltip(
           message: kDescubreDeleteTooltip,
           child: TextButton.icon(
@@ -120,18 +152,19 @@ class RadioTrackActions extends ConsumerWidget {
               ),
             ),
             onPressed: () {
+              _attachRadioTrackWatcher(context, cur);
               unawaited(() async {
-                if (!await confirmDescubreDelete(context, e.title)) return;
-                final bool ok = await cur
-                    .discardFromRadio(e.id, skip: onSkip)
-                    .catchError((Object _) => false);
+                await cur
+                    .discardOneClickFromRadio(
+                      e.id,
+                      onSkip: onSkip,
+                      currentTrackPath: p,
+                    )
+                    .catchError((Object _) {});
+                if (msg != null && !msg.mounted) return;
                 msg?.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ok
-                          ? 'Eliminada: no vuelve a salir'
-                          : 'Se saltó; se borrará al soltarla el reproductor',
-                    ),
+                  const SnackBar(
+                    content: Text('Eliminada: pasando a la siguiente'),
                   ),
                 );
               }());
@@ -275,19 +308,41 @@ class _AcceptFolderPickerState extends State<_AcceptFolderPicker> {
   }
 }
 
-/// PENDIENTE-1A: selector de carpetas reales de ReGenial y guardado al
-/// terminar el cruce natural (sin forceNext). Error real siempre visible.
-Future<void> _acceptToChosenFolder(
+
+/// #16: suscribe cambios de currentTrackPath e isPlaying a nivel de
+/// ProviderContainer (sobrevive al desmontaje del widget, sin miembros @visibleForTesting de LiveDJ).
+void _attachRadioTrackWatcher(BuildContext context, CuratorNotifier cur) {
+  cur.ensureTrackWatcher(() {
+    final ProviderContainer box = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
+    final ProviderSubscription<String?> subPath = box.listen<String?>(
+      liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+      (String? prev, String? next) {
+        if (prev != next) unawaited(cur.handleTrackChanged(next));
+      },
+    );
+    final ProviderSubscription<bool> subPlay = box.listen<bool>(
+      liveDjProvider.select((LiveDjState s) => s.isPlaying),
+      (bool? prev, bool next) {
+        if (!next) unawaited(cur.drainPendingMaster(isPlaying: false));
+      },
+    );
+    return () {
+      subPath.close();
+      subPlay.close();
+    };
+  });
+}
+/// #16: selector rapido de carpeta destino para Aceptar diferido (se abre solo
+/// si no se pudo inferir destino seguro o si el usuario toca "Cambiar").
+Future<void> _pickDeferredAcceptFolder(
   BuildContext context,
   CuratorNotifier cur,
   CuratorEntry e,
   ScaffoldMessengerState? msg,
 ) async {
-  // El contenedor vive mas que este boton (la espera dura hasta el cruce).
-  final ProviderContainer box = ProviderScope.containerOf(
-    context,
-    listen: false,
-  );
   try {
     final List<RegenialAcceptFolder> folders = await regenialAcceptFolders();
     if (folders.isEmpty) {
@@ -317,7 +372,6 @@ Future<void> _acceptToChosenFolder(
               ),
             ),
           ),
-          // PENDIENTE-1C: cancelar explicito (tocar fuera tambien cierra).
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
@@ -330,23 +384,7 @@ Future<void> _acceptToChosenFolder(
       ),
     );
     if (dest == null) return;
-    final LiveDjNotifier dj = box.read(liveDjProvider.notifier);
-    final RegenialAcceptResult? r = await cur.acceptToFolder(
-      e.id,
-      destDir: dest,
-      isCrossfading: () {
-        // Opcion B (Gabriel t19u): gancho existente de solo lectura; asi
-        // livedj_provider.dart y su huella 97f83ef46acb0bb2 en
-        // mix_engine_freeze_test.dart quedan intactos.
-        // ignore: invalid_use_of_visible_for_testing_member
-        return dj.crossfadeHeld;
-      },
-      currentTrackPath: () => box.read(liveDjProvider).currentTrackPath,
-    );
-    if (r == null) return; // Eliminar antes del cruce: cancelado.
-    // PENDIENTE-1C: sin aviso si el messenger ya no esta montado.
-    if (msg != null && !msg.mounted) return;
-    msg?.showSnackBar(SnackBar(content: Text(regenialAcceptNotice(r))));
+    cur.setDeferredAcceptDir(e.id, dest);
   } catch (err) {
     if (msg != null && !msg.mounted) return;
     msg?.showSnackBar(SnackBar(content: Text('No se pudo aceptar: $err')));

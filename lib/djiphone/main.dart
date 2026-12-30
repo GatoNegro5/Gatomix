@@ -8,6 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'package:gatomix/src/rust/frb_generated.dart';
+import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
+import 'package:gatomix/core/library_guard.dart' show libraryWriteBlocked;
+import 'package:gatomix/providers/curator_provider.dart' show CuratorNotifier;
 import 'package:gatomix/core/beat_this_model_assets.dart';
 import 'package:gatomix/core/similitud/clap2_model_assets.dart';
 import 'package:gatomix/core/brand_paths.dart' show migrateBrandCache;
@@ -82,6 +85,25 @@ Future<void> main() async {
       ]);
     }
     await RustLib.init();
+    // #16B: masterizado seguro en 2do plano para Radio 1-toque (solo en pausa
+    // en iPhone; Rust DSP puro, sin Whisper ni FFmpeg ni renombrado).
+    CuratorNotifier.masterRunner ??= (String audioPath) async {
+      if (libraryWriteBlocked(audioPath, what: 'RADIO_MASTER')) return;
+      if (!File(audioPath).existsSync()) return;
+      final before = await rust_dsp.readGmxMarks(inputPath: audioPath);
+      final bool needTrim = before.trimMs < 0;
+      final bool needLufs = !before.lufsDone;
+      final bool needBpm = !before.bpmOk;
+      if (!needTrim && !needLufs && !needBpm) return;
+      await rust_dsp.masterRewrite(
+        inputPath: audioPath,
+        doTrim: needTrim,
+        doLufs: needLufs,
+        introBpm: false,
+        forceHeadMs: -1,
+        forceTailMs: -1,
+      );
+    };
     // 3.2.55: modelo Beat This! del BPM (extraccion en segundo plano).
     await BeatThisModelAssets.start();
     // Similitud (Radio): CLAP2-XS para Android/iPhone; escritorio nada. Nunca lanza.

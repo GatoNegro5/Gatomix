@@ -43,6 +43,7 @@ import '../ui/workspaces/yt_workspace.dart' show moveFile;
 import 'automix_provider.dart';
 import 'db_provider.dart';
 import 'nlp_provider.dart';
+import 'pipeline_provider.dart' show HeavyWorkGate;
 import 'session_provider.dart';
 
 /// 3.1.53 Curator Inbox: estado de la bandeja de revision y acciones del
@@ -883,11 +884,56 @@ class CuratorNotifier extends Notifier<CuratorState> {
   /// PENDIENTE-1C: cierto tras dispose; la espera de Aceptar sale limpia.
   bool _disposed = false;
 
+  /// #16 Solo pruebas: fuerza modo movil (Android/iPhone) o escritorio (Win/Mac).
+  @visibleForTesting
+  static bool? debugIsMobile;
+
+  /// #16 Solo pruebas: masterizador inyectable (sin Rust real en pruebas).
+  @visibleForTesting
+  static RadioMasterRunner? debugMasterRunner;
+
+  /// #16 Solo pruebas: compuerta inyectable (en produccion HeavyWorkGate.run).
+  @visibleForTesting
+  static RadioDeferredGate? debugMasterGate;
+
+  /// #16 Solo pruebas: espera segura tras cambio de pista antes de guardar/borrar.
+  @visibleForTesting
+  static Duration debugReleaseDelay = const Duration(milliseconds: 600);
+
+  /// #16B Solo pruebas: cooldown post-cruce en Win/Mac antes de drenar
+  /// pendingMaster (evita correr masterizado durante cruces de 6-16 s).
+  @visibleForTesting
+  static Duration debugDesktopMasterDelay = const Duration(seconds: 18);
+
+  /// #16 Solo pruebas: intervalo de reintento al borrar temporales.
+  @visibleForTesting
+  static Duration debugDeleteRetryEvery = const Duration(seconds: 4);
+
+  /// #16 Solo pruebas: cantidad de reintentos al borrar temporales.
+  @visibleForTesting
+  static int debugDeleteAttempts = 8;
+
+  /// #16: mapa entry.id -> carpeta destino segura de Aceptar diferido
+  /// (vive en el provider para sobrevivir al desmontaje del widget).
+  final ValueNotifier<Map<String, String>> deferredAccepts =
+      ValueNotifier<Map<String, String>>(const <String, String>{});
+
+  late RadioDeferredStore _deferredStore;
+  RadioDeferredStore get deferredStore => _deferredStore;
+
+  /// #16: masterizador inyectable en produccion (sin acoplar core ni UI).
+  static RadioMasterRunner? masterRunner;
+  void Function()? _detachTrackWatcher;
+  int _trackChangeGen = 0;
+
   @override
   CuratorState build() {
     _service = debugCuratorService ?? SmartDiscoveryService();
     _store = CuratorInboxStore(_service.inboxDir);
+    _deferredStore = RadioDeferredStore()..load();
     _disposed = false;
+    _detachTrackWatcher = null;
+    deferredAccepts.value = const <String, String>{};
     // DESCUBRE-DEDUP-EXACT-GENRE: antes de inyectar en la cola, una nueva de
     // DESCUBRE sin genero exacto verificado se queda en Revisar.
     if (discoveryGenreGateOn()) {
@@ -905,6 +951,8 @@ class CuratorNotifier extends Notifier<CuratorState> {
     ref.onDispose(() {
       _disposed = true;
       _daily?.cancel();
+      _detachTrackWatcher?.call();
+      _detachTrackWatcher = null;
     });
     final CuratorInboxData d = _store.load();
     // Un pendiente cuyo archivo ya no existe no se muestra.
@@ -912,8 +960,20 @@ class CuratorNotifier extends Notifier<CuratorState> {
       for (final CuratorEntry e in d.entries)
         if (e.status != CuratorStatus.pending || File(e.file).existsSync()) e,
     ];
-    // 3.2.58: en la app real, al abrir se revisa la bandeja contra Musica.
+    // 3.2.58 / #16: en la app real, al abrir se revisa la bandeja contra Musica
+    // y se drenan temporales huerfanos de pendingDeletes (cierre a mitad de cruce).
     if (Platform.environment['FLUTTER_TEST'] != 'true') {
+      scheduleMicrotask(
+        () => unawaited(
+          _deferredStore
+              .drainDeletes(
+                attempts: debugDeleteAttempts,
+                retryEvery: debugDeleteRetryEvery,
+              )
+              .then((_) {})
+              .catchError((Object _) {}),
+        ),
+      );
       scheduleMicrotask(
         () => unawaited(
           findLibraryDuplicates().then((_) {}).catchError((Object _) {}),
@@ -1491,6 +1551,237 @@ class CuratorNotifier extends Notifier<CuratorState> {
       id: e.id,
       dedup: ref.read(discoveryDedupProvider),
       skip: skip,
+    );
+  }
+
+  /// #16: cierto en Android/iPhone (o cuando [debugIsMobile] lo fuerza).
+  bool get _isMobile =>
+      debugIsMobile ??
+      (PlatformRegistry.os == TargetOs.android ||
+          PlatformRegistry.os == TargetOs.ios);
+
+  /// #16: registra el callback de masterizado de escritorio provisto por la UI
+  /// (en pruebas prevalece [debugMasterRunner]).
+  /// #16: enlaza el listener de pista actual a nivel de ProviderContainer
+  /// (sobrevive al desmontaje del widget y evita acoplar curator -> livedj).
+  void ensureTrackWatcher(void Function() Function() attach) {
+    if (_detachTrackWatcher != null || _disposed) return;
+    try {
+      _detachTrackWatcher = attach();
+    } catch (_) {}
+  }
+
+  /// #16: resuelve la carpeta destino segura de la estacion/subgenero activo
+  /// respetando [libraryWriteBlocked] (ReGenial 100 % solo lectura).
+  String? resolveRadioAcceptDir(CuratorEntry e) {
+    final String dir = radioSaveDir(
+      libraryDir: _destOf(e),
+      fallbackDir: _fallbackOf(e),
+    );
+    if (dir.isEmpty || libraryWriteBlocked(dir, what: 'RADIO')) return null;
+    return dir;
+  }
+
+  String? deferredAcceptDirFor(String id) => deferredAccepts.value[id];
+
+  bool isDeferredAccept(String id) => deferredAccepts.value.containsKey(id);
+
+  void _setDeferredAcceptMap(Map<String, String> next) {
+    deferredAccepts.value = Map<String, String>.unmodifiable(next);
+  }
+
+  /// #16: [Aceptar] en 1 toque sobre la pista DESCUBRE sonando.
+  /// - Si ya estaba marcada y [destDir] es null, la cancela (toggle).
+  /// - Si no estaba marcada, resuelve carpeta segura (o redirige fuera de
+  ///   ReGenial) sin cortar audio ni abrir dialogo. Devuelve la carpeta elegida
+  ///   o null si se cancelo o no se pudo inferir destino.
+  String? toggleDeferredAccept(String id, {String? destDir}) {
+    final CuratorEntry? e = _find(id);
+    if (e == null || e.status != CuratorStatus.pending) return null;
+    if (destDir == null && isDeferredAccept(id)) {
+      cancelDeferredAccept(id);
+      return null;
+    }
+    final String? target = destDir != null
+        ? radioSaveDir(libraryDir: destDir, fallbackDir: _fallbackOf(e))
+        : resolveRadioAcceptDir(e);
+    if (target == null ||
+        target.isEmpty ||
+        libraryWriteBlocked(target, what: 'RADIO')) {
+      return null;
+    }
+    final Map<String, String> next = Map<String, String>.from(
+      deferredAccepts.value,
+    );
+    next[id] = target;
+    _setDeferredAcceptMap(next);
+    _setAcceptPending(id, true);
+    return target;
+  }
+
+  /// #16: cambia la carpeta destino de un Aceptar pendiente antes del cruce,
+  /// siempre redirigiendo fuera de ReGenial si cayera en ruta protegida.
+  String? setDeferredAcceptDir(String id, String destDir) {
+    final CuratorEntry? e = _find(id);
+    if (e == null || e.status != CuratorStatus.pending) return null;
+    final String safe = radioSaveDir(
+      libraryDir: destDir,
+      fallbackDir: _fallbackOf(e),
+    );
+    if (safe.isEmpty || libraryWriteBlocked(safe, what: 'RADIO')) return null;
+    final Map<String, String> next = Map<String, String>.from(
+      deferredAccepts.value,
+    );
+    next[id] = safe;
+    _setDeferredAcceptMap(next);
+    _setAcceptPending(id, true);
+    return safe;
+  }
+
+  /// #16: cancela un Aceptar pendiente antes del cruce.
+  bool cancelDeferredAccept(String id) {
+    if (!deferredAccepts.value.containsKey(id)) return false;
+    final Map<String, String> next = Map<String, String>.from(
+      deferredAccepts.value,
+    )..remove(id);
+    _setDeferredAcceptMap(next);
+    _setAcceptPending(id, false);
+    return true;
+  }
+
+  /// #16: [Eliminar] en 1 toque sobre la pista DESCUBRE sonando (sin dialogo):
+  /// 1) Cancela Aceptar pendiente si existia.
+  /// 2) Registra huella inmediata en gatomix_discovery_discards.json.
+  /// 3) Encola el temporal en pendingDeletes (JSON atomico).
+  /// 4) Dispara mezcla suave via [onSkip] (forceNext).
+  /// 5) El borrado fisico con [radioDeleteTemp] ocurre SOLO tras cambiar
+  ///    `currentTrackPath` (sin miembros @visibleForTesting de LiveDJ).
+  Future<void> discardOneClickFromRadio(
+    String id, {
+    required Future<void> Function() onSkip,
+    String? currentTrackPath,
+  }) async {
+    final CuratorEntry? e = _find(id);
+    if (e == null) return;
+    cancelDeferredAccept(id);
+    _replace(e.copyWith(status: CuratorStatus.rejected));
+    await ref
+        .read(discoveryDedupProvider)
+        .discard(title: e.title, filename: e.file, id: e.id);
+    _deferredStore.enqueueDelete(e.file);
+    await onSkip();
+    if (currentTrackPath != null && !sameAudioPath(currentTrackPath, e.file)) {
+      await handleTrackChanged(currentTrackPath);
+    }
+  }
+
+  /// #16: ejecuta los Aceptar diferidos y borrados pendientes de pistas que
+  /// ya soltaron el deck (currentTrackPath != trackPath).
+  Future<void> handleTrackChanged(String? currentTrackPath) async {
+    if (_disposed) return;
+    final int gen = ++_trackChangeGen;
+    final Map<String, String> snapshot = Map<String, String>.from(
+      deferredAccepts.value,
+    );
+    final List<MapEntry<CuratorEntry, String>> ready =
+        <MapEntry<CuratorEntry, String>>[];
+    for (final MapEntry<String, String> pair in snapshot.entries) {
+      final CuratorEntry? e = _find(pair.key);
+      if (e == null || e.status != CuratorStatus.pending) {
+        cancelDeferredAccept(pair.key);
+        continue;
+      }
+      if (!sameAudioPath(currentTrackPath, e.file)) {
+        ready.add(MapEntry<CuratorEntry, String>(e, pair.value));
+      }
+    }
+    for (final MapEntry<CuratorEntry, String> item in ready) {
+      cancelDeferredAccept(item.key.id);
+    }
+    if (ready.isNotEmpty && debugReleaseDelay > Duration.zero) {
+      await Future<void>.delayed(debugReleaseDelay);
+    }
+    if (_disposed) return;
+
+    bool queuedDesktopMaster = false;
+    for (final MapEntry<CuratorEntry, String> item in ready) {
+      final CuratorEntry e = item.key;
+      final String chosenDir = item.value;
+      if (!File(e.file).existsSync()) continue;
+      final String safeDir = radioSaveDir(
+        libraryDir: chosenDir,
+        fallbackDir: _fallbackOf(e),
+      );
+      if (libraryWriteBlocked(safeDir, what: 'RADIO')) continue;
+      final RadioSaveResult saved = await radioSaveTrack(
+        tempPath: e.file,
+        targetDir: safeDir,
+        stem: discoverySafeName(e.title),
+        fetchLyrics: _isMobile ? null : _lyricJob,
+      );
+      ref.read(discoveryDedupProvider).addLibraryPath(saved.path);
+      try {
+        final Future<void> Function(String, String)? reg = debugCuratorRegister;
+        if (reg != null) {
+          await reg(saved.path, e.genre);
+        } else {
+          await ref
+              .read(dbServiceProvider)
+              .saveTrackMetadata(path: saved.path, genre: e.genre);
+        }
+      } catch (err) {
+        debugPrint('[CURATOR] #16 no se pudo registrar en BD: $err');
+      }
+      if (debugCuratorRegister == null || trackGenreIndexInTemp()) {
+        try {
+          await registerSavedTrack(
+            trackGenreIndexPath(),
+            vibeMusicRoot(),
+            saved.path,
+            stationId: e.stationId,
+            subGenreId: e.subGenreId,
+          );
+        } catch (err) {
+          debugPrint('[CURATOR] #16 no se pudo registrar en indice: $err');
+        }
+      }
+      await _injectPersistent(saved.path, e);
+      _replace(
+        e.copyWith(status: CuratorStatus.accepted, finalPath: saved.path),
+      );
+      _deferredStore.enqueueDelete(e.file);
+      _deferredStore.enqueueMaster(saved.path);
+      if (!_isMobile) queuedDesktopMaster = true;
+    }
+
+    await _deferredStore.drainDeletes(
+      canDelete: (String p) => !sameAudioPath(currentTrackPath, p),
+      attempts: debugDeleteAttempts,
+      retryEvery: debugDeleteRetryEvery,
+    );
+
+    if (queuedDesktopMaster && !_isMobile) {
+      if (debugDesktopMasterDelay > Duration.zero) {
+        await Future<void>.delayed(debugDesktopMasterDelay);
+        if (_disposed || _trackChangeGen != gen) return;
+      }
+      await drainPendingMaster(isPlaying: false);
+    }
+  }
+
+  /// #16: drena pendingMaster respetando plataforma, compuerta y ReGenial.
+  Future<int> drainPendingMaster({bool isPlaying = false}) async {
+    final RadioMasterRunner? runner = debugMasterRunner ?? masterRunner;
+    if (runner == null) return 0;
+    final RadioDeferredGate gate =
+        debugMasterGate ??
+        (String tag, Future<void> Function() job) =>
+            HeavyWorkGate.run<void>(tag, job);
+    return _deferredStore.drainMaster(
+      runMaster: runner,
+      gate: gate,
+      mobile: _isMobile,
+      canRun: () => !_disposed && (!_isMobile || !isPlaying),
     );
   }
 }

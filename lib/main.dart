@@ -10,6 +10,8 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 // 🛠️ INYECCIÓN: El puente de memoria FFI (Rust <> Dart)
 import 'package:gatomix/src/rust/frb_generated.dart';
+import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
+import 'core/library_guard.dart' show libraryWriteBlocked;
 
 // --- IMPORTACIÓN DE MÓDULOS Y PROVIDERS ---
 import 'providers/automix_provider.dart';
@@ -120,6 +122,25 @@ Future<void> main([List<String> args = const []]) async {
 
     // 🛠️ BINDING 2: Inicialización del Motor Nativo DSP en Rust
     await RustLib.init();
+    // #16B: masterizado seguro en 2do plano para Radio 1-toque (Rust DSP puro,
+    // sin Whisper ni FFmpeg ni renombrado, respetando libraryWriteBlocked).
+    CuratorNotifier.masterRunner ??= (String audioPath) async {
+      if (libraryWriteBlocked(audioPath, what: 'RADIO_MASTER')) return;
+      if (!File(audioPath).existsSync()) return;
+      final before = await rust_dsp.readGmxMarks(inputPath: audioPath);
+      final bool needTrim = before.trimMs < 0;
+      final bool needLufs = !before.lufsDone;
+      final bool needBpm = !before.bpmOk;
+      if (!needTrim && !needLufs && !needBpm) return;
+      await rust_dsp.masterRewrite(
+        inputPath: audioPath,
+        doTrim: needTrim,
+        doLufs: needLufs,
+        introBpm: false,
+        forceHeadMs: -1,
+        forceTailMs: -1,
+      );
+    };
 
     // 3.2.55: modelo Beat This! del BPM (Android/iPhone: carpeta para Rust y
     // extraccion en segundo plano; escritorio: nada). Nunca lanza.
