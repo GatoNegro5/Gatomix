@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -17,6 +18,10 @@ import '../core/brand_paths.dart'
 import '../core/dj_trace.dart' show djTrace;
 import '../core/fiesta_dance.dart';
 import '../core/fiesta_dance_store.dart';
+import '../core/fiesta_pro/fiesta_pro_core.dart';
+import '../core/fiesta_pro/fiesta_pro_summary.dart';
+import '../core/library_guard.dart'
+    show debugLibraryCacheRoot, libraryCacheRoot;
 import '../core/bpm_backfill_worker.dart'
     show fillTrackDnaIfStale, measureAndStampBpm, stampBackfill;
 import '../core/gatomix_store.dart'
@@ -227,6 +232,23 @@ class FiestaReviewRow {
   final double? score;
   final FiestaWhy? why;
   final FiestaMark? mark;
+}
+
+/// #13B: ruta de persistencia de FiestaProState en pruebas (%TEMP%).
+@visibleForTesting
+String? debugFiestaProStatePath;
+
+/// #13B: `gatomix_fiesta_pro_state.json` en `<libraryCacheRoot>` (o ruta
+/// inyectada en pruebas; null bajo `flutter test` sin cache root de pruebas).
+String? fiestaProStatePath() {
+  final String? o = debugFiestaProStatePath;
+  if (o != null) return o;
+  if (Platform.environment.containsKey('FLUTTER_TEST') &&
+      debugLibraryCacheRoot == null) {
+    return null;
+  }
+  return '${libraryCacheRoot()}${Platform.pathSeparator}'
+      'gatomix_fiesta_pro_state.json';
 }
 
 /// 3.2.44: `gatomix_folder_listen.json` junto a las sesiones de estacion
@@ -1889,7 +1911,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         // solo genero) suena con SU cola propia; nunca con la sesion de la
         // Radio ni la lista de Automix.
         final bool ok = await _playFiesta(key, subGenres, groups);
-        await frozen;
+        // #13B / #CI-FIX-3293: el guardado a disco sigue en [_write] sin
+        // frenar el retorno del picker ni de la cabina.
+        unawaited(frozen.catchError((Object _) {}));
         if (!ok) {
           _pendingStation = (
             key: key,
@@ -1909,7 +1933,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
               'Modo Fiesta: ${stationTitleOf(key)}, cola propia del '
               'tema$note',
         );
-        await _save();
+        unawaited(_save().catchError((Object _) {}));
         return dance;
       }
       final GenreSessionDoc d = _stationsDoc;
@@ -2210,7 +2234,96 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   /// Radio (`genre:`), asi Fiesta no toca la sesion de la Radio.
   String? _fiestaSub;
 
-  /// v3.2.83: restaurado a v3.2.44 (sets de 8 por genero con fiestaSetFor y orden por energia).
+  final Map<String, FiestaProState> _fiestaProStates =
+      <String, FiestaProState>{};
+  String? _fiestaProLoadedPath;
+  Future<void> _fiestaProWrite = Future<void>.value();
+
+  @visibleForTesting
+  Future<void> get fiestaProSettled => _fiestaProWrite;
+
+  void _loadFiestaProStates() {
+    final String? path = fiestaProStatePath();
+    if (path == null) return;
+    if (_fiestaProLoadedPath == path) return;
+    _fiestaProLoadedPath = path;
+    _fiestaProStates.clear();
+    try {
+      final File f = File(path);
+      if (!f.existsSync()) return;
+      final Object? decoded = jsonDecode(f.readAsStringSync());
+      if (decoded is! Map) return;
+      final Object? rawStates = decoded['states'];
+      if (rawStates is! Map) return;
+      for (final MapEntry<Object?, Object?> e in rawStates.entries) {
+        final String sid = e.key?.toString() ?? '';
+        if (sid.isEmpty) continue;
+        _fiestaProStates[sid] = FiestaProState.fromJson(
+          e.value,
+          fallbackSourceId: sid,
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveFiestaProStates() {
+    final String? path = fiestaProStatePath();
+    if (path == null) return Future<void>.value();
+    final Map<String, Object?> payload = <String, Object?>{
+      'version': 1,
+      'states': <String, Object?>{
+        for (final MapEntry<String, FiestaProState> e
+            in _fiestaProStates.entries)
+          e.key: e.value.toJson(),
+      },
+    };
+    final String jsonText = jsonEncode(payload);
+    _fiestaProWrite = _fiestaProWrite.then((_) async {
+      try {
+        final File target = File(path);
+        target.parent.createSync(recursive: true);
+        final File tmp = File(
+          '$path.tmp.$pid.${DateTime.now().microsecondsSinceEpoch}',
+        );
+        tmp.writeAsStringSync(jsonText, flush: true);
+        try {
+          tmp.renameSync(path);
+        } catch (_) {
+          if (target.existsSync()) {
+            try {
+              target.deleteSync();
+            } catch (_) {}
+          }
+          tmp.renameSync(path);
+        }
+      } catch (_) {}
+    });
+    return _fiestaProWrite;
+  }
+
+  FiestaProCoreTrack _fiestaProTrackFor(String path, {String? subgenre}) {
+    final DanceInputs? inp = (debugFiestaInputs ?? fiestaDanceInputsOf)(path);
+    final FiestaMark? m = (debugFiestaMarks ?? FiestaMarks.of)(path);
+    final double memBpm = memoryBpm(path);
+    final double? bpm = (inp != null && inp.bpm > 0)
+        ? inp.bpm
+        : (memBpm > 0 ? memBpm : null);
+    return FiestaProCoreTrack(
+      path: path,
+      bpm: bpm,
+      energyRaw: inp?.energyRaw,
+      danceProb: inp?.prob,
+      subgenre: subgenre,
+      mark: switch (m) {
+        FiestaMark.always => FiestaProMark.always,
+        FiestaMark.never => FiestaProMark.never,
+        null => null,
+      },
+    );
+  }
+
+  /// #13B: Modo Fiesta cableado a FiestaProPlanner (setSize = kFolderSetSize = 8,
+  /// persistencia atomica en gatomix_fiesta_pro_state.json, respaldo fiestaSetFor).
   Future<bool> _playFiesta(
     String key,
     List<String> subs,
@@ -2219,7 +2332,79 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     final LiveDjNotifier dj = ref.read(liveDjProvider.notifier);
     final PersistentLists lists = dj.setLists;
     await lists.store.load();
+    _loadFiestaProStates();
+
+    final String sourceId = '${key.trim().toLowerCase()}/${fiestaThemeSub(subs)}';
+    final FiestaEnergyFilterPolicy policy = FiestaEnergyFilterPolicy(
+      minDanceProb: kFiestaDanceProbMin,
+      minEnergyRaw: kFiestaEnergyFloor,
+      allowPartialMetadataFallback: false,
+      allowMixPathBypass: true,
+      bypassAll: state.fiestaDance == FiestaDanceMode.todas,
+    );
+    final List<FiestaProCoreTrack> fullPool = <FiestaProCoreTrack>[
+      for (final MapEntry<String, List<String>> e in groups.entries)
+        for (final String p in e.value)
+          _fiestaProTrackFor(p, subgenre: e.key),
+    ];
+
     Future<TrackSet> next(List<String> exclude) async {
+      final Set<String> ex = exclude.toSet();
+      final List<FiestaProCoreTrack> available = <FiestaProCoreTrack>[
+        for (final FiestaProCoreTrack t in fullPool)
+          if (!ex.contains(t.path)) t,
+      ];
+      final List<FiestaProCoreTrack> planPool =
+          available.isNotEmpty ? available : fullPool;
+      final FiestaProState prevState =
+          _fiestaProStates[sourceId] ?? FiestaProState(sourceId: sourceId);
+      final String? curPath = ref.read(liveDjProvider).currentTrackPath;
+      final FiestaProCoreTrack? prevTrack =
+          curPath == null ? null : _fiestaProTrackFor(curPath);
+
+      final FiestaProCoreSetPlan plan = planNextFiestaProSetCore(
+        pool: planPool,
+        state: prevState,
+        setSize: kFolderSetSize,
+        rootPath: null,
+        previousTrack: prevTrack,
+        policy: policy,
+        isOffPartyPath: _fiestaOff,
+        isOffPartyName: fiestaOffPartyName,
+        isMixPath: isFiestaMixPath,
+        rng: debugStationRng,
+      );
+
+      if (!plan.isEmpty) {
+        _fiestaProStates[sourceId] = plan.nextState;
+        _fiestaSub = plan.groupName;
+        unawaited(_saveFiestaProStates().catchError((Object _) {}));
+        final List<String> paths = <String>[
+          for (final FiestaProCoreTrack t in plan.tracks) t.path,
+        ];
+        final FiestaCabinFxPlan? fxPlan =
+            plan.entryTransition ??
+            (plan.internalTransitions.isNotEmpty
+                ? plan.internalTransitions.first
+                : null);
+        ref.read(fiestaProSummaryProvider.notifier).state =
+            FiestaProActiveSummary(
+              stationKey: key,
+              blockName: plan.groupName,
+              trackIndex: 1,
+              setSize: kFolderSetSize,
+              suggestedFx: fxPlan?.fx ?? FiestaCabinFx.blendBassSwap,
+              fxReason: fxPlan?.reason,
+              setPaths: List<String>.unmodifiable(paths),
+              internalFx: List<FiestaCabinFx>.unmodifiable(<FiestaCabinFx>[
+                for (final FiestaCabinFxPlan fx in plan.internalTransitions)
+                  fx.fx,
+              ]),
+            );
+        return TrackSet(fiestaListKey(key, plan.groupName), paths);
+      }
+
+      // Respaldo heredado (conserva contrato fiestaSetFor).
       final TrackSet s = await fiestaSetFor(
         lists,
         key,
@@ -2321,6 +2506,22 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       return;
     }
     _fiestaSaveMs = now;
+    final FiestaProActiveSummary? summary = ref.read(fiestaProSummaryProvider);
+    if (summary != null && summary.setPaths.isNotEmpty) {
+      final int idx = summary.setPaths.indexOf(current);
+      if (idx >= 0) {
+        final int nextIdx = idx + 1;
+        final FiestaCabinFx? fx = idx < summary.internalFx.length
+            ? summary.internalFx[idx]
+            : summary.suggestedFx;
+        if (summary.trackIndex != nextIdx || summary.suggestedFx != fx) {
+          ref.read(fiestaProSummaryProvider.notifier).state = summary.copyWith(
+            trackIndex: nextIdx,
+            suggestedFx: fx,
+          );
+        }
+      }
+    }
     if (lists.noteState(
       key,
       current: current,
@@ -2368,6 +2569,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
     if (t == null || key == null || !key.startsWith('fiesta:')) return false;
     lists.reset(key);
     await lists.flush();
+    final String prefix = '${t.key.trim().toLowerCase()}/';
+    _fiestaProStates.removeWhere((String k, FiestaProState _) => k.startsWith(prefix));
+    unawaited(_saveFiestaProStates().catchError((Object _) {}));
     return await playStation(t.key, t.subs) > 0;
   }
 
@@ -2376,6 +2580,9 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   Future<void> setFiestaMode(bool on) async {
     if (state.fiestaMode == on) return;
     _clearAutomixEnd();
+    if (!on) {
+      ref.read(fiestaProSummaryProvider.notifier).state = null;
+    }
     state = state.copyWith(
       fiestaMode: on,
       message: on

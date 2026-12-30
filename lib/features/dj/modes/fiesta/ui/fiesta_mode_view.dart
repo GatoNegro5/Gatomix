@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gatomix/core/fiesta_pro/fiesta_pro_core.dart' show FiestaCabinFx;
+import 'package:gatomix/core/fiesta_pro/fiesta_pro_summary.dart';
 import 'package:gatomix/core/livedj_next.dart' show liveDjSidePaths;
 import 'package:gatomix/providers/dj_ui_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
@@ -51,6 +53,9 @@ class FiestaModeView extends ConsumerWidget {
     final bool portraitPhone =
         MediaQuery.orientationOf(context) == Orientation.portrait;
     final String query = ref.watch(liveDjQueueSearchProvider);
+    final FiestaProActiveSummary? proSummary = ref.watch(
+      fiestaProSummaryProvider,
+    );
 
     // La misma lista que dibuja la cola de siempre.
     final List<String> shown = liveDjSidePaths(
@@ -183,6 +188,7 @@ class FiestaModeView extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           if (themes != null) FiestaThemeHost(ports: themes!),
+          if (proSummary != null) _FiestaProMobileStrip(summary: proSummary),
           // DIF-86: la fila Auto | Manual | Todas y Revisar sale de la
           // vista; vive en el menu de tres puntos (Auto por defecto).
         ],
@@ -194,6 +200,63 @@ class FiestaModeView extends ConsumerWidget {
       model: model,
       actions: actions,
       slots: slots,
+    );
+  }
+}
+
+class _FiestaProMobileStrip extends StatelessWidget {
+  const _FiestaProMobileStrip({required this.summary});
+
+  final FiestaProActiveSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final FiestaCabinFx? fx = summary.suggestedFx;
+    return Padding(
+      key: const Key('fiesta-pro-summary'),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            Icons.local_fire_department,
+            size: 14,
+            color: GatoMixTheme.fire,
+          ),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              '${summary.blockName} · ${summary.progressLabel}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (fx != null)
+            Container(
+              key: const Key('fiesta-pro-fx-chip'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: GatoMixTheme.fire.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: GatoMixTheme.fire.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Text(
+                'FX: ${FiestaProActiveSummary.fxLabel(fx)}',
+                style: const TextStyle(
+                  color: GatoMixTheme.fire,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
