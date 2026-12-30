@@ -162,6 +162,53 @@ MapEntry<String, String>? stationSubOf(String folder) {
   return raw;
 }
 
+/// #11D: estacion y sub-genero propios de la subcarpeta [child] que esta
+/// dentro de una carpeta Actualidad* ([parentFold] = padre ya plegado).
+/// null si el nombre de la subcarpeta no dice genero: hereda del padre.
+MapEntry<String, String>? _actualidadOwnSub(String child, String parentFold) {
+  final String leaf = child.split(RegExp(r'[\\/]')).last.trim();
+  if (leaf.isEmpty || stationFold(leaf).contains('actualidad')) return null;
+  MapEntry<String, String>? own = _stationSubOfRaw(leaf);
+  // Eurodance (p. ej. "Eurodance 90s") es de epoca/dance aunque no diga
+  // 80: Ochenteras > Eurodance, igual que el lexico de artistas.
+  if (own == null && stationFold(leaf).contains('eurodance')) {
+    own = const MapEntry<String, String>('ochenteras', 'Eurodance');
+  }
+  if (own == null) return null;
+  // Rock sin idioma en la subcarpeta (Pop Rock): lo da el padre
+  // (Actualidad Ingles / Actualidad Espanol).
+  if (own.key == 'rock' && own.value == 'Todas') {
+    if (_has(parentFold, <String>['ingl', 'english'])) {
+      return const MapEntry<String, String>('rock', 'Rock Clásico en Inglés');
+    }
+    if (parentFold.contains('espan')) {
+      return const MapEntry<String, String>('rock', 'Rock Clásico Español');
+    }
+  }
+  return own;
+}
+
+/// #11D: si [segs] (ruta plegada) tiene una carpeta Actualidad* por encima
+/// de su ultimo tramo, la clasificacion propia de la subcarpeta reconocible
+/// mas cercana al archivo; null si ninguna lo es (manda la ruta completa).
+MapEntry<String, String>? _actualidadChildSub(List<String> segs) {
+  if (segs.length < 2) return null;
+  int act = -1;
+  for (int i = 0; i < segs.length - 1; i++) {
+    if (segs[i].contains('actualidad')) act = i;
+  }
+  if (act < 0) return null;
+  final String parentFold = segs.sublist(0, act + 1).join('/');
+  for (int j = segs.length - 1; j > act; j--) {
+    final MapEntry<String, String>? own = _actualidadOwnSub(
+      segs[j],
+      parentFold,
+    );
+    if (own != null) return own;
+  }
+  return null;
+}
+
 MapEntry<String, String>? _stationSubOfRaw(String folder) {
   final String f = stationFold(folder);
   MapEntry<String, String> m(String k, String s) =>
@@ -174,6 +221,10 @@ MapEntry<String, String>? _stationSubOfRaw(String folder) {
   if (segs.any((String seg) => seg.trim() == 'mix')) {
     return m('fiesta', 'Mix');
   }
+  // #11D: una carpeta contenedora Actualidad* no impone momento/Pop a una
+  // subcarpeta cuyo propio nombre ya dice su estacion o sub-genero.
+  final MapEntry<String, String>? bajoActualidad = _actualidadChildSub(segs);
+  if (bajoActualidad != null) return bajoActualidad;
   if (segs.length > 1 && _has(segs.last, <String>['balada', 'romant'])) {
     final bool en =
         _has(segs.last, <String>['ingl', 'english']) ||
@@ -378,6 +429,14 @@ Map<String, Map<String, int>> stationSplitChildren(
       final String rel = top + sep + child;
       final MapEntry<String, String>? c = stationSubOf(rel);
       if (c == null) return;
+      // #11D: dentro de Actualidad* se separa toda subcarpeta reconocible:
+      // de otra estacion (Merengue, Salsa, Vallenato, Pop Rock, Eurodance)
+      // o del mismo sub-genero (Pop). Sin genero propio sigue en el padre.
+      if (stationFold(top).contains('actualidad') &&
+          _actualidadOwnSub(child, stationFold(top)) != null) {
+        (out[top] ??= <String, int>{})[rel] = n;
+        return;
+      }
       // 3.2.58: un hijo de baladas dentro de una carpeta de los 80 se va a
       // Baladas; fuera de ese caso, solo se separa en la misma estacion.
       final bool balada80 = p.key == 'ochenteras' && c.key == 'baladas';
