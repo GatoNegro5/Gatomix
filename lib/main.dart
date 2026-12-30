@@ -12,6 +12,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:gatomix/src/rust/frb_generated.dart';
 import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
 import 'core/library_guard.dart' show libraryWriteBlocked;
+import 'core/radio_one_click.dart' show runStagedMaster;
 
 // --- IMPORTACIÓN DE MÓDULOS Y PROVIDERS ---
 import 'providers/automix_provider.dart';
@@ -132,13 +133,16 @@ Future<void> main([List<String> args = const []]) async {
       final bool needLufs = !before.lufsDone;
       final bool needBpm = !before.bpmOk;
       if (!needTrim && !needLufs && !needBpm) return;
-      await rust_dsp.masterRewrite(
-        inputPath: audioPath,
-        doTrim: needTrim,
-        doLufs: needLufs,
-        introBpm: false,
-        forceHeadMs: -1,
-        forceTailMs: -1,
+      await runStagedMaster(
+        audioPath,
+        (String staged) => rust_dsp.masterRewrite(
+          inputPath: staged,
+          doTrim: needTrim,
+          doLufs: needLufs,
+          introBpm: false,
+          forceHeadMs: -1,
+          forceTailMs: -1,
+        ),
       );
     };
 

@@ -17,6 +17,59 @@ typedef RadioLyricFetcher = Future<void> Function(String audioPath);
 /// `lib/core/` a `lib/services/` ni a Rust real en pruebas.
 typedef RadioMasterRunner = Future<void> Function(String audioPath);
 
+void _tryDeleteStageFile(String path) {
+  try {
+    final File f = File(path);
+    if (f.existsSync()) f.deleteSync();
+  } catch (_) {}
+}
+
+void _cleanStageArtifacts(String audioPath) {
+  final String stagePath = '$audioPath.gmxstage.mp3';
+  _tryDeleteStageFile(stagePath);
+  _tryDeleteStageFile('$stagePath.gmxside');
+  try {
+    final File stageFile = File(stagePath);
+    final Directory dir = stageFile.parent;
+    if (!dir.existsSync()) return;
+    final String baseName = stageFile.path.split(RegExp(r'[/\\]')).last;
+    final String prefix = '$baseName.';
+    for (final FileSystemEntity e in dir.listSync(followLinks: false)) {
+      if (e is! File) continue;
+      final String name = e.path.split(RegExp(r'[/\\]')).last;
+      if (name.startsWith(prefix) && name.endsWith('.gmxpart')) {
+        _tryDeleteStageFile(e.path);
+      }
+    }
+  } catch (_) {}
+}
+
+/// #18: envuelve el masterizado sobre una copia en la misma carpeta
+/// (`$audioPath.gmxstage.mp3`) para que Rust `masterRewrite`/`id3` nunca toquen
+/// ni renombren el archivo original. Solo reemplaza [audioPath] con un rename
+/// si la copia existe y tiene tamano > 0; en `finally` limpia restos.
+Future<void> runStagedMaster(
+  String audioPath,
+  Future<void> Function(String stagedPath) runOnStage,
+) async {
+  if (audioPath.isEmpty) return;
+  if (libraryWriteBlocked(audioPath, what: 'RADIO_MASTER')) return;
+  final File original = File(audioPath);
+  if (!original.existsSync()) return;
+  final String stagePath = '$audioPath.gmxstage.mp3';
+  _cleanStageArtifacts(audioPath);
+  await original.copy(stagePath);
+  try {
+    await runOnStage(stagePath);
+    final File stage = File(stagePath);
+    if (stage.existsSync() && stage.lengthSync() > 0) {
+      await stage.rename(audioPath);
+    }
+  } finally {
+    _cleanStageArtifacts(audioPath);
+  }
+}
+
 /// #16: compuerta inyectable (en produccion `HeavyWorkGate.run`).
 typedef RadioDeferredGate =
     Future<void> Function(String tag, Future<void> Function() job);
@@ -294,6 +347,11 @@ class RadioDeferredStore {
           removeDelete(p);
           cleaned++;
         }
+      }
+      // #18: limpiar restos huerfanos de staging asociados a pendingMaster.
+      for (final String p in List<String>.from(_pendingMaster)) {
+        if (p.isEmpty || libraryWriteBlocked(p, what: 'RADIO_MASTER')) continue;
+        _cleanStageArtifacts(p);
       }
     } finally {
       _drainingDeletes = false;

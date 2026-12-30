@@ -191,8 +191,21 @@ void main() {
       expect(src, contains('lanSaveIncomingBailable'));
       expect(src, contains('lanBailablePack(f.path)'));
       expect(src, contains("'bl'"));
-      // Dos envios (movil y escritorio) llevan la consulta.
-      expect(RegExp(r'\$bpmQuery\$blQuery').allMatches(src).length, 2);
+      // #14: URL compartida uploadUri con $bpmQuery$blQuery alimenta movil y escritorio.
+      expect(RegExp(r'\$bpmQuery\$blQuery').allMatches(src).length, 1);
+      expect(src, contains('final Uri uploadUri = Uri.parse('));
+      expect(
+        RegExp(r'lanUploadOnce\(lanClient, uploadUri, file\.path\)')
+            .allMatches(src)
+            .length,
+        2,
+      );
+      expect(
+        RegExp(r'lanUploadRawOnce\([\s\S]*?uploadUri,')
+            .allMatches(src)
+            .length,
+        2,
+      );
     },
   );
 

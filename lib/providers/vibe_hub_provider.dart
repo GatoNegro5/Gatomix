@@ -1624,9 +1624,23 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   }
 
   /// Congela en disco la estacion activa con lo que suena ahora.
-  Future<void> freezeActive() => _freezeActive();
+  Future<void> freezeActive() async {
+    final Completer<void> checked = Completer<void>();
+    _freezeChecked = checked.future;
+    final Future<void> run = _freezeActive(checked);
+    unawaited(
+      run.catchError((Object _) {}).whenComplete(() {
+        if (!checked.isCompleted) checked.complete();
+      }),
+    );
+    await run;
+  }
 
-  Future<void> _freezeActive() async {
+  /// #11A / #18: termina cuando freezeActive ya consolido la sesion saliente
+  /// en memoria y encolo su guardado en [_write] (sin bloquear en disco).
+  Future<void> _freezeChecked = Future<void>.value();
+
+  Future<void> _freezeActive(Completer<void> checked) async {
     await _noteWrite.catchError((Object _) {});
     if (_disposed) return;
     final GenreSessionDoc d = _stationsDoc;
@@ -1642,7 +1656,8 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       for (final String p in s.remainingQueuePaths) stationPathKey(p),
     };
     bool Function(String) owns = (String p) => mine.contains(stationPathKey(p));
-    if (state.genres.isNotEmpty || !_virtual.isEmpty) {
+    if (!stationLiveBelongs(l.current, l.queue, owns) &&
+        (state.genres.isNotEmpty || !_virtual.isEmpty)) {
       try {
         owns = await _stationOwns(key, s.subGenresChecked);
       } catch (_) {}
@@ -1685,6 +1700,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       playedPaths: played,
     );
     final Future<void> saved = _saveStations(key);
+    checked.complete();
     await saved;
   }
 
@@ -1719,10 +1735,12 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // 3.2.6: listas persistentes cargadas (en otro isolate si es grande).
       await _lists.store.load();
       await _awaitLibrary();
-      // #17: consolidar y guardar la estacion saliente ANTES de planificar y
-      // cargar la nueva para eliminar carreras entre estaciones.
+      // #17 / #18: consolidar la estacion saliente en memoria y encolar su
+      // guardado en [_write] ANTES de planificar y cargar la nueva (elimina
+      // carreras entre estaciones sin frenar el arranque en I/O de disco;
+      // [frozen] completo se espera tras [_startPlan]).
       final Future<void> frozen = freezeActive();
-      await frozen;
+      await _freezeChecked;
       List<String> all = await _stationPool(key, subGenres);
       // #11A: biblioteca a medio cargar: ni toda la biblioteca ni pisar la
       // sesion guardada.

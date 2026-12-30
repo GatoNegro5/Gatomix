@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:gatomix/src/rust/frb_generated.dart';
 import 'package:gatomix/src/rust/api/core_dsp.dart' as rust_dsp;
 import 'package:gatomix/core/library_guard.dart' show libraryWriteBlocked;
+import 'package:gatomix/core/radio_one_click.dart' show runStagedMaster;
 import 'package:gatomix/providers/curator_provider.dart' show CuratorNotifier;
 import 'package:gatomix/core/beat_this_model_assets.dart';
 import 'package:gatomix/core/similitud/clap2_model_assets.dart';
@@ -95,13 +96,16 @@ Future<void> main() async {
       final bool needLufs = !before.lufsDone;
       final bool needBpm = !before.bpmOk;
       if (!needTrim && !needLufs && !needBpm) return;
-      await rust_dsp.masterRewrite(
-        inputPath: audioPath,
-        doTrim: needTrim,
-        doLufs: needLufs,
-        introBpm: false,
-        forceHeadMs: -1,
-        forceTailMs: -1,
+      await runStagedMaster(
+        audioPath,
+        (String staged) => rust_dsp.masterRewrite(
+          inputPath: staged,
+          doTrim: needTrim,
+          doLufs: needLufs,
+          introBpm: false,
+          forceHeadMs: -1,
+          forceTailMs: -1,
+        ),
       );
     };
     // 3.2.55: modelo Beat This! del BPM (extraccion en segundo plano).

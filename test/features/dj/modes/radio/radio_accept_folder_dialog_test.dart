@@ -10,6 +10,7 @@ import 'package:gatomix/core/folder_router.dart' show debugRegenialRoot;
 import 'package:gatomix/core/genre_stations.dart';
 import 'package:gatomix/core/library_guard.dart';
 import 'package:gatomix/core/platform/platform_registry.dart';
+import 'package:gatomix/core/radio_one_click.dart' show debugRadioDeferredPath;
 import 'package:gatomix/providers/curator_provider.dart';
 import 'package:gatomix/providers/livedj_provider.dart';
 import 'package:gatomix/providers/session_provider.dart';
@@ -98,7 +99,7 @@ void main() {
     debugRegenialRoot = root;
     debugVibeStatePath = state;
     debugTrackGenreIndexPath = _j(<String>[tmp.path, kTrackGenreIndexName]);
-    debugLibraryRoots = <String>[music];
+    debugLibraryRoots = <String>[_j(<String>[tmp.path, 'Protected'])];
     debugLibraryCacheRoot = _j(<String>[tmp.path, 'cache']);
     debugDiscoveryDiscardPath = _j(<String>[tmp.path, 'discards.json']);
     debugCuratorService = SmartDiscoveryService(
@@ -106,8 +107,12 @@ void main() {
       search: (String q) async => const <DiscoveryCandidate>[],
       download: (DiscoveryCandidate c, String p) async {},
     );
+    debugRadioDeferredPath = _j(<String>[tmp.path, 'deferred.json']);
     debugCuratorRegister = (String path, String genre) async {};
     CuratorNotifier.debugLyricFetcher = (String audio) async {};
+    CuratorNotifier.debugReleaseDelay = Duration.zero;
+    CuratorNotifier.debugDesktopMasterDelay = Duration.zero;
+    CuratorNotifier.debugMasterRunner = (String _) async {};
     PlatformRegistry.debugForce(TargetOs.windows);
     seed();
   });
@@ -122,8 +127,12 @@ void main() {
     debugLibraryCacheRoot = null;
     debugDiscoveryDiscardPath = null;
     debugCuratorService = null;
+    debugRadioDeferredPath = null;
     debugCuratorRegister = null;
     CuratorNotifier.debugLyricFetcher = null;
+    CuratorNotifier.debugReleaseDelay = const Duration(milliseconds: 600);
+    CuratorNotifier.debugDesktopMasterDelay = const Duration(seconds: 18);
+    CuratorNotifier.debugMasterRunner = null;
   });
 
   Future<void> openDialog(WidgetTester t) async {
@@ -139,6 +148,10 @@ void main() {
     );
     await t.pump();
     await t.tap(find.byKey(const Key('radio-save')));
+    await t.pump();
+    // #16: 1er toque marca pendiente y muestra "Cambiar"; tocar "Cambiar" abre el selector.
+    expect(find.byKey(const Key('radio-save-change')), findsOneWidget);
+    await t.tap(find.byKey(const Key('radio-save-change')));
     // Listar las carpetas tarda un tiempo variable: esperar a que abra.
     final Finder dialog = find.byKey(const Key('radio-accept-folders'));
     for (int i = 0; i < 150 && dialog.evaluate().isEmpty; i++) {
@@ -151,12 +164,16 @@ void main() {
   }
 
   Future<void> settleSave(WidgetTester t) async {
-    for (int i = 0; i < 30; i++) {
-      await t.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await t.pump();
-    }
+    await t.pumpAndSettle();
+    // #16: el guardado diferido se ejecuta al cambiar de pista.
+    final CuratorNotifier cur = ProviderScope.containerOf(
+      t.element(find.byType(RadioTrackActions)),
+      listen: false,
+    ).read(curatorProvider.notifier);
+    await t.runAsync(
+      () => cur.handleTrackChanged(_j(<String>[tmp.path, 'otra.mp3'])),
+    );
+    await t.pump();
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 60));
   }

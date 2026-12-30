@@ -483,5 +483,50 @@ void main() {
       await changeB;
       expect(masteredB, isEmpty);
     });
+
+    test('#18A runStagedMaster: excepcion o truncamiento a 0 B conserva original y limpia restos', () async {
+      final File track = _mkAudio(fallback.path, 'Stage - Intacto.mp3', 'ORIGINAL_BYTES_123');
+      final String stagePath = '${track.path}.gmxstage.mp3';
+      final String sidePath = '$stagePath.gmxside';
+
+      // Subcaso 1: runOnStage lanza excepcion tras crear .gmxside.
+      await expectLater(
+        runStagedMaster(track.path, (String staged) async {
+          expect(staged, stagePath);
+          File(sidePath).writeAsStringSync('SIDE');
+          File(staged).writeAsStringSync('CORRUPTO');
+          throw StateError('cierre simulado');
+        }),
+        throwsStateError,
+      );
+      expect(track.readAsStringSync(), 'ORIGINAL_BYTES_123');
+      expect(File(stagePath).existsSync(), isFalse);
+      expect(File(sidePath).existsSync(), isFalse);
+
+      // Subcaso 2: runOnStage trunca stagePath a 0 bytes.
+      await runStagedMaster(track.path, (String staged) async {
+        File(sidePath).writeAsStringSync('SIDE2');
+        File(staged).writeAsBytesSync(const <int>[]);
+      });
+      expect(track.readAsStringSync(), 'ORIGINAL_BYTES_123');
+      expect(File(stagePath).existsSync(), isFalse);
+      expect(File(sidePath).existsSync(), isFalse);
+    });
+
+    test('#18B runStagedMaster: audio valido reemplaza original limpiamente sin restos', () async {
+      final File track = _mkAudio(fallback.path, 'Stage - Valido.mp3', 'ORIGINAL_V1');
+      final String stagePath = '${track.path}.gmxstage.mp3';
+      final String sidePath = '$stagePath.gmxside';
+
+      await runStagedMaster(track.path, (String staged) async {
+        expect(staged, stagePath);
+        File(sidePath).writeAsStringSync('OLD_STAGE');
+        File(staged).writeAsStringSync('MASTERED_V2_OK');
+      });
+
+      expect(track.readAsStringSync(), 'MASTERED_V2_OK');
+      expect(File(stagePath).existsSync(), isFalse);
+      expect(File(sidePath).existsSync(), isFalse);
+    });
   });
 }

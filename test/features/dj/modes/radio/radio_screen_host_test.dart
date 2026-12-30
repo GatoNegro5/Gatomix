@@ -455,6 +455,10 @@ void main() {
     addTearDown(clearDescubre);
     await pumpAt(t, const Size(915, 412), os: TargetOs.android);
     await t.tap(find.byKey(const Key('radio-save')));
+    await t.pump();
+    // #16: 1er toque marca pendiente y muestra "Cambiar"; tocar "Cambiar" abre el selector.
+    expect(find.byKey(const Key('radio-save-change')), findsOneWidget);
+    await t.tap(find.byKey(const Key('radio-save-change')));
     for (int i = 0; i < 20; i++) {
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
