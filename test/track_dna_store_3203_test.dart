@@ -21,7 +21,7 @@ void main() {
   late String cacheDir;
 
   setUp(() {
-    root = Directory.systemTemp.createTempSync('difogo_dna3203_');
+    root = Directory.systemTemp.createTempSync('gatomix_dna3203_');
     libDir = '${root.path}${sep}Biblioteca';
     cacheDir = '${root.path}${sep}cache';
     Directory('$libDir${sep}Salsa').createSync(recursive: true);

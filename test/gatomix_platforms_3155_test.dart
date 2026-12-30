@@ -17,7 +17,7 @@ import 'package:gatomix/ui/curator_inbox_dialog.dart';
 import 'package:gatomix/ui/vibe_hub_view.dart';
 import 'package:gatomix/ui/workspaces/livedj_workspace.dart';
 
-// Verificacion multiplataforma 3.1.55 (DiFogo): tamanos de Android, iPhone,
+// Verificacion multiplataforma 3.1.55 (GatoMix): tamanos de Android, iPhone,
 // tablet y escritorio, con el tema real y todo en %TEMP%.
 
 class _FakeQueue extends AutomixQueueNotifier {
@@ -77,7 +77,7 @@ void main() {
   });
 
   setUp(() {
-    tmp = Directory.systemTemp.createTempSync('gmx_difogo_3155_');
+    tmp = Directory.systemTemp.createTempSync('gmx_gatomix_3155_');
     root = '${tmp.path}${sep}ReGenial';
     for (final String rel in <String>[
       'Salsa${sep}a.mp3',

@@ -182,7 +182,7 @@ void main() {
   });
 
   test('Play en frio: el ultimo modo guardado manda', () {
-    final Directory dir = Directory.systemTemp.createTempSync('difogo_3196_');
+    final Directory dir = Directory.systemTemp.createTempSync('gatomix_3196_');
     try {
       final String a = '${dir.path}${Platform.pathSeparator}automix.json';
       final String l = '${dir.path}${Platform.pathSeparator}liveDj.json';

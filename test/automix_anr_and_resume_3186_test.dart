@@ -6,7 +6,7 @@ import 'package:gatomix/core/audio_path.dart';
 import 'package:gatomix/core/automix_genre_session.dart';
 import 'package:gatomix/core/mode_session.dart';
 
-// 3.1.86: ANR "DiFogo no responde" en Mix con Letra (877 pistas) y
+// 3.1.86: ANR "GatoMix no responde" en Mix con Letra (877 pistas) y
 // reanudacion exacta por genero. Solo carpetas temporales (nunca ReGenial).
 
 String _read(String p) =>

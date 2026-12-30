@@ -102,7 +102,7 @@ void main() {
     final String sep = Platform.pathSeparator;
 
     setUp(() {
-      root = Directory.systemTemp.createTempSync('difogo_dna3205_');
+      root = Directory.systemTemp.createTempSync('gatomix_dna3205_');
       debugLibraryRoots = <String>['${root.path}${sep}Biblioteca'];
       debugLibraryCacheRoot = '${root.path}${sep}cache';
       debugForgetTrackDnaMemory();

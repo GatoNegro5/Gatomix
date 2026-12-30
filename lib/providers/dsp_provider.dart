@@ -19,7 +19,7 @@ import 'db_provider.dart'; // 🛠️ FIX: Enlace al controlador de ISAR
 
 /// Respaldos de Masterizar: no se analizan ni se listan (3.1.19: tambien en
 /// el escaneo de BPM, cuyas claves podaba `pruneMissingBpmKeys` sin efecto).
-/// 3.1.75: `.difogo_original` y el heredado `.gatomix_original`.
+/// 3.1.75: respaldos en `.gatomix_original`.
 bool enCarpetaOriginal(String path) => pathInOriginalDir(path);
 
 final dspWorkerProvider = Provider((ref) => DspWorker(ref));

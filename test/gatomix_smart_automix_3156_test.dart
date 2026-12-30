@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatomix/providers/theme_provider.dart';
 
-// 3.1.56 DiFogo Smart AutoMix: paleta mate y AutoMix sin neon fijo.
+// 3.1.56 GatoMix Smart AutoMix: paleta mate y AutoMix sin neon fijo.
 void main() {
   test('constantes nuevas y existentes del tema', () {
     expect(GatoMixTheme.bgDark, const Color(0xFF0F1115));

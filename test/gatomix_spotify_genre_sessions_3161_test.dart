@@ -8,7 +8,7 @@ import 'package:gatomix/core/genre_stations.dart';
 import 'package:gatomix/providers/vibe_hub_provider.dart';
 import 'package:gatomix/ui/startup_vibe_dialog.dart';
 
-// 3.1.61 Estaciones DiFogo: macro-generos con vistos y sesion persistente
+// 3.1.61 Estaciones GatoMix: macro-generos con vistos y sesion persistente
 // por genero. Todo en %TEMP%, sin Live DJ real ni biblioteca.
 void main() {
   late Directory tmp;
@@ -24,7 +24,7 @@ void main() {
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('gmx_station_3161_');
     debugStationSessionsPath =
-        '${tmp.path}${Platform.pathSeparator}difogo_genre_sessions.json';
+        '${tmp.path}${Platform.pathSeparator}gatomix_genre_sessions.json';
     debugStationRng = Random(7);
     debugStationCollect = (List<String> subs) async => <String>[
       for (final String s in subs) ...?lib[s],

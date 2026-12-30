@@ -65,7 +65,7 @@ void main() {
   }
 
   setUp(() {
-    root = Directory.systemTemp.createTempSync('difogo_lyr3194_');
+    root = Directory.systemTemp.createTempSync('gatomix_lyr3194_');
     calls = <String>[];
     gates = <String>[];
     wavsSeen = <String>[];

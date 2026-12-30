@@ -237,7 +237,7 @@ void main() {
       int clock = 1000;
       debugPersistentNow = () => clock += 10;
       debugStationSessionsPath =
-          '${tmp.path}${_sep}sessions${_sep}difogo_genre_sessions.json';
+          '${tmp.path}${_sep}sessions${_sep}gatomix_genre_sessions.json';
       debugStationRng = Random(11);
       final List<String> lib = _tracks('${tmp.path}${_sep}Cumbias', 6);
       debugStationCollect = (List<String> subs) async => lib;

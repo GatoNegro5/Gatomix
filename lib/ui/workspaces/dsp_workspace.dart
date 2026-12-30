@@ -2547,7 +2547,7 @@ class DspNlpWorkspace extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'No hay originales en .gatomix_original ni .difogo_original.',
+            'No hay originales en .gatomix_original.',
           ),
         ),
       );
