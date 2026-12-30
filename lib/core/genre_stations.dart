@@ -965,6 +965,7 @@ String stationArtistKey(String path) {
   if (i <= 0) return '';
   String a = stationFold(t.substring(0, i));
   for (final String cut in const <String>[
+    ' feat.',
     ' feat',
     ' ft.',
     ' ft ',
@@ -977,7 +978,169 @@ String stationArtistKey(String path) {
     final int j = a.indexOf(cut);
     if (j > 0) a = a.substring(0, j);
   }
-  return a.trim();
+  return a.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+const Set<String> _kStationGenericArtistPrefixes = <String>{
+  'dj',
+  'the',
+  'los',
+  'las',
+  'el',
+  'la',
+};
+
+/// #17: true si [a] y [b] (ya normalizados con [stationArtistKey]) son el
+/// mismo artista principal: igualdad exacta o prefijo de palabra completa
+/// (>= 4 caracteres, excluyendo prefijos genericos dj/the/los/las/el/la).
+bool stationSameArtist(String a, String b) {
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b) return true;
+  final String shorter = a.length <= b.length ? a : b;
+  final String longer = a.length <= b.length ? b : a;
+  if (shorter.length < 4 || _kStationGenericArtistPrefixes.contains(shorter)) {
+    return false;
+  }
+  return longer.startsWith('$shorter ');
+}
+
+/// #17: pasada pura de dispersion de artistas (Artist Spreading) sobre un
+/// mazo ya ordenado por BPM/energia. Mantiene un cooldown de [cooldown]
+/// pistas (por defecto 3; degrada a 2 -> 1 -> 0 solo si el pool no tiene
+/// artistas suficientes) moviendo lo minimo para conservar la fluidez de BPM
+/// sin tocar dna_mix.dart. Conserva el 100 % de [tracks] sin duplicados.
+List<String> spreadRadioArtists(
+  List<String> tracks, {
+  String? after,
+  int cooldown = 3,
+  double Function(String path)? bpmOf,
+}) {
+  if (tracks.length <= 1 || cooldown <= 0) return List<String>.from(tracks);
+  final List<String> artists = <String>[
+    for (final String p in tracks) stationArtistKey(p),
+  ];
+  final List<double> bpms = <double>[
+    for (final String p in tracks) bpmOf == null ? 0 : bpmOf(p),
+  ];
+  final List<int> rem = List<int>.generate(tracks.length, (int i) => i);
+  final List<String> recent = <String>[
+    if (after != null && stationArtistKey(after).isNotEmpty)
+      stationArtistKey(after),
+  ];
+  double lastBpm = bpmOf != null && after != null ? bpmOf(after) : 0;
+  final List<String> out = <String>[];
+
+  bool clashesWindow(String artist, int window) {
+    if (artist.isEmpty || window <= 0 || recent.isEmpty) return false;
+    final int start = recent.length > window ? recent.length - window : 0;
+    for (int i = start; i < recent.length; i++) {
+      if (stationSameArtist(artist, recent[i])) return true;
+    }
+    return false;
+  }
+
+  // #17-OPT: artistas unicos no vacios, agrupados por primera palabra. Como
+  // stationSameArtist solo une claves iguales o con prefijo de palabra
+  // completa, dos claves que son el mismo artista comparten primera palabra:
+  // peers y groupCount se calculan una sola vez (sin recorrer rem).
+  final Map<String, int> artistId = <String, int>{};
+  final List<String> uniq = <String>[];
+  for (final String a in artists) {
+    if (a.isEmpty || artistId.containsKey(a)) continue;
+    artistId[a] = uniq.length;
+    uniq.add(a);
+  }
+  final List<int> ids = <int>[
+    for (final String a in artists) a.isEmpty ? -1 : artistId[a]!,
+  ];
+  final Map<String, List<int>> byFirstWord = <String, List<int>>{};
+  for (int id = 0; id < uniq.length; id++) {
+    final String a = uniq[id];
+    final int sp = a.indexOf(' ');
+    final String firstWord = sp < 0 ? a : a.substring(0, sp);
+    (byFirstWord[firstWord] ??= <int>[]).add(id);
+  }
+  final List<List<int>> peers = List<List<int>>.generate(
+    uniq.length,
+    (int _) => <int>[],
+  );
+  for (final List<int> group in byFirstWord.values) {
+    for (final int x in group) {
+      for (final int y in group) {
+        if (stationSameArtist(uniq[x], uniq[y])) peers[x].add(y);
+      }
+    }
+  }
+  // groupCount[id] = pistas pendientes cuyo artista es el mismo que uniq[id]
+  // (equivale a countSameArtist(uniq[id]) sobre rem).
+  final List<int> groupCount = List<int>.filled(uniq.length, 0);
+  for (final int i in rem) {
+    final int id = ids[i];
+    if (id < 0) continue;
+    for (final int peer in peers[id]) {
+      groupCount[peer]++;
+    }
+  }
+
+  while (rem.isNotEmpty) {
+    int chosenPos = -1;
+    final int maxW = recent.length < cooldown ? recent.length : cooldown;
+    // Si un artista tiene suficientes copias pendientes como para atascarse
+    // al final ((c - 1) * (cooldown + 1) + 1 >= rem.length), se prioriza ya
+    // siempre que respete el cooldown activo.
+    for (int w = maxW; w >= 1 && chosenPos < 0; w--) {
+      int bestUrgent = -1;
+      int bestCount = 1;
+      for (int q = 0; q < rem.length; q++) {
+        final String a = artists[rem[q]];
+        if (a.isEmpty || clashesWindow(a, w)) continue;
+        final int c = groupCount[ids[rem[q]]];
+        if (c > bestCount && (c - 1) * (cooldown + 1) + 1 >= rem.length) {
+          bestCount = c;
+          bestUrgent = q;
+        }
+      }
+      if (bestUrgent >= 0) {
+        chosenPos = bestUrgent;
+        break;
+      }
+      // Primero el mas cercano al frente que respete el cooldown y BPM <= 8 %.
+      if (bpmOf != null && lastBpm > 0) {
+        for (int q = 0; q < rem.length; q++) {
+          final int at = rem[q];
+          if (!clashesWindow(artists[at], w) &&
+              stationBpmNear(lastBpm, bpms[at])) {
+            chosenPos = q;
+            break;
+          }
+        }
+      }
+      if (chosenPos < 0) {
+        for (int q = 0; q < rem.length; q++) {
+          if (!clashesWindow(artists[rem[q]], w)) {
+            chosenPos = q;
+            break;
+          }
+        }
+      }
+    }
+    if (chosenPos < 0) chosenPos = 0;
+    final int at = rem.removeAt(chosenPos);
+    final int chosenId = ids[at];
+    if (chosenId >= 0) {
+      for (final int peer in peers[chosenId]) {
+        groupCount[peer]--;
+      }
+    }
+    out.add(tracks[at]);
+    if (bpms[at] > 0) lastBpm = bpms[at];
+    final String a = artists[at];
+    if (a.isNotEmpty) {
+      recent.add(a);
+      if (recent.length > cooldown) recent.removeAt(0);
+    }
+  }
+  return out;
 }
 
 /// 3.2.1: largo de los micro-bloques de sub-genero/idioma en las estaciones.
@@ -1414,6 +1577,9 @@ List<String> stationSmartShuffle(
       }
       blockLeft[bk] = blockLeft[bk]! - 1;
     }
+  }
+  if (energyContinuity) {
+    return spreadRadioArtists(out, after: after, bpmOf: bo);
   }
   return out;
 }

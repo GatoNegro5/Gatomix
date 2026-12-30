@@ -1459,6 +1459,7 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
 
   GenreSessionDoc? _doc;
   Future<void> _write = Future<void>.value();
+  Future<void> _noteWrite = Future<void>.value();
   bool _tracking = false;
   bool _loading = false;
 
@@ -1623,22 +1624,11 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
   }
 
   /// Congela en disco la estacion activa con lo que suena ahora.
-  Future<void> freezeActive() async {
-    final Completer<void> checked = Completer<void>();
-    _freezeChecked = checked.future;
-    final Future<void> run = _freezeActive(checked);
-    unawaited(
-      run.catchError((Object _) {}).whenComplete(() {
-        if (!checked.isCompleted) checked.complete();
-      }),
-    );
-    await run;
-  }
+  Future<void> freezeActive() => _freezeActive();
 
-  /// #11A: termina cuando freezeActive ya decidio y dejo la sesion en memoria.
-  Future<void> _freezeChecked = Future<void>.value();
-
-  Future<void> _freezeActive(Completer<void> checked) async {
+  Future<void> _freezeActive() async {
+    await _noteWrite.catchError((Object _) {});
+    if (_disposed) return;
     final GenreSessionDoc d = _stationsDoc;
     final String? key = d.active;
     final GenreSession? s = key == null ? null : d.stations[key];
@@ -1656,18 +1646,45 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       try {
         owns = await _stationOwns(key, s.subGenresChecked);
       } catch (_) {}
-      // Otra estacion pudo entrar mientras tanto: la anterior se congela
-      // igual si su sesion no cambio.
-      if (_disposed || !identical(d.stations[key], s)) return;
+      if (_disposed) return;
     }
     if (!stationLiveBelongs(l.current, l.queue, owns)) return;
-    d.stations[key] = s.copyWith(
+    // #17: consolidar playedPaths con pistas que ya salieron del deck
+    // (p. ej. cambio rapido de estacion antes de que noteTrackChange guarde).
+    final GenreSession latest = d.stations[key] ?? s;
+    final Set<String> liveKeys = <String>{
+      stationPathKey(l.current!),
+      for (final String p in l.queue) stationPathKey(p),
+    };
+    final List<String> played = List<String>.from(latest.playedPaths);
+    final Set<String> playedKeys = <String>{
+      for (final String p in played) stationPathKey(p),
+    };
+    void markConsumed(String? p) {
+      if (p == null || p.isEmpty) return;
+      final String pk = stationPathKey(p);
+      if (!liveKeys.contains(pk) && playedKeys.add(pk)) {
+        played.add(p);
+      }
+    }
+
+    markConsumed(s.currentTrackPath);
+    markConsumed(latest.currentTrackPath);
+    final int curInPrev = s.remainingQueuePaths.indexWhere(
+      (String p) => stationPathKey(p) == stationPathKey(l.current!),
+    );
+    if (curInPrev > 0) {
+      for (int i = 0; i < curInPrev; i++) {
+        markConsumed(s.remainingQueuePaths[i]);
+      }
+    }
+    d.stations[key] = latest.copyWith(
       currentTrackPath: l.current,
       positionMs: l.positionMs,
       remainingQueuePaths: l.queue,
+      playedPaths: played,
     );
     final Future<void> saved = _saveStations(key);
-    checked.complete();
     await saved;
   }
 
@@ -1702,11 +1719,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       // 3.2.6: listas persistentes cargadas (en otro isolate si es grande).
       await _lists.store.load();
       await _awaitLibrary();
-      // 3.1.67: congelar y guardar no frenan el arranque (la cadena de
-      // escritura conserva el orden); se esperan despues de sonar.
-      final bool again = _stationsDoc.active == key;
+      // #17: consolidar y guardar la estacion saliente ANTES de planificar y
+      // cargar la nueva para eliminar carreras entre estaciones.
       final Future<void> frozen = freezeActive();
-      if (again) await _freezeChecked;
+      await frozen;
       List<String> all = await _stationPool(key, subGenres);
       // #11A: biblioteca a medio cargar: ni toda la biblioteca ni pisar la
       // sesion guardada.
@@ -2976,11 +2992,13 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
       liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
       (String? prev, String? next) {
         if (_loading || prev == next || prev == null) return;
-        unawaited(
-          noteTrackChange(prev, next, <String>[
-            for (final File f in ref.read(liveDjProvider).queue) f.path,
-          ]),
-        );
+        final List<String> qSnap = <String>[
+          for (final File f in ref.read(liveDjProvider).queue) f.path,
+        ];
+        _noteWrite = _noteWrite
+            .catchError((Object _) {})
+            .then((_) => noteTrackChange(prev, next, qSnap));
+        unawaited(_noteWrite);
         if (state.discoveryOn && _discoveryDry()) {
           unawaited(pumpDiscovery().catchError((Object _) => 0));
         }
