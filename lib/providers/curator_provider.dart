@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -31,7 +32,9 @@ import '../core/genre_stations.dart'
         stationSubOfCanonical,
         stationTrackGenre,
         universalStation;
-import '../core/library_guard.dart' show libraryWriteBlocked;
+import '../core/library_guard.dart'
+    show libraryCacheRoot, libraryWriteBlocked;
+import '../core/radio/radio_one_tap_port.dart';
 import '../core/lyric_files.dart' show lrcPathForAudio;
 import '../core/mode_session.dart'
     show automixStateName, automixStatePath, liveDjStatePath, readModeDoc, sessionDir;
@@ -913,6 +916,23 @@ class CuratorNotifier extends Notifier<CuratorState> {
   @visibleForTesting
   static int debugDeleteAttempts = 8;
 
+  /// #22 Solo pruebas: ruta del JSON persistente de deferredAccepts en %TEMP%.
+  @visibleForTesting
+  static String? debugDeferredAcceptsPath;
+
+  static const String _kDeferredAcceptsFileName =
+      'gatomix_radio_deferred_accepts.json';
+
+  String _deferredAcceptsStorePath() {
+    final String? o = debugDeferredAcceptsPath;
+    if (o != null && o.isNotEmpty) return o;
+    final String? base = debugRadioDeferredPath;
+    if (base != null && base.isNotEmpty) {
+      return '${File(base).parent.path}${Platform.pathSeparator}$_kDeferredAcceptsFileName';
+    }
+    return '${libraryCacheRoot()}${Platform.pathSeparator}$_kDeferredAcceptsFileName';
+  }
+
   /// #16: mapa entry.id -> carpeta destino segura de Aceptar diferido
   /// (vive en el provider para sobrevivir al desmontaje del widget).
   final ValueNotifier<Map<String, String>> deferredAccepts =
@@ -948,18 +968,22 @@ class CuratorNotifier extends Notifier<CuratorState> {
         return false;
       };
     }
-    ref.onDispose(() {
-      _disposed = true;
-      _daily?.cancel();
-      _detachTrackWatcher?.call();
-      _detachTrackWatcher = null;
-    });
     final CuratorInboxData d = _store.load();
     // Un pendiente cuyo archivo ya no existe no se muestra.
     final List<CuratorEntry> entries = <CuratorEntry>[
       for (final CuratorEntry e in d.entries)
         if (e.status != CuratorStatus.pending || File(e.file).existsSync()) e,
     ];
+    _loadDeferredAccepts(entries);
+    final RadioOneTapDelegate oneTap = _buildOneTapDelegate();
+    RadioOneTapPort.registerDelegate(oneTap);
+    ref.onDispose(() {
+      _disposed = true;
+      _daily?.cancel();
+      _detachTrackWatcher?.call();
+      _detachTrackWatcher = null;
+      RadioOneTapPort.clearDelegate(oneTap);
+    });
     // 3.2.58 / #16: en la app real, al abrir se revisa la bandeja contra Musica
     // y se drenan temporales huerfanos de pendingDeletes (cierre a mitad de cruce).
     if (Platform.environment['FLUTTER_TEST'] != 'true') {
@@ -1015,7 +1039,50 @@ class CuratorNotifier extends Notifier<CuratorState> {
     } catch (e) {
       debugPrint('[CURATOR] no se pudo guardar: $e');
     }
+    RadioOneTapPort.notifyEntriesChanged();
   }
+
+  RadioOneTapDelegate _buildOneTapDelegate() => RadioOneTapDelegate(
+    pendingForPath: (String path) {
+      if (_disposed || path.isEmpty) return null;
+      for (final CuratorEntry x in state.entries) {
+        if (x.status == CuratorStatus.pending && sameAudioPath(x.file, path)) {
+          return RadioPendingTrackInfo(
+            id: x.id,
+            title: x.title,
+            file: x.file,
+            stationId: x.stationId,
+            subGenreId: x.subGenreId,
+            genre: x.genre,
+          );
+        }
+      }
+      return null;
+    },
+    deferredAccepts: deferredAccepts,
+    toggleDeferredAccept: (String id) => toggleDeferredAccept(id),
+    setDeferredAcceptDir: setDeferredAcceptDir,
+    discardOneClick: discardOneClickFromRadio,
+    ensureTrackWatcher: ensureTrackWatcher,
+    handleTrackChanged: handleTrackChanged,
+    drainPendingMaster: drainPendingMaster,
+    loadFolders: () async => <RadioAcceptFolderOption>[
+      for (final RegenialAcceptFolder f in await regenialAcceptFolders())
+        RadioAcceptFolderOption(f.path, f.label),
+    ],
+    suggestFolder:
+        (List<RadioAcceptFolderOption> folders, RadioPendingTrackInfo e) =>
+            suggestAcceptFolder(
+              folders: <RegenialAcceptFolder>[
+                for (final RadioAcceptFolderOption f in folders)
+                  RegenialAcceptFolder(f.path, f.label),
+              ],
+              stationId: e.stationId,
+              subGenreId: e.subGenreId,
+              genre: e.genre,
+            ),
+    hasRegenial: acceptRegenialExists,
+  );
 
   String? get _vibe => ref.read(vibeProvider).active;
 
@@ -1586,8 +1653,63 @@ class CuratorNotifier extends Notifier<CuratorState> {
 
   bool isDeferredAccept(String id) => deferredAccepts.value.containsKey(id);
 
+  void _loadDeferredAccepts(List<CuratorEntry> entries) {
+    final Set<String> pendingIds = <String>{
+      for (final CuratorEntry e in entries)
+        if (e.status == CuratorStatus.pending) e.id,
+    };
+    final File f = File(_deferredAcceptsStorePath());
+    if (!f.existsSync()) {
+      deferredAccepts.value = const <String, String>{};
+      pendingAccepts.value = const <String>{};
+      return;
+    }
+    try {
+      final Object? raw = jsonDecode(f.readAsStringSync());
+      if (raw is! Map) return;
+      final Object? map = raw['deferredAccepts'];
+      if (map is! Map) return;
+      final Map<String, String> loaded = <String, String>{};
+      for (final MapEntry<Object?, Object?> kv in map.entries) {
+        final Object? k = kv.key;
+        final Object? v = kv.value;
+        if (k is String &&
+            v is String &&
+            v.isNotEmpty &&
+            pendingIds.contains(k) &&
+            !libraryWriteBlocked(v, what: 'RADIO')) {
+          loaded[k] = v;
+        }
+      }
+      deferredAccepts.value = Map<String, String>.unmodifiable(loaded);
+      pendingAccepts.value = Set<String>.unmodifiable(loaded.keys);
+    } catch (_) {
+      deferredAccepts.value = const <String, String>{};
+      pendingAccepts.value = const <String>{};
+    }
+  }
+
+  void _saveDeferredAccepts(Map<String, String> data) {
+    try {
+      final String p = _deferredAcceptsStorePath();
+      final File target = File(p);
+      target.parent.createSync(recursive: true);
+      final File tmp = File('$p.tmp');
+      final String body = jsonEncode(<String, Object>{
+        'version': 1,
+        'deferredAccepts': data,
+      });
+      tmp.writeAsStringSync(body, flush: true);
+      tmp.renameSync(p);
+    } catch (err) {
+      debugPrint('[CURATOR] #22 no se pudo persistir deferredAccepts: $err');
+    }
+  }
+
   void _setDeferredAcceptMap(Map<String, String> next) {
-    deferredAccepts.value = Map<String, String>.unmodifiable(next);
+    final Map<String, String> frozen = Map<String, String>.unmodifiable(next);
+    deferredAccepts.value = frozen;
+    _saveDeferredAccepts(frozen);
   }
 
   /// #16: [Aceptar] en 1 toque sobre la pista DESCUBRE sonando.
@@ -1749,6 +1871,13 @@ class CuratorNotifier extends Notifier<CuratorState> {
       _replace(
         e.copyWith(status: CuratorStatus.accepted, finalPath: saved.path),
       );
+      // #22: inyectar en la estacion activa en memoria via puerto core/radio.
+      final MapEntry<String, String>? fallbackSub = stationSubOf(e.genre);
+      final String? st = e.stationId ?? fallbackSub?.key;
+      final String? sub = e.subGenreId ?? fallbackSub?.value;
+      if (st != null && sub != null) {
+        RadioOneTapPort.notifyAccepted(st, sub, saved.path);
+      }
       _deferredStore.enqueueDelete(e.file);
       _deferredStore.enqueueMaster(saved.path);
       if (!_isMobile) queuedDesktopMaster = true;

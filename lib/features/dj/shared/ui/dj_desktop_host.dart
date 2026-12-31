@@ -10,6 +10,7 @@ import 'package:gatomix/core/livedj_next.dart' show liveDjSidePaths;
 import 'package:gatomix/core/lyric_match.dart'
     show lyricFieldBlank, lyricNorm, repairLyricText;
 import 'package:gatomix/core/platform/platform_registry.dart';
+import 'package:gatomix/core/radio/radio_one_tap_port.dart';
 import 'package:gatomix/core/track_name_clean.dart'
     show stripBpmTag, stripTrailingYtJunk;
 import 'package:gatomix/providers/dj_ui_provider.dart';
@@ -215,6 +216,9 @@ class DjDesktopHost extends ConsumerWidget {
           : const SizedBox.shrink(),
       lyrics: lyrics ? djDesktopLyricsFor(mode) : null,
       nextLabel: nextLabel,
+      trackActions: mode == DjMode.radio && path != null && path.isNotEmpty
+          ? _DjDesktopRadioOneTap(path: path, onSkip: () => dj.forceNext())
+          : null,
       ambient: djAmbientSlot(
         ref,
         prefix: mode.name,
@@ -258,6 +262,249 @@ class DjDesktopHost extends ConsumerWidget {
               const VerticalDivider(width: 1, color: Colors.white10),
             ],
             Expanded(child: screen),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// #22 RADIO-1TAP-PARITY: botones 1-toque (Aceptar / Eliminar diferido) en la
+/// zona de pista actual de escritorio, solo en modo Radio y cuando la pista
+/// esta pendiente en DESCUBRE. Usa [RadioOneTapPort] (core/radio) sin importar
+/// el modulo descubre.
+class _DjDesktopRadioOneTap extends StatelessWidget {
+  const _DjDesktopRadioOneTap({required this.path, required this.onSkip});
+
+  final String path;
+  final Future<void> Function() onSkip;
+
+  void _attachWatcher(BuildContext context, RadioOneTapDelegate d) {
+    d.ensureTrackWatcher(() {
+      final ProviderContainer box = ProviderScope.containerOf(
+        context,
+        listen: false,
+      );
+      final ProviderSubscription<String?> subPath = box.listen<String?>(
+        liveDjProvider.select((LiveDjState s) => s.currentTrackPath),
+        (String? prev, String? next) {
+          if (prev != next) unawaited(d.handleTrackChanged(next));
+        },
+      );
+      final ProviderSubscription<bool> subPlay = box.listen<bool>(
+        liveDjProvider.select((LiveDjState s) => s.isPlaying),
+        (bool? prev, bool next) {
+          if (!next) unawaited(d.drainPendingMaster(isPlaying: false));
+        },
+      );
+      return () {
+        subPath.close();
+        subPlay.close();
+      };
+    });
+  }
+
+  Future<void> _pickFolder(
+    BuildContext context,
+    RadioOneTapDelegate d,
+    RadioPendingTrackInfo e,
+    ScaffoldMessengerState? msg,
+  ) async {
+    try {
+      final List<RadioAcceptFolderOption> folders = await d.loadFolders();
+      if (folders.isEmpty) {
+        throw StateError(
+          !d.hasRegenial()
+              ? 'No hay carpetas en Música para guardar'
+              : 'No hay carpetas en ReGenial para guardar',
+        );
+      }
+      if (!context.mounted) return;
+      final String? suggested = d.suggestFolder(folders, e);
+      final String? dest = await showDialog<String>(
+        context: context,
+        builder: (BuildContext ctx) => SimpleDialog(
+          key: const Key('radio-accept-folders'),
+          title: Text('Guardar "${e.title}" en…'),
+          children: <Widget>[
+            SizedBox(
+              width: 360,
+              height: 320,
+              child: ListView(
+                children: <Widget>[
+                  for (final RadioAcceptFolderOption f in folders)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        f.path == suggested
+                            ? Icons.star_rounded
+                            : Icons.folder_outlined,
+                        color: f.path == suggested
+                            ? const Color(0xFF39FF14)
+                            : Colors.white70,
+                        size: 18,
+                      ),
+                      title: Text(
+                        f.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => Navigator.of(ctx).pop(f.path),
+                    ),
+                ],
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('radio-accept-cancel'),
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (dest == null) return;
+      d.setDeferredAcceptDir(e.id, dest);
+    } catch (err) {
+      if (msg != null && !msg.mounted) return;
+      msg?.showSnackBar(SnackBar(content: Text('No se pudo aceptar: $err')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: RadioOneTapPort.version,
+      builder: (BuildContext context, int _, _) {
+        final RadioOneTapDelegate? d = RadioOneTapPort.delegate;
+        final RadioPendingTrackInfo? e = d?.pendingForPath(path);
+        if (d == null || e == null) return const SizedBox.shrink();
+        final ScaffoldMessengerState? msg = ScaffoldMessenger.maybeOf(context);
+        final ButtonStyle style = TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(0, 32),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'INCLUYELA',
+              key: const Key('descubre-incluyela-title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
+                      .copyWith(
+                        fontSize: 9,
+                        letterSpacing: 1.2,
+                        height: 1.1,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+            ),
+            ValueListenableBuilder<Map<String, String>>(
+              valueListenable: d.deferredAccepts,
+              builder: (BuildContext context, Map<String, String> pending, _) {
+                final bool waiting = pending.containsKey(e.id);
+                return Wrap(
+                  spacing: 4,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Tooltip(
+                      message: waiting
+                          ? 'Toca de nuevo para cancelar antes del cruce'
+                          : 'Aceptar: se guardará al terminar de mezclarse',
+                      child: TextButton.icon(
+                        key: const Key('radio-save'),
+                        style: style.copyWith(
+                          foregroundColor: const WidgetStatePropertyAll<Color>(
+                            Color(0xFF39FF14),
+                          ),
+                        ),
+                        onPressed: () {
+                          _attachWatcher(context, d);
+                          if (waiting) {
+                            d.toggleDeferredAccept(e.id);
+                            return;
+                          }
+                          final String? dir = d.toggleDeferredAccept(e.id);
+                          if (dir == null) {
+                            unawaited(_pickFolder(context, d, e, msg));
+                          }
+                        },
+                        icon: Icon(
+                          waiting
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          waiting ? 'Se guardará al mezclar' : 'Aceptar',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                    if (waiting)
+                      TextButton(
+                        key: const Key('radio-save-change'),
+                        style: style.copyWith(
+                          foregroundColor: const WidgetStatePropertyAll<Color>(
+                            Colors.white70,
+                          ),
+                        ),
+                        onPressed: () =>
+                            unawaited(_pickFolder(context, d, e, msg)),
+                        child: const Text(
+                          'Cambiar',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    Tooltip(
+                      message:
+                          'Eliminar: descarta la canción y pasa a la siguiente',
+                      child: TextButton.icon(
+                        key: const Key('radio-discard'),
+                        style: style.copyWith(
+                          foregroundColor: const WidgetStatePropertyAll<Color>(
+                            Colors.white70,
+                          ),
+                        ),
+                        onPressed: () {
+                          _attachWatcher(context, d);
+                          unawaited(() async {
+                            await d
+                                .discardOneClick(
+                                  e.id,
+                                  onSkip: onSkip,
+                                  currentTrackPath: path,
+                                )
+                                .catchError((Object _) {});
+                            if (msg != null && !msg.mounted) return;
+                            msg?.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Eliminada: pasando a la siguiente',
+                                ),
+                              ),
+                            );
+                          }());
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        label: const Text(
+                          'Eliminar',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ],
         );
       },

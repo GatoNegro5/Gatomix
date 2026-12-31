@@ -54,6 +54,7 @@ import 'livedj_provider.dart';
 import 'pipeline_provider.dart' show HeavyWorkGate;
 import 'session_provider.dart';
 import '../core/radio/loose_genre_action_port.dart';
+import '../core/radio/radio_one_tap_port.dart';
 import '../features/estaciones/loose_change_genre_action.dart';
 
 /// 3.1.54 Super-Vibe Hub: categorias maestras (carpetas de genero de primer
@@ -830,6 +831,10 @@ class VibeHubNotifier extends Notifier<VibeHubState> {
         return LooseChangeGenreAction(path: p, child: c);
       },
     );
+    // #22: inyectar pistas aceptadas por 1-toque diferido en la estacion activa.
+    RadioOneTapPort.registerInjectAccepted((String st, String sub, String p) {
+      if (!_disposed) injectAccepted(st, sub, p);
+    });
     return VibeHubState(
       checked: checked,
       fiestaMode: fiesta,

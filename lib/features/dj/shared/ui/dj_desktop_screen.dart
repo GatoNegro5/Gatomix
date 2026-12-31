@@ -40,6 +40,7 @@ class DjDesktopSlots {
     this.lyrics,
     this.ambient,
     this.nextLabel,
+    this.trackActions,
   });
 
   final Widget modeTabs;
@@ -69,6 +70,9 @@ class DjDesktopSlots {
   /// "Sigue: ..." ya resuelto (sin filtro de busqueda). Si falta, la
   /// primera fila visible.
   final String? nextLabel;
+
+  /// #22: acciones 1-toque (Aceptar / Eliminar) en modo Radio para pista DESCUBRE.
+  final Widget? trackActions;
 }
 
 const Color _muted = GatoMixTheme.textMuted;
@@ -297,6 +301,13 @@ class DjDesktopScreen extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               _controls(),
+              if (slots.trackActions != null) ...<Widget>[
+                const SizedBox(height: 4),
+                KeyedSubtree(
+                  key: const Key('radio-track-actions'),
+                  child: slots.trackActions!,
+                ),
+              ],
               const SizedBox(height: 8),
               SizedBox(
                 height: 22,
