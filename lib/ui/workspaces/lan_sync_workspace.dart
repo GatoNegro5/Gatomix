@@ -3417,6 +3417,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     List<String> visibleLocalPaths,
     String basePath, {
     bool showHeader = true,
+    bool compact = false,
   }) {
     return Material(
       color: const Color(0xFF0A0A0A),
@@ -3425,7 +3426,9 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         children: [
           if (showHeader)
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: compact
+                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+                  : const EdgeInsets.all(10),
               color: Colors.black,
               child: const Text(
                 "ORIGEN (Local)",
@@ -3457,10 +3460,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
                 return ListTile(
                   dense: true,
-                  visualDensity: const VisualDensity(vertical: -4),
+                  visualDensity: compact
+                      ? VisualDensity.compact
+                      : const VisualDensity(vertical: -4),
+                  minLeadingWidth: compact ? 16 : null,
+                  horizontalTitleGap: compact ? 6 : null,
                   contentPadding: EdgeInsets.only(
-                    left: 10.0 + (depth * 15.0),
-                    right: 10.0,
+                    left: compact
+                        ? 6.0 + (depth * 8.0)
+                        : 10.0 + (depth * 15.0),
+                    right: compact ? 4.0 : 10.0,
                   ),
                   tileColor: isSelected
                       ? const Color(0xFF00FFFF).withValues(alpha: 0.1)
@@ -3472,7 +3481,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                     color: isSelected
                         ? const Color(0xFF00FFFF)
                         : Colors.white38,
-                    size: 18,
+                    size: compact ? 16 : 18,
                   ),
                   title: Text(
                     path == basePath
@@ -3480,9 +3489,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                         : path.split(Platform.pathSeparator).last,
                     style: TextStyle(
                       color: isSelected ? Colors.white : Colors.white70,
-                      fontSize: 13,
+                      fontSize: compact ? 12 : 13,
                     ),
                     maxLines: 1,
+                    overflow: compact ? TextOverflow.ellipsis : null,
                   ),
                   onTap: () {
                     setState(() {
@@ -3504,24 +3514,37 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
   }
 
   // 🛠️ REFACTOR ESTRUCTURAL: Explorador Local Avanzado (Metadata + Menú Contextual)
-  Widget _buildLocalFiles() {
+  Widget _buildLocalFiles({bool compact = false}) {
     return Material(
       color: const Color(0xFF101010),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(5),
+            padding: compact ? const EdgeInsets.all(3) : const EdgeInsets.all(5),
             color: const Color(0xFF1A1A1A),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  "${_selectedFilesToTransfer.length} seleccionados",
-                  style: const TextStyle(
-                    color: Color(0xFF00FFFF),
-                    fontSize: 10,
+                if (compact)
+                  Flexible(
+                    child: Text(
+                      "${_selectedFilesToTransfer.length} seleccionados",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF00FFFF),
+                        fontSize: 10,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    "${_selectedFilesToTransfer.length} seleccionados",
+                    style: const TextStyle(
+                      color: Color(0xFF00FFFF),
+                      fontSize: 10,
+                    ),
                   ),
-                ),
                 TextButton(
                   onPressed: _toggleSelectAllFiles,
                   child: const Text(
@@ -3546,8 +3569,19 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
                 return ListTile(
                   dense: true,
-                  visualDensity: const VisualDensity(vertical: 2),
+                  visualDensity: compact
+                      ? VisualDensity.compact
+                      : const VisualDensity(vertical: 2),
+                  minLeadingWidth: compact ? 24 : null,
+                  horizontalTitleGap: compact ? 4 : null,
+                  contentPadding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 4)
+                      : null,
                   leading: Checkbox(
+                    visualDensity: compact ? VisualDensity.compact : null,
+                    materialTapTargetSize: compact
+                        ? MaterialTapTargetSize.shrinkWrap
+                        : null,
                     value: isSelected,
                     activeColor: const Color(0xFF00FFFF),
                     onChanged: (v) => setState(
@@ -3560,7 +3594,7 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                     file.uri.pathSegments.last,
                     style: TextStyle(
                       color: isSelected ? Colors.white : Colors.white70,
-                      fontSize: 13,
+                      fontSize: compact ? 12 : 13,
                       fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
@@ -3615,7 +3649,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     );
   }
 
-  Widget _buildRemoteTree(List<String> visibleRemotePaths) {
+  Widget _buildRemoteTree(
+    List<String> visibleRemotePaths, {
+    bool compact = false,
+  }) {
     if (_selectedDeviceIp == null) {
       return Material(
         color: const Color(0xFF0A0A0A),
@@ -3623,19 +3660,35 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: compact
+                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               color: Colors.black,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    "NODOS REST",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
+                  if (compact)
+                    Flexible(
+                      child: Text(
+                        "NODOS REST",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
+                    )
+                  else
+                    const Text(
+                      "NODOS REST",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
                     ),
-                  ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -3652,10 +3705,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                         IconButton(
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.search,
-                            color: Color(0xFF39FF14),
-                            size: 18,
+                            color: const Color(0xFF39FF14),
+                            size: compact ? 16 : 18,
                           ),
                           tooltip: "Radar: Escaneo Rápido de Red",
                           onPressed: _forceNetworkSweep,
@@ -3664,10 +3717,10 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                       IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.add_link,
-                          color: Color(0xFF00FFFF),
-                          size: 18,
+                          color: const Color(0xFF00FFFF),
+                          size: compact ? 16 : 18,
                         ),
                         tooltip: "Conexión Manual",
                         onPressed: _promptManualConnection,
@@ -3684,13 +3737,26 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                   final ip = _discoveredDevices.keys.elementAt(index);
                   final name = _discoveredDevices[ip]!;
                   return ListTile(
-                    leading: const Icon(
+                    dense: compact,
+                    visualDensity: compact ? VisualDensity.compact : null,
+                    minLeadingWidth: compact ? 16 : null,
+                    horizontalTitleGap: compact ? 6 : null,
+                    contentPadding: compact
+                        ? const EdgeInsets.symmetric(horizontal: 6)
+                        : null,
+                    leading: Icon(
                       Icons.computer,
-                      color: Color(0xFF39FF14),
+                      color: const Color(0xFF39FF14),
+                      size: compact ? 16 : null,
                     ),
                     title: Text(
                       name,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 12 : 13,
+                      ),
                     ),
                     subtitle: Text(
                       ip,
@@ -3719,34 +3785,65 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: compact ? const EdgeInsets.all(2) : const EdgeInsets.all(6),
             color: Colors.black,
             child: Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  padding: compact ? EdgeInsets.zero : null,
+                  constraints: compact ? const BoxConstraints() : null,
+                  visualDensity: compact ? VisualDensity.compact : null,
+                  icon: Icon(
+                    Icons.arrow_back,
+                    color: Colors.white,
+                    size: compact ? 16 : 24,
+                  ),
                   onPressed: () => setState(() {
                     _selectedDeviceIp = null;
                     _selectedRemotePath = null;
                     _currentRemoteFiles.clear();
                   }),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "DESTINO",
-                      style: TextStyle(color: Colors.white, fontSize: 10),
+                if (compact)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          "DESTINO",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: 10),
+                        ),
+                        Text(
+                          _selectedDeviceName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF39FF14),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      _selectedDeviceName!,
-                      style: const TextStyle(
-                        color: Color(0xFF39FF14),
-                        fontSize: 12,
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "DESTINO",
+                        style: TextStyle(color: Colors.white, fontSize: 10),
                       ),
-                    ),
-                  ],
-                ),
+                      Text(
+                        _selectedDeviceName!,
+                        style: const TextStyle(
+                          color: Color(0xFF39FF14),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -3764,10 +3861,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
                 return ListTile(
                   dense: true,
-                  visualDensity: const VisualDensity(vertical: -4),
+                  visualDensity: compact
+                      ? VisualDensity.compact
+                      : const VisualDensity(vertical: -4),
+                  minLeadingWidth: compact ? 16 : null,
+                  horizontalTitleGap: compact ? 6 : null,
                   contentPadding: EdgeInsets.only(
-                    left: 10.0 + (depth * 15.0),
-                    right: 10.0,
+                    left: compact
+                        ? 6.0 + (depth * 8.0)
+                        : 10.0 + (depth * 15.0),
+                    right: compact ? 4.0 : 10.0,
                   ),
                   tileColor: isSelected
                       ? const Color(0xFF39FF14).withValues(alpha: 0.1)
@@ -3779,15 +3882,16 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
                     color: isSelected
                         ? const Color(0xFF39FF14)
                         : Colors.white38,
-                    size: 18,
+                    size: compact ? 16 : 18,
                   ),
                   title: Text(
                     lanRemoteLabel(path),
                     style: TextStyle(
                       color: isSelected ? Colors.white : Colors.white70,
-                      fontSize: 13,
+                      fontSize: compact ? 12 : 13,
                     ),
                     maxLines: 1,
+                    overflow: compact ? TextOverflow.ellipsis : null,
                   ),
                   onTap: () {
                     setState(() {
@@ -3810,24 +3914,39 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
   }
 
   // 🛠️ REFACTOR ESTRUCTURAL: Explorador Remoto Avanzado (JSON + Menú Contextual)
-  Widget _buildRemoteFiles() {
+  Widget _buildRemoteFiles({bool compact = false}) {
     return Material(
       color: const Color(0xFF101010),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: compact
+                ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3)
+                : const EdgeInsets.all(12),
             color: const Color(0xFF1A1A1A),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  "${_currentRemoteFiles.length} remotos",
-                  style: const TextStyle(
-                    color: Color(0xFF39FF14),
-                    fontSize: 10,
+                if (compact)
+                  Flexible(
+                    child: Text(
+                      "${_currentRemoteFiles.length} remotos",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF39FF14),
+                        fontSize: 10,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    "${_currentRemoteFiles.length} remotos",
+                    style: const TextStyle(
+                      color: Color(0xFF39FF14),
+                      fontSize: 10,
+                    ),
                   ),
-                ),
                 // Botón Auxiliar de Wipe Integrado en la Vista Remota
                 if (_selectedDeviceIp != null)
                   InkWell(
@@ -3864,17 +3983,24 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
 
                 return ListTile(
                   dense: true,
-                  visualDensity: const VisualDensity(vertical: 2),
-                  leading: const Icon(
+                  visualDensity: compact
+                      ? VisualDensity.compact
+                      : const VisualDensity(vertical: 2),
+                  minLeadingWidth: compact ? 16 : null,
+                  horizontalTitleGap: compact ? 6 : null,
+                  contentPadding: compact
+                      ? const EdgeInsets.symmetric(horizontal: 4)
+                      : null,
+                  leading: Icon(
                     Icons.audiotrack,
-                    color: Color(0xFF39FF14),
-                    size: 20,
+                    color: const Color(0xFF39FF14),
+                    size: compact ? 16 : 20,
                   ),
                   title: Text(
                     fileName,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white70,
-                      fontSize: 13,
+                      fontSize: compact ? 12 : 13,
                       fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
@@ -4149,6 +4275,168 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     );
   }
 
+
+  /// #20: Comparte Musica en celular horizontal: barra compacta de 36 px
+  /// (PUSH/PULL/_K/WIPE y TRANSFERIR) y las 4 columnas a la vez.
+  Widget _buildLandscapeFourColumns(
+    List<String> visibleLocalPaths,
+    List<String> visibleRemotePaths,
+    String basePath,
+  ) {
+    final bool canTransfer =
+        _selectedDeviceIp != null &&
+        _selectedRemotePath != null &&
+        _selectedLocalPath != null &&
+        !_isTransferring;
+    final bool canWipe =
+        _selectedDeviceIp != null &&
+        !_isTransferring &&
+        _selectedLocalPath != basePath;
+    final Color modeColor = _isPushMode
+        ? const Color(0xFF39FF14)
+        : const Color(0xFF00FFFF);
+    return Column(
+      children: [
+        Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF050505),
+            border: Border(
+              bottom: BorderSide(
+                color: const Color(0xFF00FFFF).withValues(alpha: 0.3),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.circle,
+                size: 10,
+                color: _discoveredDevices.isEmpty
+                    ? Colors.white24
+                    : const Color(0xFF39FF14),
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  '$_localIp · ${_discoveredDevices.length}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _lanPill(
+                        'PUSH',
+                        _isPushMode,
+                        const Color(0xFF39FF14),
+                        () => setState(() => _isPushMode = true),
+                      ),
+                      _lanPill(
+                        'PULL',
+                        !_isPushMode,
+                        const Color(0xFF00FFFF),
+                        () => setState(() => _isPushMode = false),
+                      ),
+                      if (_karaokeDestOk)
+                        _lanPill(
+                          '_K',
+                          _sendKaraoke,
+                          const Color(0xFFFF00FF),
+                          _isTransferring
+                              ? null
+                              : () => setState(
+                                  () => _sendKaraoke = !_sendKaraoke,
+                                ),
+                        ),
+                      _lanPill(
+                        'WIPE',
+                        false,
+                        Colors.redAccent,
+                        canWipe ? _promptWipeConfirmation : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                height: 28,
+                child: ElevatedButton.icon(
+                  onPressed: canTransfer ? _promptTransferConfirmation : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: modeColor,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: Icon(
+                    _isPushMode ? Icons.upload : Icons.download,
+                    size: 14,
+                  ),
+                  label: const Text(
+                    'TRANSFERIR',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: KeyedSubtree(
+                  key: const ValueKey<String>('lan20-col-origen'),
+                  child: _buildLocalTree(
+                    visibleLocalPaths,
+                    basePath,
+                    compact: true,
+                  ),
+                ),
+              ),
+              const VerticalDivider(width: 1, color: Colors.white10),
+              Expanded(
+                flex: 4,
+                child: KeyedSubtree(
+                  key: const ValueKey<String>('lan20-col-origen-pistas'),
+                  child: _buildLocalFiles(compact: true),
+                ),
+              ),
+              const VerticalDivider(width: 1, color: Colors.white10),
+              Expanded(
+                flex: 3,
+                child: KeyedSubtree(
+                  key: const ValueKey<String>('lan20-col-destino'),
+                  child: _buildRemoteTree(visibleRemotePaths, compact: true),
+                ),
+              ),
+              const VerticalDivider(width: 1, color: Colors.white10),
+              Expanded(
+                flex: 4,
+                child: KeyedSubtree(
+                  key: const ValueKey<String>('lan20-col-destino-pistas'),
+                  child: _buildRemoteFiles(compact: true),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final basePath = _getBaseMusicPath();
@@ -4201,6 +4489,23 @@ class _LanSyncWorkspaceState extends ConsumerState<LanSyncWorkspace>
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool isMobile = constraints.maxWidth < 850;
+        // #20: celular horizontal con ancho >= 640 dp: las 4 columnas,
+        // compactas. Vertical y escritorio conservan su rama de siempre.
+        final Size lanSize = MediaQuery.sizeOf(context);
+        if (lanSize.width >= 640 &&
+            lanSize.width > lanSize.height &&
+            (_lanMobile || lanSize.height < 500)) {
+          return Stack(
+            children: [
+              _buildLandscapeFourColumns(
+                visibleLocalPaths,
+                visibleRemotePaths,
+                basePath,
+              ),
+              _buildTransferOverlay(),
+            ],
+          );
+        }
         // 3.1.37: celular (o alto < 500): cabecera unica de 44 px.
         if (_lanMobile || MediaQuery.sizeOf(context).height < 500) {
           return Stack(
@@ -4732,4 +5037,22 @@ class _LanSyncSummaryTestState extends _LanSyncWorkspaceState {
 
   @override
   Widget build(BuildContext context) => Text(_currentLog);
+}
+
+/// #20: banco de pruebas de la vista real de Comparte Musica sin iniciar
+/// servidor, radar ni escaneo de la biblioteca.
+@visibleForTesting
+class LanSyncLandscapeTestHost extends LanSyncWorkspace {
+  const LanSyncLandscapeTestHost({super.key});
+
+  @override
+  ConsumerState<LanSyncWorkspace> createState() => _LanSyncLandscapeTestState();
+}
+
+class _LanSyncLandscapeTestState extends _LanSyncWorkspaceState {
+  @override
+  Future<void> _bootSequence() async {}
+
+  @override
+  Future<void> _startNetworkSweeper() async {}
 }
