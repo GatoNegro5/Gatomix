@@ -19,6 +19,8 @@ import '../../core/net/safe_download.dart';
 import '../../core/splice_retry.dart';
 import '../../core/edition/app_edition.dart';
 import '../../core/yt/yt_personal_hardening.dart';
+import '../../core/yt/yt_encoding_progress.dart';
+import '../../features/descargas_yt/yt_encoding_progress_panel.dart';
 import '../../core/folder_router.dart';
 import '../../services/smart_discovery_service.dart' show discoveryFreePath;
 import '../../core/track_name_clean.dart';
@@ -185,15 +187,36 @@ class _YoutubeSearchAndDownloadWorkspaceState
   String _stagingPath = '';
 
   // 🛠️ INYECCIÓN: Motor de Streaming para Preview
-  final Player _previewPlayer = Player();
+  // #23A: se crea en initState (el host de pruebas no usa media_kit).
+  late final Player _previewPlayer;
   String? _previewingVideoId;
   bool _isPreviewLoading = false;
   bool _isPreviewPlaying = false;
   YtCancelToken? _activeYtCancel;
 
+  // #23A: panel de progreso, bloqueo de entrada y cancelacion del flujo YT.
+  bool _ytFlowActive = false;
+  bool _ytCancelRequested = false;
+  String _ytStage = kYtStageDownloading;
+  DateTime? _ytStageStarted;
+  Timer? _ytTicker;
+  int _ytInputDurationMs = 0;
+  int _ytEncodeKbps = 0;
+  String? _ytEncodeOut;
+  int? _ytPartBytes;
+  double? _ytDownloadFraction;
+  String? _ytSavedPath;
+  bool _ytSavedToRegenial = false;
+  bool _ytPipelineFailed = false;
+
+  /// Solo pruebas: el host de prueba no toca carpetas ni media_kit.
+  bool get debugSkipYtBoot => false;
+
   @override
   void initState() {
     super.initState();
+    if (debugSkipYtBoot) return;
+    _previewPlayer = Player();
     _initDefaultPath();
 
     _previewPlayer.stream.playing.listen((playing) {
@@ -211,7 +234,9 @@ class _YoutubeSearchAndDownloadWorkspaceState
     _yt.close();
     _activeYtCancel?.cancel();
     _activeYtCancel = null;
-    _previewPlayer.dispose();
+    _ytTicker?.cancel();
+    _ytTicker = null;
+    if (!debugSkipYtBoot) _previewPlayer.dispose();
     super.dispose();
   }
 
@@ -427,12 +452,131 @@ class _YoutubeSearchAndDownloadWorkspaceState
   }
 
   // 🛠️ FIX ARQUITECTÓNICO: Control de estado seguro para media_kit (Anti-Deadlock)
+  // #23A: progreso, bloqueo y cancelacion del flujo de descarga YT.
+  bool get _ytInputLocked => _isProcessing || _ytFlowActive;
+
+  void _ytBeginFlow() {
+    _ytCancelRequested = false;
+    _ytFlowActive = true;
+    _ytStage = kYtStageDownloading;
+    _ytStageStarted = DateTime.now();
+    _ytInputDurationMs = 0;
+    _ytEncodeKbps = 0;
+    _ytEncodeOut = null;
+    _ytPartBytes = null;
+    _ytDownloadFraction = null;
+    _ytSavedPath = null;
+    _ytSavedToRegenial = false;
+    _ytPipelineFailed = false;
+    _ytTicker?.cancel();
+    _ytTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted || !_ytFlowActive) return;
+      final String? out = _ytEncodeOut;
+      final int? bytes = out == null ? null : ytReadRustPartBytes(out);
+      setState(() => _ytPartBytes = bytes);
+    });
+  }
+
+  void _ytEndFlow() {
+    _ytTicker?.cancel();
+    _ytTicker = null;
+    _ytFlowActive = false;
+    _ytEncodeOut = null;
+    _ytPartBytes = null;
+  }
+
+  void _ytSetStage(String stage) {
+    if (_ytStage == stage) return;
+    _ytStage = stage;
+    _ytStageStarted = DateTime.now();
+    if (stage != kYtStageEncoding) _ytPartBytes = null;
+  }
+
+  void _ytCancelFlow() {
+    if (!_ytFlowActive || _ytCancelRequested) return;
+    _ytCancelRequested = true;
+    // Descarga de escritorio: mata yt-dlp. En la fase Rust no se puede
+    // cortar: se descarta el resultado cuando Rust termina.
+    _activeYtCancel?.cancel();
+    _ytStage = kYtStageCancelling;
+    if (mounted) {
+      setState(
+        () => _statusText =
+            "Cancelando... se descarta al terminar la etapa en curso.",
+      );
+    }
+  }
+
+  void _ytThrowIfCancelled() {
+    if (_ytCancelRequested) throw const _YtFlowCancelled();
+  }
+
+  static void _ytDeleteQuiet(String path) {
+    try {
+      if (File(path).existsSync()) File(path).deleteSync();
+    } catch (_) {}
+  }
+
+  /// Borra el MP3 de ESTA descarga (y su .lrc) si quedo fuera de ReGenial.
+  void _ytDiscardSaved() {
+    final String? p = _ytSavedPath;
+    if (p == null || _ytSavedToRegenial) return;
+    _ytDeleteQuiet(p);
+    _ytDeleteQuiet(
+      p.replaceAll(RegExp(r'\.mp3$', caseSensitive: false), '.lrc'),
+    );
+    _ytSavedPath = null;
+  }
+
+  Duration get _ytStageElapsed {
+    final DateTime? s = _ytStageStarted;
+    if (s == null) return Duration.zero;
+    final Duration d = DateTime.now().difference(s);
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  double? get _ytPanelProgress {
+    if (_ytStage == kYtStageEncoding) {
+      return ytPartFraction(
+        partBytes: _ytPartBytes,
+        inputDurationMs: _ytInputDurationMs,
+        bitrateKbps: _ytEncodeKbps,
+      );
+    }
+    if (_ytStage == kYtStageDownloading) return _ytDownloadFraction;
+    return null;
+  }
+
+  String? get _ytPanelEta {
+    if (_ytCancelRequested || _ytInputDurationMs <= 0) return null;
+    final double factor = _ytStage == kYtStagePost
+        ? kYtPostDurationFactor
+        : kYtEncodeDurationFactor;
+    final int? ms = ytApproxEtaMs(
+      inputDurationMs: _ytInputDurationMs,
+      elapsed: _ytStageElapsed,
+      fraction: _ytStage == kYtStageEncoding ? _ytPanelProgress : null,
+      factor: factor,
+    );
+    if (ms == null) return null;
+    return ytFormatMmSs(Duration(milliseconds: ms));
+  }
+
+  Widget _ytProgressPanel() => YtEncodingProgressPanel(
+    stage: _ytCancelRequested ? kYtStageCancelling : _ytStage,
+    elapsedLabel: ytFormatMmSs(_ytStageElapsed),
+    etaLabel: _ytPanelEta,
+    progress: _ytPanelProgress,
+    cancelling: _ytCancelRequested,
+    onCancel: _ytCancelFlow,
+  );
+
   Future<void> _handleInput(String input) async {
     if (!ytDownloadsAllowed()) {
       setState(() => _statusText = _ytStoreDisabledMsg);
       return;
     }
-    if (_isProcessing) return;
+    if (_ytInputLocked) return;
 
     if (_previewingVideoId != null) {
       try {
@@ -647,10 +791,14 @@ class _YoutubeSearchAndDownloadWorkspaceState
 
     setState(() {
       _isProcessing = true;
+      _ytBeginFlow();
       _statusText = "Iniciando motor híbrido (Extracción + MP3 Rust)...";
     });
 
     String? rawToClean;
+    String? tempM4aToClean;
+    String? tempMp3ToClean;
+    String? tempLrcToClean;
     try {
       final ytdlpPath = await _resolveBinary('yt-dlp');
       final downloadPath = _selectedFolderPath;
@@ -692,6 +840,9 @@ class _YoutubeSearchAndDownloadWorkspaceState
       final tempM4aPath = '${tempDir.path}$sep$trackStem.${videoId.value}.m4a';
       final tempMp3Path = '${tempDir.path}$sep$trackStem.${videoId.value}.mp3';
       final tempLrcPath = '${tempDir.path}$sep$trackStem.lrc';
+      tempM4aToClean = tempM4aPath;
+      tempMp3ToClean = tempMp3Path;
+      tempLrcToClean = tempLrcPath;
 
       // 3.2.33: bajar la fuente es reutilizable: si el MP3 sale empalmado se
       // borra todo y se vuelve a bajar (retryOnSplice), sin avisos.
@@ -711,10 +862,13 @@ class _YoutubeSearchAndDownloadWorkspaceState
             onProgress: (done, t) {
               if (!mounted) return;
               setState(
-                () => _statusText =
-                    "Descargando audio... ${(done * 100 / t).floor()}% "
-                    "(${(done / 1048576).toStringAsFixed(1)} de "
-                    "${(t / 1048576).toStringAsFixed(1)} MB)",
+                () {
+                  if (t > 0) _ytDownloadFraction = done / t;
+                  _statusText =
+                      "Descargando audio... ${(done * 100 / t).floor()}% "
+                      "(${(done / 1048576).toStringAsFixed(1)} de "
+                      "${(t / 1048576).toStringAsFixed(1)} MB)";
+                },
               );
             },
           );
@@ -784,10 +938,13 @@ class _YoutubeSearchAndDownloadWorkspaceState
             onProgress: (done, t) {
               if (!mounted) return;
               setState(
-                () => _statusText =
-                    "Descargando audio... ${(done * 100 / t).floor()}% "
-                    "(${(done / 1048576).toStringAsFixed(1)} de "
-                    "${(t / 1048576).toStringAsFixed(1)} MB)",
+                () {
+                  if (t > 0) _ytDownloadFraction = done / t;
+                  _statusText =
+                      "Descargando audio... ${(done * 100 / t).floor()}% "
+                      "(${(done / 1048576).toStringAsFixed(1)} de "
+                      "${(t / 1048576).toStringAsFixed(1)} MB)";
+                },
               );
             },
           );
@@ -863,6 +1020,8 @@ class _YoutubeSearchAndDownloadWorkspaceState
       }
 
       int sourceKbps = await fetchRaw();
+      _ytThrowIfCancelled();
+      _ytInputDurationMs = await _getAudioDurationMs(tempM4aPath);
 
       // 3.1.94: sin LRCLIB ni subtitulos de YouTube: letra local (Whisper,
       // escritorio) solo si no hay .lrc. En movil no hay letra automatica.
@@ -879,6 +1038,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
       }
 
       if (!mounted) return;
+      _ytThrowIfCancelled();
       final result = await showDialog<Map<String, String>>(
         context: context,
         barrierDismissible: false,
@@ -899,6 +1059,10 @@ class _YoutubeSearchAndDownloadWorkspaceState
         return;
       }
 
+      _ytThrowIfCancelled();
+      _ytEncodeOut = tempMp3Path;
+      _ytEncodeKbps = mp3KbpsForSource(sourceKbps);
+      _ytSetStage(kYtStageEncoding);
       setState(
         () => _statusText =
             "Codificando a MP3 ${mp3KbpsForSource(sourceKbps)}k (motor Rust/LAME)...",
@@ -907,13 +1071,20 @@ class _YoutubeSearchAndDownloadWorkspaceState
       // borra, se baja de nuevo y se recodifica (max. 2 veces), sin avisos.
       try {
         await retryOnSplice<void>(
-          run: () => rust_dsp.encodeToMp3(
-            inputPath: tempM4aPath,
-            outputPath: tempMp3Path,
-            bitrateKbps: mp3KbpsForSource(sourceKbps),
-            master: _autoMasterize,
-          ),
+          run: () async {
+            _ytThrowIfCancelled();
+            await rust_dsp.encodeToMp3(
+              inputPath: tempM4aPath,
+              outputPath: tempMp3Path,
+              bitrateKbps: mp3KbpsForSource(sourceKbps),
+              master: _autoMasterize,
+            );
+            // Cancelado durante la codificacion: se descarta al volver Rust.
+            _ytThrowIfCancelled();
+          },
           redo: (int attempt) async {
+            // Cancelado: no se vuelve a bajar ni a recodificar.
+            _ytThrowIfCancelled();
             debugPrint('[EMPALME] reintento $attempt: ${videoId.value}');
             for (final String p in <String>[tempMp3Path, tempM4aPath]) {
               try {
@@ -924,6 +1095,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
           },
         );
       } catch (e) {
+        if (e is _YtFlowCancelled) rethrow;
         if (!isSpliceError(e)) throw Exception("Fallo en el codificador MP3: $e");
         // Agotado: no se instala nada; una linea discreta y el registro.
         logSpliceEvent('YT ${videoId.value} $trackStem', e);
@@ -944,6 +1116,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
         if (File(tempM4aPath).existsSync()) File(tempM4aPath).deleteSync();
       } catch (_) {}
 
+      _ytThrowIfCancelled();
       setState(() => _statusText = "Inyectando archivo final al destino...");
       final cleanName = result['fileName']!
           .replaceAll(RegExp(r'[\\/:*?"<>|]'), '')
@@ -984,7 +1157,9 @@ class _YoutubeSearchAndDownloadWorkspaceState
         mp3ToInstall = tempMp3Path;
       }
 
+      _ytThrowIfCancelled();
       moveFile(mp3ToInstall, finalMp3Path);
+      _ytSavedPath = finalMp3Path;
       String lrcNote = '';
       try {
         if (finalLrcContent.trim().isNotEmpty) {
@@ -1008,6 +1183,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
       _searchController.clear();
 
       if (_autoMasterize) {
+        _ytSetStage(kYtStagePost);
         await _runSingleTrackPipeline(finalMp3Path, route: routeAfter);
       } else {
         setState(
@@ -1016,6 +1192,24 @@ class _YoutubeSearchAndDownloadWorkspaceState
         );
         if (routeAfter) await _routeFinished(finalMp3Path);
       }
+      if (_ytCancelRequested) {
+        // Cancelado durante el post-proceso: no se enruta (cubierto dentro
+        // del pipeline) y se borra el MP3 de esta descarga si no llego a
+        // ReGenial.
+        _ytDiscardSaved();
+        if (mounted) {
+          setState(
+            () => _statusText = "Descarga cancelada. No se guardó el MP3.",
+          );
+        }
+      } else if (!_ytPipelineFailed && _ytSavedPath != null && mounted) {
+        final String saved = _ytSavedPath!;
+        setState(
+          () => _statusText = _ytSavedToRegenial
+              ? "$_statusText\nGuardado en: $saved"
+              : "✅ Guardado en: $saved",
+        );
+      }
       if (lrcNote.isNotEmpty && mounted) {
         setState(() => _statusText = lrcNote);
         ScaffoldMessenger.maybeOf(
@@ -1023,6 +1217,24 @@ class _YoutubeSearchAndDownloadWorkspaceState
         )?.showSnackBar(SnackBar(content: Text(lrcNote)));
       }
     } catch (e) {
+      if (e is _YtFlowCancelled ||
+          e is YtProcessCancelledException ||
+          _ytCancelRequested) {
+        for (final String? p in <String?>[
+          tempM4aToClean,
+          tempMp3ToClean,
+          tempLrcToClean,
+        ]) {
+          if (p != null) _ytDeleteQuiet(p);
+        }
+        _ytDiscardSaved();
+        if (mounted) {
+          setState(
+            () => _statusText = "Descarga cancelada. No se guardó el MP3.",
+          );
+        }
+        return;
+      }
       debugPrint("🔴 Error en Pipeline Híbrido: $e");
       final bool mobileYt = Platform.isAndroid || Platform.isIOS;
       setState(
@@ -1035,6 +1247,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
             : "🔴 ERROR FATAL: ${e.toString().replaceAll('Exception: ', '')}",
       );
     } finally {
+      _ytEndFlow();
       final String? raw = rawToClean;
       if (raw != null) {
         try {
@@ -1049,6 +1262,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
   /// carpeta de ReGenial; con confianza baja va a Por clasificar con una
   /// sugerencia de un toque. Sin ReGenial queda donde esta.
   Future<void> _routeFinished(String path, {int? retryTrimMs}) async {
+    if (_ytCancelRequested) return;
     final DatabaseService db = ref.read(dbServiceProvider);
     final LyricRetryQueue retry = ref.read(lyricRetryQueueProvider);
     String fin = path;
@@ -1059,6 +1273,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
       );
       if (out != null) {
         fin = out.$1.path;
+        _ytSavedToRegenial = true;
         if (mounted) {
           setState(
             () => _statusText = out.$2.confident
@@ -1071,8 +1286,12 @@ class _YoutubeSearchAndDownloadWorkspaceState
       debugPrint('[DESTINO] $path: $e');
       if (mounted) setState(() => _statusText = "Quedó en Descargas: $e");
     }
+    _ytSavedPath = fin;
     if (retryTrimMs != null) {
       await retry.enqueue(mp3Path: fin, trimmedMs: retryTrimMs);
+    }
+    if (mounted && _ytSavedToRegenial) {
+      setState(() => _statusText = "$_statusText\nGuardado en: $fin");
     }
   }
 
@@ -1083,6 +1302,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
     String currentPath = initialPath;
 
     try {
+      _ytSetStage(kYtStagePost);
       setState(() => _statusText = "⚙️ Nombre, letra, corte y −14 LUFS...");
       final outcome = await MasterTrack.run(
         ref: ref,
@@ -1095,6 +1315,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
         },
       );
       currentPath = outcome.path;
+      _ytSavedPath = currentPath;
       if (outcome.detail.isNotEmpty && mounted) {
         setState(() => _statusText = outcome.detail);
       }
@@ -1229,6 +1450,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
       // 🛠️ INYECCIÓN KRAEOKE FIRE-AND-FORGET POST-MASTERIZACIÓN (BYPASS APLICADO)
       final bool lyricRetry =
           outcome.lyric == LyricStatus.retry && marks.lyr == 'RETRY';
+      if (_ytCancelRequested) return;
       if (route) {
         // 3.2.34: la _K se hace aqui (fuera de ReGenial) y luego el grupo
         // entero va a su carpeta.
@@ -1277,6 +1499,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
         }
       }
     } catch (e) {
+      _ytPipelineFailed = true;
       setState(
         () => _statusText = "⚠️ Descargado, pero falló el Auto-Master: $e",
       );
@@ -1334,7 +1557,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
               const SizedBox(width: 15),
               Expanded(
                 child: InkWell(
-                  onTap: _isProcessing ? null : _chooseDestination,
+                  onTap: _ytInputLocked ? null : _chooseDestination,
                   borderRadius: BorderRadius.circular(4),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -1400,7 +1623,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
                       activeThumbColor: const Color(0xFF39FF14),
                       inactiveThumbColor: Colors.white54,
                       inactiveTrackColor: Colors.white10,
-                      onChanged: _isProcessing
+                      onChanged: _ytInputLocked
                           ? null
                           : (val) => setState(() => _autoMasterize = val),
                     ),
@@ -1416,7 +1639,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
             Expanded(
               child: TextField(
                 controller: _searchController,
-                enabled: !_isProcessing,
+                enabled: !_ytInputLocked,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   isDense: isMobileLandscape,
@@ -1431,12 +1654,12 @@ class _YoutubeSearchAndDownloadWorkspaceState
                   ),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.search, color: Color(0xFF00FFFF)),
-                    onPressed: _isProcessing
+                    onPressed: _ytInputLocked
                         ? null
                         : () => _handleInput(_searchController.text.trim()),
                   ),
                 ),
-                onSubmitted: _isProcessing
+                onSubmitted: _ytInputLocked
                     ? null
                     : (val) => _handleInput(val.trim()),
               ),
@@ -1457,6 +1680,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               _statusTextWidget(),
+              if (_ytFlowActive) _ytProgressPanel(),
               // 3.2.34: sugerencia discreta de carpeta (un toque mueve).
               ValueListenableBuilder<RouteSuggestion?>(
                 valueListenable: folderRouteSuggestion,
@@ -1544,7 +1768,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
                         tooltip: isThisPreviewing && _isPreviewPlaying
                             ? "Pausar"
                             : "Escuchar Previo",
-                        onPressed: _isProcessing
+                        onPressed: _ytInputLocked
                             ? null
                             : () => _togglePreview(video.id.value),
                       ),
@@ -1556,7 +1780,7 @@ class _YoutubeSearchAndDownloadWorkspaceState
                         backgroundColor: const Color(0xFF00FFFF),
                         foregroundColor: Colors.black,
                       ),
-                      onPressed: _isProcessing
+                      onPressed: _ytInputLocked
                           ? null
                           : () => _executeDirectDownload(
                               'https://youtube.com/watch?v=${video.id.value}',
@@ -1838,5 +2062,41 @@ class KaraokeAIEngine {
       path,
       onStatus: (s) => debugPrint("🔵 [KARAOKE]: $s"),
     ).whenComplete(() => debugPrint("✅ [AI ENGINE] Extracción IA terminada"));
+  }
+}
+
+/// #23A: cancelacion pedida por el usuario durante el flujo YT.
+class _YtFlowCancelled implements Exception {
+  const _YtFlowCancelled();
+}
+
+/// #23A: host de pruebas. Muestra la pantalla real sin tocar carpetas ni
+/// media_kit, y permite fijar la etapa del flujo.
+@visibleForTesting
+class YtDownloadUxTestHost extends YoutubeSearchAndDownloadWorkspace {
+  const YtDownloadUxTestHost({super.key, this.postProcess = false});
+
+  final bool postProcess;
+
+  @override
+  ConsumerState<YoutubeSearchAndDownloadWorkspace> createState() =>
+      _YtDownloadUxTestState();
+}
+
+class _YtDownloadUxTestState extends _YoutubeSearchAndDownloadWorkspaceState {
+  @override
+  bool get debugSkipYtBoot => true;
+
+  @override
+  void initState() {
+    super.initState();
+    final YtDownloadUxTestHost host = widget as YtDownloadUxTestHost;
+    if (host.postProcess) {
+      _isProcessing = true;
+      _ytFlowActive = true;
+      _ytStage = kYtStagePost;
+      _ytStageStarted = DateTime.now();
+      _statusText = kYtStagePost;
+    }
   }
 }
