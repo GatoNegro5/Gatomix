@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -244299870;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 263204554;
 
 // Section: executor
 
@@ -1311,6 +1311,40 @@ fn wire__crate__api__core_dsp__set_gmx_mark_impl(
         },
     )
 }
+fn wire__crate__api__core_dsp__silencios_pipeline_analyze_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "silencios_pipeline_analyze",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_input_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::core_dsp::silencios_pipeline_analyze(api_input_path)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__core_dsp__start_master_recording_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1749,6 +1783,40 @@ impl SseDecode for Option<u64> {
     }
 }
 
+impl SseDecode for crate::api::core_dsp::SilenciosPipelineDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_sampleRate = <u32>::sse_decode(deserializer);
+        let mut var_channels = <u32>::sse_decode(deserializer);
+        let mut var_durationMs = <u64>::sse_decode(deserializer);
+        let mut var_startMs = <u64>::sse_decode(deserializer);
+        let mut var_endMs = <u64>::sse_decode(deserializer);
+        let mut var_leadMs = <u64>::sse_decode(deserializer);
+        let mut var_tailMs = <u64>::sse_decode(deserializer);
+        let mut var_shouldTrim = <bool>::sse_decode(deserializer);
+        let mut var_isAllSilence = <bool>::sse_decode(deserializer);
+        let mut var_hasInnerSilence = <bool>::sse_decode(deserializer);
+        let mut var_leadKind = <String>::sse_decode(deserializer);
+        let mut var_trailKind = <String>::sse_decode(deserializer);
+        let mut var_skippedPackets = <u32>::sse_decode(deserializer);
+        return crate::api::core_dsp::SilenciosPipelineDto {
+            sample_rate: var_sampleRate,
+            channels: var_channels,
+            duration_ms: var_durationMs,
+            start_ms: var_startMs,
+            end_ms: var_endMs,
+            lead_ms: var_leadMs,
+            tail_ms: var_tailMs,
+            should_trim: var_shouldTrim,
+            is_all_silence: var_isAllSilence,
+            has_inner_silence: var_hasInnerSilence,
+            lead_kind: var_leadKind,
+            trail_kind: var_trailKind,
+            skipped_packets: var_skippedPackets,
+        };
+    }
+}
+
 impl SseDecode for crate::api::similitud::SimClips {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1969,24 +2037,30 @@ fn pde_ffi_dispatcher_primary_impl(
         33 => wire__crate__api__core_dsp__read_track_meta_impl(port, ptr, rust_vec_len, data_len),
         34 => wire__crate__api__core_dsp__rewrite_tlen_impl(port, ptr, rust_vec_len, data_len),
         35 => wire__crate__api__core_dsp__set_gmx_mark_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__core_dsp__start_master_recording_impl(
+        36 => wire__crate__api__core_dsp__silencios_pipeline_analyze_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__core_dsp__stop_master_recording_impl(
+        37 => wire__crate__api__core_dsp__start_master_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
-        40 => {
+        38 => wire__crate__api__core_dsp__stop_master_recording_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        39 => wire__crate__api__core_dsp__track_dna_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__core_dsp__track_dna_default_impl(port, ptr, rust_vec_len, data_len),
+        41 => {
             wire__crate__api__core_dsp__track_meta_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        41 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
+        42 => wire__crate__api__whisper_lrc__transcribe_vocals_wav_impl(
             port,
             ptr,
             rust_vec_len,
@@ -2121,6 +2195,38 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::MasterTags>
     for crate::api::core_dsp::MasterTags
 {
     fn into_into_dart(self) -> crate::api::core_dsp::MasterTags {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::core_dsp::SilenciosPipelineDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.sample_rate.into_into_dart().into_dart(),
+            self.channels.into_into_dart().into_dart(),
+            self.duration_ms.into_into_dart().into_dart(),
+            self.start_ms.into_into_dart().into_dart(),
+            self.end_ms.into_into_dart().into_dart(),
+            self.lead_ms.into_into_dart().into_dart(),
+            self.tail_ms.into_into_dart().into_dart(),
+            self.should_trim.into_into_dart().into_dart(),
+            self.is_all_silence.into_into_dart().into_dart(),
+            self.has_inner_silence.into_into_dart().into_dart(),
+            self.lead_kind.into_into_dart().into_dart(),
+            self.trail_kind.into_into_dart().into_dart(),
+            self.skipped_packets.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::core_dsp::SilenciosPipelineDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::core_dsp::SilenciosPipelineDto>
+    for crate::api::core_dsp::SilenciosPipelineDto
+{
+    fn into_into_dart(self) -> crate::api::core_dsp::SilenciosPipelineDto {
         self
     }
 }
@@ -2436,6 +2542,25 @@ impl SseEncode for Option<u64> {
         if let Some(value) = self {
             <u64>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::core_dsp::SilenciosPipelineDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.sample_rate, serializer);
+        <u32>::sse_encode(self.channels, serializer);
+        <u64>::sse_encode(self.duration_ms, serializer);
+        <u64>::sse_encode(self.start_ms, serializer);
+        <u64>::sse_encode(self.end_ms, serializer);
+        <u64>::sse_encode(self.lead_ms, serializer);
+        <u64>::sse_encode(self.tail_ms, serializer);
+        <bool>::sse_encode(self.should_trim, serializer);
+        <bool>::sse_encode(self.is_all_silence, serializer);
+        <bool>::sse_encode(self.has_inner_silence, serializer);
+        <String>::sse_encode(self.lead_kind, serializer);
+        <String>::sse_encode(self.trail_kind, serializer);
+        <u32>::sse_encode(self.skipped_packets, serializer);
     }
 }
 

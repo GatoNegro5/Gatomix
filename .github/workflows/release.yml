@@ -204,6 +204,23 @@ jobs:
             ${{ matrix.build_cmd }} --build-name="${GITHUB_REF_NAME#v}"
           fi
 
+      # PASO-7C (FFI-BUNDLE): el APK debe llevar la lib Rust arm64.
+      - name: Verify Android Rust Library
+        if: matrix.target == 'apk'
+        shell: bash
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::No existe $APK"
+            exit 1
+          fi
+          if ! unzip -Z1 "$APK" | grep -qx 'lib/arm64-v8a/librust_lib_gatomix_player.so'; then
+            echo "::error::Falta lib/arm64-v8a/librust_lib_gatomix_player.so dentro de app-release.apk"
+            unzip -Z1 "$APK" | grep -F '.so' || true
+            exit 1
+          fi
+          echo "OK: lib/arm64-v8a/librust_lib_gatomix_player.so presente en app-release.apk"
+
       # 3.2.14: entorno MSVC (cl.exe, INCLUDE/LIB y ninja de VS en PATH)
       # para que el CMake de whisper-rs-sys pueda usar el generador Ninja.
       - uses: ilammy/msvc-dev-cmd@v1
@@ -250,12 +267,63 @@ jobs:
         run: if not exist build\windows\x64\runner\Release\gatomix.exe exit /b 1
         shell: cmd
 
+      # PASO-7C (FFI-BUNDLE): la DLL Rust debe quedar junto a gatomix.exe.
+      - name: Verify Windows Rust Library
+        if: matrix.target == 'windows'
+        shell: cmd
+        run: |
+          if not exist build\windows\x64\runner\Release\rust_lib_gatomix_player.dll (
+            echo ::error::Falta rust_lib_gatomix_player.dll junto a gatomix.exe en build\windows\x64\runner\Release
+            exit /b 1
+          )
+          echo OK: rust_lib_gatomix_player.dll presente junto a gatomix.exe
+
       - name: Compile Windows Installer
         if: matrix.target == 'windows'
         run: |
           set "V=${{ github.ref_name }}"
           "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVer=%V:~1% windows_setup.iss
         shell: cmd
+
+      # PASO-7C (FFI-BUNDLE): Rust queda enlazado estatico (-force_load) dentro
+      # del framework del plugin. Se exige el binario del framework y, si la
+      # tabla de simbolos existe, un simbolo frb_. Si esta stripped, basta el binario.
+      - name: Verify MacOS Rust Library
+        if: matrix.target == 'macos'
+        shell: bash
+        run: |
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' -print -quit)
+          if [ -z "$APP" ]; then
+            echo "::error::No se encontro el .app de macOS"
+            exit 1
+          fi
+          FOUND=0
+          while IFS= read -r BIN; do
+            [ -n "$BIN" ] || continue
+            [ -s "$BIN" ] || continue
+            case "$BIN" in
+              *.plist|*_CodeSignature*) continue ;;
+            esac
+            echo "OK: binario Rust presente: $BIN"
+            FOUND=1
+            if nm "$BIN" 2>/dev/null | grep -q 'frb_'; then
+              echo "OK: simbolos frb_ en $BIN"
+            else
+              echo "Aviso: $BIN existe pero nm no muestra simbolos frb_ (puede estar stripped)"
+            fi
+          done < <(find "$APP/Contents/Frameworks" \( -path '*rust_lib_gatomix_player.framework/*' -o -path '*rust_builder.framework/*' \) -type f 2>/dev/null || true)
+          if [ "$FOUND" -ne 1 ]; then
+            MAIN=$(find "$APP/Contents/MacOS" -type f -print -quit)
+            if [ -n "$MAIN" ] && nm "$MAIN" 2>/dev/null | grep -q 'frb_'; then
+              echo "OK: simbolos frb_ en $MAIN"
+              FOUND=1
+            fi
+          fi
+          if [ "$FOUND" -ne 1 ]; then
+            echo "::error::Falta la libreria Rust (framework rust_lib_gatomix_player o rust_builder) dentro de $APP"
+            find "$APP/Contents/Frameworks" -maxdepth 2 -print || true
+            exit 1
+          fi
 
       - name: Zip MacOS Build
         if: matrix.target == 'macos'
@@ -496,6 +564,47 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           flutter build ios --release --no-codesign --verbose -t lib/djiphone/main.dart
+
+      # PASO-7C (FFI-BUNDLE): en iOS Rust queda enlazado estatico (-force_load).
+      # Se exige el binario del framework del plugin o simbolos frb_ en Runner.
+      - name: Verify iOS Rust Library
+        shell: bash
+        run: |
+          APP=$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)
+          if [ -z "$APP" ]; then
+            echo "::error::No se encontro Runner.app de iOS"
+            exit 1
+          fi
+          FOUND=0
+          while IFS= read -r BIN; do
+            [ -n "$BIN" ] || continue
+            [ -s "$BIN" ] || continue
+            case "$BIN" in
+              *.plist|*_CodeSignature*) continue ;;
+            esac
+            echo "OK: binario Rust presente: $BIN"
+            FOUND=1
+            if nm "$BIN" 2>/dev/null | grep -q 'frb_'; then
+              echo "OK: simbolos frb_ en $BIN"
+            else
+              echo "Aviso: $BIN existe pero nm no muestra simbolos frb_ (puede estar stripped)"
+            fi
+          done < <(find "$APP" \( -path '*rust_lib_gatomix_player.framework/*' -o -path '*rust_builder.framework/*' \) -type f 2>/dev/null || true)
+          if [ "$FOUND" -ne 1 ]; then
+            while IFS= read -r MAIN; do
+              [ -f "$MAIN" ] || continue
+              if nm "$MAIN" 2>/dev/null | grep -q 'frb_'; then
+                echo "OK: simbolos frb_ en $MAIN"
+                FOUND=1
+                break
+              fi
+            done < <(find "$APP" -maxdepth 1 -type f 2>/dev/null || true)
+          fi
+          if [ "$FOUND" -ne 1 ]; then
+            echo "::error::Falta la libreria Rust (framework rust_lib_gatomix_player/rust_builder o simbolos frb_) dentro de $APP"
+            find "$APP" -maxdepth 2 -print || true
+            exit 1
+          fi
 
       - name: Pack DjIphone.ipa
         run: |

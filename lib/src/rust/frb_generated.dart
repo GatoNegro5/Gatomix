@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -244299870;
+  int get rustContentHash => 263204554;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -201,6 +201,10 @@ abstract class RustLibApi extends BaseApi {
     required String inputPath,
     required String key,
     required String value,
+  });
+
+  Future<SilenciosPipelineDto> crateApiCoreDspSilenciosPipelineAnalyze({
+    required String inputPath,
   });
 
   Future<void> crateApiCoreDspStartMasterRecording({
@@ -1346,6 +1350,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<SilenciosPipelineDto> crateApiCoreDspSilenciosPipelineAnalyze({
+    required String inputPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(inputPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_silencios_pipeline_dto,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiCoreDspSilenciosPipelineAnalyzeConstMeta,
+        argValues: [inputPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCoreDspSilenciosPipelineAnalyzeConstMeta =>
+      const TaskConstMeta(
+        debugName: "silencios_pipeline_analyze",
+        argNames: ["inputPath"],
+      );
+
+  @override
   Future<void> crateApiCoreDspStartMasterRecording({
     required String outputPath,
     required int bitrateKbps,
@@ -1359,7 +1396,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1389,7 +1426,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1417,7 +1454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1444,7 +1481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1471,7 +1508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1505,7 +1542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1686,6 +1723,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  SilenciosPipelineDto dco_decode_silencios_pipeline_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    return SilenciosPipelineDto(
+      sampleRate: dco_decode_u_32(arr[0]),
+      channels: dco_decode_u_32(arr[1]),
+      durationMs: dco_decode_u_64(arr[2]),
+      startMs: dco_decode_u_64(arr[3]),
+      endMs: dco_decode_u_64(arr[4]),
+      leadMs: dco_decode_u_64(arr[5]),
+      tailMs: dco_decode_u_64(arr[6]),
+      shouldTrim: dco_decode_bool(arr[7]),
+      isAllSilence: dco_decode_bool(arr[8]),
+      hasInnerSilence: dco_decode_bool(arr[9]),
+      leadKind: dco_decode_String(arr[10]),
+      trailKind: dco_decode_String(arr[11]),
+      skippedPackets: dco_decode_u_32(arr[12]),
+    );
   }
 
   @protected
@@ -2012,6 +2072,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SilenciosPipelineDto sse_decode_silencios_pipeline_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sampleRate = sse_decode_u_32(deserializer);
+    var var_channels = sse_decode_u_32(deserializer);
+    var var_durationMs = sse_decode_u_64(deserializer);
+    var var_startMs = sse_decode_u_64(deserializer);
+    var var_endMs = sse_decode_u_64(deserializer);
+    var var_leadMs = sse_decode_u_64(deserializer);
+    var var_tailMs = sse_decode_u_64(deserializer);
+    var var_shouldTrim = sse_decode_bool(deserializer);
+    var var_isAllSilence = sse_decode_bool(deserializer);
+    var var_hasInnerSilence = sse_decode_bool(deserializer);
+    var var_leadKind = sse_decode_String(deserializer);
+    var var_trailKind = sse_decode_String(deserializer);
+    var var_skippedPackets = sse_decode_u_32(deserializer);
+    return SilenciosPipelineDto(
+      sampleRate: var_sampleRate,
+      channels: var_channels,
+      durationMs: var_durationMs,
+      startMs: var_startMs,
+      endMs: var_endMs,
+      leadMs: var_leadMs,
+      tailMs: var_tailMs,
+      shouldTrim: var_shouldTrim,
+      isAllSilence: var_isAllSilence,
+      hasInnerSilence: var_hasInnerSilence,
+      leadKind: var_leadKind,
+      trailKind: var_trailKind,
+      skippedPackets: var_skippedPackets,
+    );
+  }
+
+  @protected
   SimClips sse_decode_sim_clips(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_posiciones = sse_decode_list_prim_f_64_strict(deserializer);
@@ -2307,6 +2402,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_u_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_silencios_pipeline_dto(
+    SilenciosPipelineDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.sampleRate, serializer);
+    sse_encode_u_32(self.channels, serializer);
+    sse_encode_u_64(self.durationMs, serializer);
+    sse_encode_u_64(self.startMs, serializer);
+    sse_encode_u_64(self.endMs, serializer);
+    sse_encode_u_64(self.leadMs, serializer);
+    sse_encode_u_64(self.tailMs, serializer);
+    sse_encode_bool(self.shouldTrim, serializer);
+    sse_encode_bool(self.isAllSilence, serializer);
+    sse_encode_bool(self.hasInnerSilence, serializer);
+    sse_encode_String(self.leadKind, serializer);
+    sse_encode_String(self.trailKind, serializer);
+    sse_encode_u_32(self.skippedPackets, serializer);
   }
 
   @protected

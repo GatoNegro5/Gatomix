@@ -76,6 +76,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  SilenciosPipelineDto dco_decode_silencios_pipeline_dto(dynamic raw);
+
+  @protected
   SimClips dco_decode_sim_clips(dynamic raw);
 
   @protected
@@ -157,6 +160,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  SilenciosPipelineDto sse_decode_silencios_pipeline_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SimClips sse_decode_sim_clips(SseDeserializer deserializer);
@@ -250,6 +258,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_silencios_pipeline_dto(
+    SilenciosPipelineDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_sim_clips(SimClips self, SseSerializer serializer);

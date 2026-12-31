@@ -10249,7 +10249,7 @@ mod track_dna_3203_tests {
     }
 
     fn temp_path(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("difogo_dna_3203_{}_{name}", std::process::id()))
+        std::env::temp_dir().join(format!("gatomix_dna_{}_{name}", std::process::id()))
     }
 
     #[test]
@@ -10514,3 +10514,55 @@ mod anti_splice_3232_scenario {
 #[cfg(test)]
 #[path = "../dif29_harness.rs"]
 mod dif29_harness;
+
+// =========================================================================
+// #12 PASO-7C (FFI-BUNDLE): detector streaming de silencios expuesto por FRB.
+// Reutiliza crate::silencios_pipeline (solo lectura: no recorta ni escribe).
+// =========================================================================
+
+/// Plan de silencios de inicio/fin en milisegundos, calculado en streaming.
+/// Solo lectura: no recorta ni escribe el archivo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SilenciosPipelineDto {
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub duration_ms: u64,
+    /// Inicio del audio util.
+    pub start_ms: u64,
+    /// Fin del audio util.
+    pub end_ms: u64,
+    pub lead_ms: u64,
+    pub tail_ms: u64,
+    pub should_trim: bool,
+    pub is_all_silence: bool,
+    pub has_inner_silence: bool,
+    /// Tipo del silencio inicial (lead_kind del detector).
+    pub lead_kind: String,
+    /// Tipo del silencio final (trail_kind del detector).
+    pub trail_kind: String,
+    /// Paquetes que el decodificador no pudo decodificar.
+    pub skipped_packets: u32,
+}
+
+/// Analiza los silencios de inicio y fin de un archivo de audio en streaming
+/// (symphonia + SilenciosDetector). No modifica el archivo. Devuelve Err si no
+/// se puede abrir o el formato no se reconoce.
+pub fn silencios_pipeline_analyze(input_path: String) -> Result<SilenciosPipelineDto, String> {
+    let _prio = PriorityGuard::enter();
+    let out = crate::silencios_pipeline::detect_silencios_file(&input_path)?;
+    Ok(SilenciosPipelineDto {
+        sample_rate: out.sample_rate,
+        channels: u32::try_from(out.channels).unwrap_or(u32::MAX),
+        duration_ms: out.trim.duration_ms,
+        start_ms: out.trim.start_ms,
+        end_ms: out.trim.end_ms,
+        lead_ms: out.trim.lead_ms,
+        tail_ms: out.trim.tail_ms,
+        should_trim: out.trim.should_trim,
+        is_all_silence: out.trim.is_all_silence,
+        has_inner_silence: out.trim.has_inner_silence,
+        lead_kind: out.result.lead_kind.to_string(),
+        trail_kind: out.result.trail_kind.to_string(),
+        skipped_packets: out.skipped_packets,
+    })
+}

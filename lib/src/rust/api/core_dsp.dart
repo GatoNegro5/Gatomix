@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `acf_at`, `analysis_current`, `analyze_and_tag`, `analyze_file`, `analyze_stream`, `ape_footer_len`, `ape_suffix_len`, `apply_double_guard`, `apply_low_priority`, `apply_octave`, `arbitrate_tbpm`, `audio_byte_range`, `audio_mastered`, `auto_detect_body`, `average_from_audio`, `average_kbps`, `beat_this_reference`, `bitrate_at_most`, `blocking_decode_errors`, `bpm_commit`, `bpm_probe_bg`, `bpm_probe`, `bpm_stored`, `cancel_now`, `cap_kbps`, `comb_score`, `complex_odf_hop`, `complex_odf`, `consider_peak`, `count_silent_edge_errors`, `create`, `cut_env`, `dbg_err`, `decode_channels`, `decode_errors_tolerable`, `decode_frames_ex`, `decode_frames`, `decode_tbpm_body`, `decoded_duration_ms`, `detect_bpm`, `detect_validated`, `discard_partial`, `dna_count_onsets`, `dna_from_mono`, `dna_unit`, `edge_silence_ms`, `edge_true_peak`, `edges_from`, `ellis_beats`, `encode_master_span`, `encode_master_stream`, `encode_mastered_mp3`, `encode_plain_mp3`, `encode_span`, `encoder_delay_padding`, `enter`, `enter`, `entry_tbpm`, `estimate_tempo_envs`, `estimate_tempo_in`, `estimate_tempo_track`, `ext_any`, `ext_text`, `finish`, `finish`, `finish`, `finish`, `finish`, `fix_bpm_range`, `flag_on`, `flush`, `fold_bpm_band`, `fold_display_bpm`, `format_tbpm`, `frames_ms`, `gain_for`, `gmx_key_ok`, `grid_pass`, `guard_double_time`, `headless_master_folder`, `id3v2_prefix_len`, `integrated_lufs`, `interp_peak`, `is_k_path`, `is_mastered`, `is_mp3`, `k_one`, `k_stages`, `k_weight`, `kar_duty_pause_ms`, `kar_eco_pool`, `kar_stream_with`, `kar_with_source`, `karaoke_backend`, `karaoke_separate_vocals`, `kbps_exact`, `kbps_of_audio`, `lag_matching_prior`, `lame_bitrate`, `lame_player_skip`, `lame_probe_prefix`, `lame_scan`, `legacy_brand`, `limit_worker_threads`, `lufs_encode_decision`, `lufs_from_blocks`, `lufs_of`, `master_cancel_flag`, `master_rewrite_core`, `master_worker_cap`, `measure_path_grid_scoped`, `measure_path_grid`, `measure_stream`, `measure_tempo_grid`, `median_index`, `mpeg_bitrate_kbps`, `ms_to_samples`, `near_bpm`, `new_no_upsample`, `new`, `new`, `new`, `new`, `new`, `new`, `new`, `num_from`, `odf_stft_hop`, `on_worker_thread`, `onset_envelope`, `open_format`, `open`, `opt_i32`, `parabolic_lag`, `parse_tbpm_text`, `past`, `pcm_lufs`, `plan_span`, `priority_label`, `priority_slot`, `process`, `push`, `push`, `push`, `push`, `push`, `push`, `rayleigh_weight`, `read_audio`, `read_lame_delay_padding`, `rec_stream`, `reconcile_tbpm`, `refresh_analysis_tags`, `render_limited_span`, `render_stream`, `replace_verified`, `resolve_bpm`, `restore_priority`, `rewrite_from_tags`, `round_up_mpeg_kbps`, `run_on_master_worker`, `run`, `set_ext`, `skip`, `song_timeout`, `splice_frames_of`, `splice_gate`, `splice_hits_of`, `stamp_grid`, `store_priority_label`, `stored_bpm`, `stream_encode`, `stream_measure`, `syncsafe_u32`, `tbpm_in_id3`, `tempo_viterbi`, `tick`, `to_mono`, `try_lossless_repair`, `tune_limited_pcm`, `unbiased_acf`, `utf16_units`, `vad_eco_pool`, `vbr_header_bytes`, `verify_measured`, `verify_part`, `vocal_sample`, `vocal_wav_header`, `write_measured_duration`, `xing_encoder_tag`, `xing_or_vbri_bytes`, `xing_tag_delay_padding`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Analysis`, `AudioTake`, `Biquad`, `BpmProbe`, `BpmStored`, `CancelWatch`, `Decoded`, `EncodeTimes`, `GaplessTag`, `GridFeed`, `KAcc`, `KChan`, `LookLim`, `Mp3Batch`, `Mp3Sink`, `OdfStream`, `PriorityGuard`, `RecHandle`, `Resampler`, `SpanPlan`, `StoredBpm`, `StreamAnalysis`, `StreamMeasure`, `VocalWav`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `drop`, `drop`, `drop`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `drop`, `drop`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `put`, `put`
 
 /// Decodifica un tramo a PCM mono s16le a `target_rate` Hz (EQ adaptativa).
@@ -250,6 +250,15 @@ Future<TrackMeta> readTrackMeta({required String inputPath}) =>
 Future<TrackDna> trackDna({required String inputPath}) =>
     RustLib.instance.api.crateApiCoreDspTrackDna(inputPath: inputPath);
 
+/// Analiza los silencios de inicio y fin de un archivo de audio en streaming
+/// (symphonia + SilenciosDetector). No modifica el archivo. Devuelve Err si no
+/// se puede abrir o el formato no se reconoce.
+Future<SilenciosPipelineDto> silenciosPipelineAnalyze({
+  required String inputPath,
+}) => RustLib.instance.api.crateApiCoreDspSilenciosPipelineAnalyze(
+  inputPath: inputPath,
+);
+
 abstract class RenderSink {
   Future<void> put({required double l, required double r});
 }
@@ -473,6 +482,85 @@ class MasterTags {
           leadMs == other.leadMs &&
           tailMs == other.tailMs &&
           bpm == other.bpm;
+}
+
+/// Plan de silencios de inicio/fin en milisegundos, calculado en streaming.
+/// Solo lectura: no recorta ni escribe el archivo.
+class SilenciosPipelineDto {
+  final int sampleRate;
+  final int channels;
+  final BigInt durationMs;
+
+  /// Inicio del audio util.
+  final BigInt startMs;
+
+  /// Fin del audio util.
+  final BigInt endMs;
+  final BigInt leadMs;
+  final BigInt tailMs;
+  final bool shouldTrim;
+  final bool isAllSilence;
+  final bool hasInnerSilence;
+
+  /// Tipo del silencio inicial (lead_kind del detector).
+  final String leadKind;
+
+  /// Tipo del silencio final (trail_kind del detector).
+  final String trailKind;
+
+  /// Paquetes que el decodificador no pudo decodificar.
+  final int skippedPackets;
+
+  const SilenciosPipelineDto({
+    required this.sampleRate,
+    required this.channels,
+    required this.durationMs,
+    required this.startMs,
+    required this.endMs,
+    required this.leadMs,
+    required this.tailMs,
+    required this.shouldTrim,
+    required this.isAllSilence,
+    required this.hasInnerSilence,
+    required this.leadKind,
+    required this.trailKind,
+    required this.skippedPackets,
+  });
+
+  @override
+  int get hashCode =>
+      sampleRate.hashCode ^
+      channels.hashCode ^
+      durationMs.hashCode ^
+      startMs.hashCode ^
+      endMs.hashCode ^
+      leadMs.hashCode ^
+      tailMs.hashCode ^
+      shouldTrim.hashCode ^
+      isAllSilence.hashCode ^
+      hasInnerSilence.hashCode ^
+      leadKind.hashCode ^
+      trailKind.hashCode ^
+      skippedPackets.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SilenciosPipelineDto &&
+          runtimeType == other.runtimeType &&
+          sampleRate == other.sampleRate &&
+          channels == other.channels &&
+          durationMs == other.durationMs &&
+          startMs == other.startMs &&
+          endMs == other.endMs &&
+          leadMs == other.leadMs &&
+          tailMs == other.tailMs &&
+          shouldTrim == other.shouldTrim &&
+          isAllSilence == other.isAllSilence &&
+          hasInnerSilence == other.hasInnerSilence &&
+          leadKind == other.leadKind &&
+          trailKind == other.trailKind &&
+          skippedPackets == other.skippedPackets;
 }
 
 /// ADN acustico de un tramo. Todas las metricas van de 0 a 1.
